@@ -34,7 +34,6 @@ use crate::{
 
 const MAX_PAGE_SIZE: i32 = 20;
 
-
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LiquityV2Target {

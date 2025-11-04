@@ -384,8 +384,6 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
 
             let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
 
-            let apr: Option<f64> = row.try_get("apr")?;
-
             campaigns.push(Campaign {
                 chain_type,
                 chain_id,
@@ -397,11 +395,7 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                 snapshotted_at: row.try_get("snapshotted_at")?,
                 target: ExtendedCampaignTarget::Base(target),
                 distributables,
-                apr: if let Some(apr) = apr {
-                    if apr == 0.0 { None } else { Some(apr) }
-                } else {
-                    None
-                },
+                apr: row.try_get("apr")?,
                 usd_tvl: row.try_get("usd_tvl")?,
                 specification: specification.map(|specification| SpecificationWithKpiMeasurement {
                     blacklist: specification.blacklist,
