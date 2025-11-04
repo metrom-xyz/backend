@@ -58,7 +58,6 @@ alloy::sol! {
 
     struct HoldFungibleAssetData {
         address asset_address;
-        address[] staking_asset_addresses;
     }
 }
 
@@ -328,10 +327,6 @@ async fn validate_hold_fungible_asset_campaign(
         data_sources_registry.clone(),
         resolver_client.clone(),
         data.asset_address.into(),
-        data.staking_asset_addresses
-            .into_iter()
-            .map(|address| address.into())
-            .collect(),
     )
     .await
     .context("Could not validate hold fungible asset data")

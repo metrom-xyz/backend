@@ -1,14 +1,10 @@
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::{collections::HashSet, sync::Arc};
 
 use alloy::primitives::{U256, ruint};
 use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
-        ByChainTypeAndId,
         address::Address,
         campaign_target::{AaveV3BridgeAndSupplyTarget, AaveV3Target, HoldFungibleAssetTarget},
         chain_type::ChainType,
@@ -113,7 +109,6 @@ pub async fn validate_hold_fungible_asset_target(
     data_sources_registry: Arc<DataSourcesRegistry>,
     resolver_client: Arc<ResolverClient>,
     asset: Address,
-    staking_assets: Vec<Address>,
 ) -> anyhow::Result<HoldFungibleAssetTarget> {
     data_sources_registry
         .try_get_fungible_asset(chain_type, chain_id)
@@ -123,35 +118,14 @@ pub async fn validate_hold_fungible_asset_target(
             )
         })?;
 
-    let mut selector: ByChainTypeAndId<HashSet<Address>> = HashMap::new();
-    let entry = selector
-        .entry(chain_type)
-        .or_default()
-        .entry(chain_id)
-        .or_default();
-    entry.insert(asset);
-    entry.extend(staking_assets.clone());
-    let resolved_assets = resolver_client
-        .resolve_priced_tokens_with_total_supply(selector)
+    resolver_client
+        .resolve_priced_token_with_total_supply(chain_type, chain_id, asset)
         .await
-        .context("Could not resolve assets")?
-        .remove(&chain_type)
-        .with_context(|| format!("Could not resolve assets for chain with type {chain_type}"))?
-        .remove(&chain_id)
-        .with_context(|| format!("Could not resolve assets for chain with id {chain_id}"))?;
+        .with_context(|| {
+            format!(
+                "Could not resolve asset {asset} in chain with type {chain_type} and id {chain_id}"
+            )
+        })?;
 
-    if !resolved_assets.contains_key(&asset) {
-        anyhow::bail!("Could not resolve asset with address {asset}");
-    }
-
-    for address in &staking_assets {
-        if !resolved_assets.contains_key(address) {
-            anyhow::bail!("Could not resolve staking asset with address {address}");
-        }
-    }
-
-    Ok(HoldFungibleAssetTarget {
-        asset,
-        staking_assets,
-    })
+    Ok(HoldFungibleAssetTarget { asset })
 }

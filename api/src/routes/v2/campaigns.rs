@@ -91,10 +91,8 @@ pub enum ProcessedCampaignTargetPayload {
     },
     #[serde(rename_all = "camelCase")]
     HoldFungibleAsset {
-        /// The targeted asset address
+        /// The targeted asset
         asset: TokenWithAddress,
-        /// A list of asset addresses that can represent a staking position for the tracked asset
-        staking_assets: Vec<TokenWithAddress>,
     },
     #[serde(rename_all = "camelCase")]
     AmmPoolNetSwapVolume {
@@ -601,8 +599,6 @@ pub async fn process_campaigns(
                 CampaignTarget::HoldFungibleAsset(target) => {
                     nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
                         .insert(target.asset);
-                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                        .extend(target.staking_assets.iter().copied());
                 }
             },
             ExtendedCampaignTarget::AmmPoolNetSwapVolume {
@@ -757,17 +753,8 @@ fn process_target(
                 }
             }
             CampaignTarget::HoldFungibleAsset(target) => {
-                let asset = resolve_token_with_address(tokens, chain_type, chain_id, target.asset)?;
-                let mut staking_assets = vec![];
-                for asset in target.staking_assets {
-                    staking_assets.push(resolve_token_with_address(
-                        tokens, chain_type, chain_id, asset,
-                    )?);
-                }
-
                 ProcessedCampaignTargetPayload::HoldFungibleAsset {
-                    asset,
-                    staking_assets,
+                    asset: resolve_token_with_address(tokens, chain_type, chain_id, target.asset)?,
                 }
             }
         },

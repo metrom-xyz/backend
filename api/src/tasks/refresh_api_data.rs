@@ -140,15 +140,12 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                 .insert(target.aave_v3_collateral);
             }
             CampaignTarget::HoldFungibleAsset(ref target) => {
-                let mut token_addresses = vec![target.asset];
-                token_addresses.extend(target.staking_assets.iter().copied());
-
                 nested_entry_or_default!(
                     selectors.priced_tokens_with_total_supplies,
                     chain_type,
                     chain_id
                 )
-                .extend(token_addresses);
+                .insert(target.asset);
             }
         }
     }

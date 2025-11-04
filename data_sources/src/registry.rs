@@ -15,10 +15,10 @@ use crate::{
         aave_v3::AaveV3AptosIndexerClient, layer_zero::LayerZeroAptosIndexerClient,
         metrom::MetromAptosIndexerClient,
     },
+    blockscout::BlockscoutApiClient,
     clients::gql::GqlClientError,
     gql::{
-        alm::ichi::IchiSubgraphClient,
-        alm::steer::SteerSubgraphClient,
+        alm::{ichi::IchiSubgraphClient, steer::SteerSubgraphClient},
         amms::{
             algebra_integral::{
                 AlgebraIntegralPriceableSubgraphClient, AlgebraIntegralSubgraphClient,
@@ -32,7 +32,7 @@ use crate::{
             uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
             velodrome::{VelodromePriceableSubgraphClient, VelodromeSubgraphClient},
         },
-        aptos_indexer_api::fungible_assets::AptosIndexerApiFungibleAssetsClient,
+        aptos_indexer_api::AptosIndexerApiClient,
         gmx_v1::GmxV1SubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
         metrom::MetromSubgraphClient,
@@ -70,6 +70,10 @@ pub enum DataSourceConfig {
         url: String,
         api_token: String,
     },
+    Blockscout {
+        url: String,
+        api_token: Option<String>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -96,6 +100,8 @@ pub enum DataSourcesRegistryBuilderError {
     Unsupported,
     #[error("Could not build GQL client")]
     GqlClient(#[from] GqlClientError),
+    #[error("Could not build Reqwest client")]
+    ReqwestClient(#[from] reqwest::Error),
     #[error("Could not build DB client")]
     Db(#[from] DbConnectError),
 }
@@ -152,7 +158,7 @@ impl DataSourcesRegistryBuilder {
                     )
                     .await?,
                 )),
-                DataSourceConfig::AptosIndexerApi { .. } => {
+                DataSourceConfig::AptosIndexerApi { .. } | DataSourceConfig::Blockscout { .. } => {
                     return Err(DataSourcesRegistryBuilderError::Unsupported);
                 }
             },
@@ -169,7 +175,9 @@ impl DataSourcesRegistryBuilder {
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let url = match source.source {
             DataSourceConfig::Subgraph { url } => url,
-            DataSourceConfig::AptosIndexer { .. } | DataSourceConfig::AptosIndexerApi { .. } => {
+            DataSourceConfig::AptosIndexer { .. }
+            | DataSourceConfig::AptosIndexerApi { .. }
+            | DataSourceConfig::Blockscout { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
         };
@@ -187,7 +195,8 @@ impl DataSourcesRegistryBuilder {
                 let url = match source {
                     DataSourceConfig::Subgraph { url } => url,
                     DataSourceConfig::AptosIndexer { .. }
-                    | DataSourceConfig::AptosIndexerApi { .. } => {
+                    | DataSourceConfig::AptosIndexerApi { .. }
+                    | DataSourceConfig::Blockscout { .. } => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
                 };
@@ -357,7 +366,9 @@ impl DataSourcesRegistryBuilder {
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let url = match source {
             DataSourceConfig::Subgraph { url } => url,
-            DataSourceConfig::AptosIndexer { .. } | DataSourceConfig::AptosIndexerApi { .. } => {
+            DataSourceConfig::AptosIndexer { .. }
+            | DataSourceConfig::Blockscout { .. }
+            | DataSourceConfig::AptosIndexerApi { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
         };
@@ -392,7 +403,8 @@ impl DataSourcesRegistryBuilder {
                         Box::new(LiquityV2SubgraphClient::new(url)?)
                     }
                     DataSourceConfig::AptosIndexer { .. }
-                    | DataSourceConfig::AptosIndexerApi { .. } => {
+                    | DataSourceConfig::AptosIndexerApi { .. }
+                    | DataSourceConfig::Blockscout { .. } => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
                 },
@@ -418,7 +430,8 @@ impl DataSourcesRegistryBuilder {
                 match source {
                     DataSourceConfig::Subgraph { url } => Box::new(GmxV1SubgraphClient::new(url)?),
                     DataSourceConfig::AptosIndexer { .. }
-                    | DataSourceConfig::AptosIndexerApi { .. } => {
+                    | DataSourceConfig::AptosIndexerApi { .. }
+                    | DataSourceConfig::Blockscout { .. } => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
                 },
@@ -454,7 +467,8 @@ impl DataSourcesRegistryBuilder {
                         .await?,
                     ),
                     DataSourceConfig::Subgraph { .. }
-                    | DataSourceConfig::AptosIndexerApi { .. } => {
+                    | DataSourceConfig::AptosIndexerApi { .. }
+                    | DataSourceConfig::Blockscout { .. } => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
                 },
@@ -494,7 +508,9 @@ impl DataSourcesRegistryBuilder {
                     ),
                 );
             }
-            DataSourceConfig::Subgraph { .. } | DataSourceConfig::AptosIndexerApi { .. } => {
+            DataSourceConfig::Subgraph { .. }
+            | DataSourceConfig::AptosIndexerApi { .. }
+            | DataSourceConfig::Blockscout { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
         };
@@ -508,9 +524,12 @@ impl DataSourcesRegistryBuilder {
         chain_id: i32,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
-        let data_source = match source {
+        let data_source: Box<dyn FungibleAssetsDataSource> = match source {
             DataSourceConfig::AptosIndexerApi { url, api_token } => {
-                Box::new(AptosIndexerApiFungibleAssetsClient::new(url, api_token)?)
+                Box::new(AptosIndexerApiClient::new(url, api_token)?)
+            }
+            DataSourceConfig::Blockscout { url, api_token } => {
+                Box::new(BlockscoutApiClient::new(url, api_token)?)
             }
             DataSourceConfig::Subgraph { .. } | DataSourceConfig::AptosIndexer { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);

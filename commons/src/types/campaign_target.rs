@@ -48,7 +48,6 @@ pub struct AaveV3BridgeAndSupplyTarget {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct HoldFungibleAssetTarget {
     pub asset: Address,
-    pub staking_assets: Vec<Address>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

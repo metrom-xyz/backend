@@ -11,12 +11,11 @@ use metrom_commons::types::{
     address::{Address, B256Address},
     positions::BaseWeightedPosition,
 };
-use reqwest::header::{AUTHORIZATION, HeaderMap};
 
 use crate::{
-    clients::gql::{GqlClient, GqlClientError},
     gql::{
-        PAGE_SIZE, aptos_indexer_api::utils::check_processor_ready,
+        PAGE_SIZE,
+        aptos_indexer_api::{AptosIndexerApiClient, utils::check_processor_ready},
         aptos_indexer_api_schema as schema,
     },
     traits::{DataSource, fungible_assets::FungibleAssetsDataSource},
@@ -48,7 +47,7 @@ struct CurrentFungibleAssetBalance {
 struct CurrentFungibleAssetBalancesVariables {
     limit: i32,
     offset: i32,
-    asset_type_v2s: Option<Vec<String>>,
+    asset_type_v2: Option<String>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -62,7 +61,7 @@ struct CurrentFungibleAssetBalancesQuery {
         limit: $limit,
         offset: $offset,
         order_by: { storage_id: asc },
-        where: { asset_type_v2: { _in: $asset_type_v2s }, amount: { _gt: 0 } }
+        where: { asset_type_v2: { _eq: $asset_type_v2 }, amount: { _gt: 0 } }
     )]
     #[cynic(rename = "current_fungible_asset_balances")]
     current_fungible_asset_balances: Vec<CurrentFungibleAssetBalance>,
@@ -78,15 +77,13 @@ struct CurrentFungibleAssetBalancesQuery {
 struct CurrentFungibleAssetBlacklistedBalance {
     #[cynic(rename = "storage_id")]
     storage_id: String,
-    #[cynic(rename = "asset_type_v2")]
-    asset_type_v2: Option<String>,
     amount: u64,
 }
 
 #[derive(QueryVariables, Debug)]
 struct CurrentFungibleAssetBlacklistedBalancesVariables {
     limit: i32,
-    asset_type_v2s: Option<Vec<String>>,
+    asset_type_v2: Option<String>,
     last_storage_id: String,
     blacklisted_addresses: Option<Vec<String>>,
 }
@@ -103,7 +100,7 @@ struct CurrentFungibleAssetBlacklistedBalancesQuery {
         order_by: { storage_id: asc },
         where: {
             storage_id: { _gt: $last_storage_id },
-            asset_type_v2: { _in: $asset_type_v2s },
+            asset_type_v2: { _eq: $asset_type_v2 },
             owner_address: { _in: $blacklisted_addresses },
             amount: { _gt: 0 }
         }
@@ -123,7 +120,7 @@ struct CurrentFungibleAssetSupply {
 
 #[derive(QueryVariables, Debug)]
 struct CurrentFungibleAssetSuppliesVariables {
-    asset_type_v2s: Option<Vec<String>>,
+    asset_type_v2: Option<String>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -133,51 +130,25 @@ struct CurrentFungibleAssetSuppliesVariables {
     variables = "CurrentFungibleAssetSuppliesVariables"
 )]
 struct CurrentFungibleAssetSuppliesQuery {
-    #[arguments(where: { asset_type: { _in: $asset_type_v2s } })]
+    #[arguments(where: { asset_type: { _eq: $asset_type_v2 } })]
     #[cynic(rename = "fungible_asset_metadata")]
     fungible_asset_metadata: Vec<CurrentFungibleAssetSupply>,
 }
 
-pub struct AptosIndexerApiFungibleAssetsClient {
-    client: GqlClient,
-}
-
-impl AptosIndexerApiFungibleAssetsClient {
-    pub fn new(url: String, api_token: String) -> Result<Self, GqlClientError> {
-        let mut default_headers = HeaderMap::new();
-        default_headers.insert(
-            AUTHORIZATION,
-            format!("Bearer {api_token}").parse().unwrap(),
-        );
-
-        Ok(Self {
-            client: GqlClient::new_with_headers(url, default_headers)?,
-        })
-    }
-}
-
 #[async_trait::async_trait]
-impl DataSource for AptosIndexerApiFungibleAssetsClient {
+impl DataSource for AptosIndexerApiClient {
     async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
         check_processor_ready(&self.client, timestamp, vec!["fungible_asset_processor"]).await
     }
 }
 
 #[async_trait::async_trait]
-impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
+impl FungibleAssetsDataSource for AptosIndexerApiClient {
     async fn fetch_current_positions(
         &self,
-        asset_addresses: Vec<Address>,
+        asset: Address,
     ) -> anyhow::Result<Vec<BaseWeightedPosition>> {
-        if asset_addresses.is_empty() {
-            return Ok(vec![]);
-        }
-
-        let asset_type_v2s: Vec<String> = asset_addresses
-            .clone()
-            .into_iter()
-            .map(|address| address.encode_hex_with_prefix())
-            .collect();
+        let asset_type_v2: String = asset.encode_hex_with_prefix();
 
         let mut balances: HashMap<Address, U256> = HashMap::new();
 
@@ -189,7 +160,7 @@ impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
                     CurrentFungibleAssetBalancesVariables {
                         limit: PAGE_SIZE as i32,
                         offset: page_index * PAGE_SIZE as i32,
-                        asset_type_v2s: Some(asset_type_v2s.clone()),
+                        asset_type_v2: Some(asset_type_v2.clone()),
                     },
                 ))
                 .await?
@@ -203,10 +174,8 @@ impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
                     .parse()
                     .context("Could not parse balance's owner address")?;
 
-                // we ignore balances held by one of the fungible assets themselves as
-                // those are most likely staking
-                if DEFAULT_BLACKLISTED_ADDRESSES.contains(&owner_address)
-                    || asset_addresses.contains(&owner_address)
+                // we ignore balances held by the fungible asset itself too
+                if DEFAULT_BLACKLISTED_ADDRESSES.contains(&owner_address) || asset == owner_address
                 {
                     continue;
                 }
@@ -239,28 +208,16 @@ impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
         Ok(positions)
     }
 
-    async fn fetch_total_supplies(
-        &self,
-        asset_addresses: Vec<Address>,
-    ) -> anyhow::Result<HashMap<Address, U256>> {
-        let mut total_supplies = HashMap::new();
-        if asset_addresses.is_empty() {
-            return Ok(total_supplies);
-        }
-
+    async fn fetch_total_supply(&self, asset: Address) -> anyhow::Result<U256> {
         let mut last_storage_id: String = "".into();
 
-        let asset_type_v2s: Vec<String> = asset_addresses
-            .into_iter()
-            .map(|address| address.encode_hex_with_prefix())
-            .collect();
+        let asset_type_v2 = asset.encode_hex_with_prefix();
         let blacklisted_addresses: Vec<String> = DEFAULT_BLACKLISTED_ADDRESSES
             .into_iter()
             .map(|address| address.encode_hex_with_prefix())
             .collect();
 
-        // fetch blacklisted balances
-        let mut blacklisted_balances: HashMap<Address, U256> = HashMap::new();
+        let mut blacklisted_balance = U256::ZERO;
         loop {
             let balances = self
                 .client
@@ -268,7 +225,7 @@ impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
                     CurrentFungibleAssetBlacklistedBalancesVariables {
                         limit: PAGE_SIZE as i32,
                         last_storage_id,
-                        asset_type_v2s: Some(asset_type_v2s.clone()),
+                        asset_type_v2: Some(asset_type_v2.clone()),
                         blacklisted_addresses: Some(blacklisted_addresses.clone()),
                     },
                 ))
@@ -282,18 +239,12 @@ impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
             };
 
             for balance in balances.into_iter() {
-                let asset_address: Address = balance
-                    .asset_type_v2
-                    .context("Null asset type v2 found while fetching blacklisted fungible asset balances")?
-                    .parse()
-                    .context("Could not parse balance's asset address")?;
-
                 let amount: U256 = balance
                     .amount
                     .try_into()
                     .context("Could not convert balance's amount to U256")?;
 
-                *blacklisted_balances.entry(asset_address).or_default() += amount;
+                blacklisted_balance += amount;
             }
 
             if last_storage_id.is_empty() {
@@ -301,35 +252,30 @@ impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
             }
         }
 
-        let fetched_supplies = self
+        let fetched_supply = self
             .client
             .query(CurrentFungibleAssetSuppliesQuery::build(
                 CurrentFungibleAssetSuppliesVariables {
-                    asset_type_v2s: Some(asset_type_v2s.clone()),
+                    asset_type_v2: Some(asset_type_v2.clone()),
                 },
             ))
-            .await?
-            .fungible_asset_metadata;
+            .await?;
+        let fetched_supply = fetched_supply
+            .fungible_asset_metadata
+            .first()
+            .with_context(|| format!("Could not fetch supply for asset {asset_type_v2}"))?;
 
-        for supply in fetched_supplies.into_iter() {
-            let asset_address: Address = supply
-                .asset_type
-                .parse()
-                .context("Could not parse asset address")?;
+        let asset_address: Address = fetched_supply
+            .asset_type
+            .parse()
+            .context("Could not parse asset address")?;
 
-            let amount: U256 = supply
-                .supply_v2
-                .with_context(|| format!("No supply returned for asset {asset_address}"))?
-                .try_into()
-                .context("Could not convert asset's supply to U256")?;
+        let amount: U256 = fetched_supply
+            .supply_v2
+            .with_context(|| format!("No supply returned for asset {asset_address}"))?
+            .try_into()
+            .context("Could not convert asset's supply to U256")?;
 
-            let blacklisted_amount = blacklisted_balances
-                .remove(&asset_address)
-                .unwrap_or_default();
-
-            total_supplies.insert(asset_address, amount - blacklisted_amount);
-        }
-
-        Ok(total_supplies)
+        Ok(amount - blacklisted_balance)
     }
 }

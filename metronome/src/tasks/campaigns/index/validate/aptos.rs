@@ -185,7 +185,6 @@ async fn validate_hold_fungible_asset_campaign(
         data_sources_registry.clone(),
         resolver_client.clone(),
         target.asset,
-        target.staking_assets,
     )
     .await
     .context("Could not validate hold fungible token data")
@@ -195,18 +194,12 @@ fn bcs_decode_hold_fungible_asset_target(data: &Bytes) -> anyhow::Result<HoldFun
     #[derive(Deserialize)]
     struct RawHoldFungibleAssetData {
         asset: [u8; 32],
-        staking_assets: Vec<[u8; 32]>,
     }
 
     let data: RawHoldFungibleAssetData = from_bytes(&data.0).context("Could not decode data")?;
 
     Ok(HoldFungibleAssetTarget {
         asset: Address::B256(data.asset.into()),
-        staking_assets: data
-            .staking_assets
-            .into_iter()
-            .map(|address| Address::B256(address.into()))
-            .collect(),
     })
 }
 
@@ -238,7 +231,7 @@ mod test {
 
     #[test]
     fn test_hold_fungible_token_target_decoding() {
-        let data: Vec<u8> = Vec::from_hex("0x00000000000000000000000000000000000000000000000000000000000000010200000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000003").unwrap();
+        let data: Vec<u8> = Vec::from_hex("0x0000000000000000000000000000000000000000000000000000000000000001").unwrap();
         let data: Bytes = data.into();
         let target = bcs_decode_hold_fungible_asset_target(&data).unwrap();
         assert_eq!(
@@ -246,17 +239,6 @@ mod test {
             "0x0000000000000000000000000000000000000000000000000000000000000001"
                 .parse()
                 .unwrap()
-        );
-        assert_eq!(
-            target.staking_assets,
-            vec![
-                "0x0000000000000000000000000000000000000000000000000000000000000002"
-                    .parse()
-                    .unwrap(),
-                "0x0000000000000000000000000000000000000000000000000000000000000003"
-                    .parse()
-                    .unwrap()
-            ]
         );
     }
 }

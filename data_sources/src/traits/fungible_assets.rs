@@ -1,22 +1,31 @@
-use std::collections::HashMap;
-
-use alloy::primitives::U256;
+use alloy::primitives::{U256, address, b256};
 use chrono::NaiveDateTime;
-use metrom_commons::types::{address::Address, positions::BaseWeightedPosition};
+use metrom_commons::types::{
+    address::{Address, B256Address},
+    positions::BaseWeightedPosition,
+};
 
 use crate::traits::DataSource;
+
+pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 4] = [
+    Address::B160(address!("0000000000000000000000000000000000000000")),
+    Address::B160(address!("000000000000000000000000000000000000dead")),
+    Address::B256(B256Address(b256!(
+        "0000000000000000000000000000000000000000000000000000000000000000"
+    ))),
+    Address::B256(B256Address(b256!(
+        "000000000000000000000000000000000000000000000000000000000000dead"
+    ))),
+];
 
 #[async_trait::async_trait]
 pub trait FungibleAssetsDataSource: DataSource {
     async fn fetch_current_positions(
         &self,
-        asset_addresses: Vec<Address>,
+        asset: Address,
     ) -> anyhow::Result<Vec<BaseWeightedPosition>>;
 
-    async fn fetch_total_supplies(
-        &self,
-        asset_addresses: Vec<Address>,
-    ) -> anyhow::Result<HashMap<Address, U256>>;
+    async fn fetch_total_supply(&self, asset: Address) -> anyhow::Result<U256>;
 }
 
 mockall::mock! {
@@ -26,13 +35,10 @@ mockall::mock! {
     impl FungibleAssetsDataSource for FungibleAssets {
         async fn fetch_current_positions(
             &self,
-            asset_addresses: Vec<Address>,
+            asset: Address,
         ) -> anyhow::Result<Vec<BaseWeightedPosition>>;
 
-        async fn fetch_total_supplies(
-            &self,
-            asset_addresses: Vec<Address>
-        ) -> anyhow::Result<HashMap<Address, U256>>;
+        async fn fetch_total_supply(&self, asset: Address) -> anyhow::Result<U256>;
     }
 
     #[async_trait::async_trait]

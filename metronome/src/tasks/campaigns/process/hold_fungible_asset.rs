@@ -74,20 +74,15 @@ impl CampaignProcessor<()> for HoldFungibleAssetTarget {
             campaign.updated_at = Some(campaign.from);
         };
 
-        let mut assets = vec![self.asset];
-        assets.extend(self.staking_assets.iter().copied());
-
-        let positions: BaseWeightedPositions =
-            data_source.fetch_current_positions(assets).await?.into();
+        let positions: BaseWeightedPositions = data_source
+            .fetch_current_positions(self.asset)
+            .await?
+            .into();
 
         let ProcessedWhitelistAndBlacklist {
             whitelist,
             blacklist,
-        } = process_whitelist_and_blacklist(
-            campaign.specification.as_ref(),
-            None,
-            Some(self.staking_assets.clone()),
-        );
+        } = process_whitelist_and_blacklist(campaign.specification.as_ref(), None, None);
 
         Distributor::new(
             chain_type,

@@ -5,6 +5,7 @@ use std::{
 };
 
 use alloy::primitives::U256;
+use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
     unwrap_or_api_error,
@@ -143,8 +144,6 @@ impl TokensResolver {
             return Ok(resolved);
         }
 
-        let unresolved_addresses: Vec<Address> = unresolved_addresses.into_iter().collect();
-
         let data_source = unwrap_or_api_error!(
             self.data_sources
                 .try_get_fungible_asset(self.chain_type, self.chain_id),
@@ -154,20 +153,27 @@ impl TokensResolver {
             self.chain_id
         );
 
-        let total_supplies = unwrap_or_api_error!(
-            data_source
-                .fetch_total_supplies(unresolved_addresses.clone())
-                .await,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not fetch total supplies from data source"
-        );
+        let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
+        for unresolved_address in unresolved_addresses.clone() {
+            futures.push(
+                data_source
+                    .fetch_total_supply(unresolved_address)
+                    .map_ok(move |supply| (unresolved_address, supply)),
+            );
+        }
+
+        let mut total_supplies: HashMap<Address, U256> = HashMap::new();
+        while let Some(result) = futures.next().await {
+            let (address, total_supply) = unwrap_or_api_error!(
+                result,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not fetch total supplies from data source"
+            );
+            total_supplies.insert(address, total_supply);
+        }
 
         let resolved_prices = prices_resolver
-            .resolve(
-                unresolved_addresses.into_iter().collect(),
-                coingecko_resolver,
-                defillama_resolver,
-            )
+            .resolve(unresolved_addresses, coingecko_resolver, defillama_resolver)
             .await?;
 
         for (address, total_supply) in total_supplies.into_iter() {

@@ -1,4 +1,5 @@
 mod aptos_indexer;
+mod blockscout;
 mod clients;
 mod gql;
 pub mod registry;
