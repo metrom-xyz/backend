@@ -8,7 +8,7 @@ use warp::{Rejection, Reply};
 
 use crate::db::{Db, Leaderboard, PointsBreakdown};
 
-const MAX_PAGE_SIZE: usize = 20;
+const MAX_PAGE_SIZE: usize = 10_000;
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
