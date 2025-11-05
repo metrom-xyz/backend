@@ -133,7 +133,11 @@ impl Db {
         let snapshotted_at: Option<NaiveDateTime> = row.try_get("snapshotted_at")?;
 
         if updated_at.is_none() && snapshotted_at.is_none() {
-            return Ok(None);
+            // never snapshotted nor updated (for point campaigns) case, return an empty leaderboard
+            return Ok(Some(Leaderboard {
+                updated_at: None,
+                ranks: LeaderboardRanks::Tokens { ranks: vec![] },
+            }));
         }
 
         let points: bool = row.try_get("points")?;
