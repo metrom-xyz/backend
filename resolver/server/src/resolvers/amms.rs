@@ -543,16 +543,11 @@ impl AmmResolver {
         }
 
         while let Some(result) = futures.next().await {
-            let (pool_id, active_tick) = unwrap_or_api_error!(
-                result,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not fetch active tick from data source on chain with type {} and id {}",
-                self.chain_type,
-                self.chain_id
-            );
-
-            self.active_ticks_cache.insert(pool_id, active_tick).await;
-            resolved.insert(pool_id, active_tick);
+            if let Ok((pool_id, active_tick)) = result {
+                self.active_ticks_cache.insert(pool_id, active_tick).await;
+                resolved.insert(pool_id, active_tick);
+                break;
+            }
         }
 
         Ok(resolved)
