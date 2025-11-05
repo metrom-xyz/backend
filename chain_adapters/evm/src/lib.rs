@@ -10,7 +10,7 @@ use alloy::{
     network::{Ethereum, EthereumWallet, NetworkWallet},
     signers::local::PrivateKeySigner,
 };
-use metrom_commons::warp::{handle_rejection, trace_route_success};
+use metrom_commons::warp::{handle_rejection, trace_route};
 use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
 use warp::Filter;
@@ -135,31 +135,27 @@ pub async fn start() {
         .clone()
         .and(warp::get())
         .and(warp::path!("blocks" / "latest-safe"))
-        .and_then(routes::blocks::fetch_latest_safe)
-        .with(trace_route_success("$chainId/blocks/latest-safe"));
+        .and_then(routes::blocks::fetch_latest_safe);
 
     let block_at_timestamp = v1_filter
         .clone()
         .and(warp::get())
         .and(warp::path!("blocks" / i64))
-        .and_then(routes::blocks::fetch_at_timestamp)
-        .with(trace_route_success("$chainId/blocks/$timestamp"));
+        .and_then(routes::blocks::fetch_at_timestamp);
 
     let tokens_metadata = v1_filter
         .clone()
         .and(warp::get())
         .and(warp::path!("tokens" / "metadata"))
         .and(warp::query::<FetchTokensMetadataQuery>())
-        .and_then(routes::tokens::fetch_metadata)
-        .with(trace_route_success("$chainId/tokens/metadata"));
+        .and_then(routes::tokens::fetch_metadata);
 
     let whitelisted_token_rates = v1_filter
         .clone()
         .and(warp::get())
         .and(warp::path!("tokens" / "whitelisted" / "rates"))
         .and(warp::query::<FetchWhitelistedTokenRatesQuery>())
-        .and_then(routes::tokens::fetch_whitelisted_token_rates)
-        .with(trace_route_success("$chainId/tokens/whitelisted/rates"));
+        .and_then(routes::tokens::fetch_whitelisted_token_rates);
 
     let update_whitelisted_token_rates = v1_filter
         .clone()
@@ -167,16 +163,14 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("tokens" / "whitelisted" / "rates"))
         .and(warp::body::json())
-        .and_then(routes::tokens::update_whitelisted_token_rates)
-        .with(trace_route_success("$chainId/tokens/whitelisted/rates"));
+        .and_then(routes::tokens::update_whitelisted_token_rates);
 
     let resolved_reimbursement_fee = v1_filter
         .clone()
         .and(warp::get())
         .and(warp::path!("fees" / "reimbursement"))
         .and(warp::query::<FetchReimbursementFeesQuery>())
-        .and_then(routes::fees::fetch_reimbursement_fees)
-        .with(trace_route_success("$chainId/fees/reimbursement"));
+        .and_then(routes::fees::fetch_reimbursement_fees);
 
     let distribute_rewards = v1_filter
         .clone()
@@ -184,8 +178,7 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("campaigns" / "distributions"))
         .and(warp::body::json())
-        .and_then(routes::campaigns::distribute_rewards)
-        .with(trace_route_success("$chainId/campaigns/distributions"));
+        .and_then(routes::campaigns::distribute_rewards);
 
     let cors = warp::cors()
         .allow_any_origin()
@@ -202,8 +195,9 @@ pub async fn start() {
                 .or(update_whitelisted_token_rates)
                 .or(resolved_reimbursement_fee)
                 .or(distribute_rewards)
+                .with(cors)
                 .recover(handle_rejection)
-                .with(cors),
+                .with(trace_route()),
         )
         .run((config.host, config.port)),
     );

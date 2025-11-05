@@ -2,7 +2,6 @@ mod base;
 
 use std::sync::Arc;
 
-use metrom_commons::warp::trace_route_success;
 use utoipa::OpenApi;
 use warp::{Filter, filters::BoxedFilter};
 
@@ -21,5 +20,4 @@ pub fn get_routes(
         .clone()
         .and(warp::path!("base"))
         .and_then(base::get_base)
-        .with(trace_route_success("/v1/base"))
 }

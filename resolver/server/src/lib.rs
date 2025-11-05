@@ -13,7 +13,7 @@ use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
     clients::{coingecko::CoingeckoClient, defillama::DefiLlamaClient},
     types::{ByChainTypeAndId, chain_type::ChainType},
-    warp::{handle_rejection, trace_route_success},
+    warp::{handle_rejection, trace_route},
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_commons::{ResolveAmmPoolsQuery, ResolveTokensQuery};
@@ -206,8 +206,7 @@ pub async fn start() {
         .and(warp::path!("tokens"))
         .and(warp::query::<ResolveTokensQuery>())
         .and(warp::body::json())
-        .and_then(routes::tokens::resolve)
-        .with(trace_route_success("/v1/resolvers/tokens"));
+        .and_then(routes::tokens::resolve);
 
     let prices_resolver = v1_resolvers_filter
         .clone()
@@ -215,8 +214,7 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("prices"))
         .and(warp::body::json())
-        .and_then(routes::prices::resolve)
-        .with(trace_route_success("/v1/resolvers/prices"));
+        .and_then(routes::prices::resolve);
 
     let v1_amm_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("amms"));
 
@@ -227,8 +225,7 @@ pub async fn start() {
         .and(warp::path!("pools"))
         .and(warp::query::<ResolveAmmPoolsQuery>())
         .and(warp::body::json())
-        .and_then(routes::amms::pools::resolve)
-        .with(trace_route_success("/v1/resolvers/amms/pools"));
+        .and_then(routes::amms::pools::resolve);
 
     let amm_pool_tvls_resolver = v1_amm_resolvers_filter
         .clone()
@@ -236,8 +233,7 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("tvls"))
         .and(warp::body::json())
-        .and_then(routes::amms::tvls::resolve)
-        .with(trace_route_success("/v1/resolvers/amms/tvls"));
+        .and_then(routes::amms::tvls::resolve);
 
     let amm_pools_with_usd_tvls_resolver = v1_amm_resolvers_filter
         .clone()
@@ -245,10 +241,7 @@ pub async fn start() {
         .and(warp::path!(
             "pools-with-usd-tvls" / ChainType / i32 / String
         ))
-        .and_then(routes::amms::pools::get_all_with_usd_tvls)
-        .with(trace_route_success(
-            "/v1/resolvers/amms/pools-with-usd-tvls/$chainId/$dex",
-        ));
+        .and_then(routes::amms::pools::get_all_with_usd_tvls);
 
     let amm_pools_liquidities_by_addresses_resolver = v1_amm_resolvers_filter
         .clone()
@@ -256,10 +249,7 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("liquidities-by-addresses"))
         .and(warp::body::json())
-        .and_then(routes::amms::pools::get_liquidities_by_addresses)
-        .with(trace_route_success(
-            "/v1/resolvers/amms/liquidities-by-addresses",
-        ));
+        .and_then(routes::amms::pools::get_liquidities_by_addresses);
 
     let amm_pools_active_tick_and_liquidities_in_ranges_resolver = v1_amm_resolvers_filter
         .clone()
@@ -267,10 +257,7 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("active-ticks-and-liquidities-in-ranges"))
         .and(warp::body::json())
-        .and_then(routes::amms::pools::get_active_tick_and_liquidities_in_ranges)
-        .with(trace_route_success(
-            "/v1/resolvers/amms/active-ticks-and-liquidities-in-ranges",
-        ));
+        .and_then(routes::amms::pools::get_active_tick_and_liquidities_in_ranges);
 
     let amm_pools_active_ticks_resolver = v1_amm_resolvers_filter
         .clone()
@@ -278,8 +265,7 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("active-ticks"))
         .and(warp::body::json())
-        .and_then(routes::amms::pools::get_active_ticks)
-        .with(trace_route_success("/v1/resolvers/amms/active-ticks"));
+        .and_then(routes::amms::pools::get_active_ticks);
 
     let amm_pools_ticks_in_range_resolver = v1_amm_resolvers_filter
         .clone()
@@ -287,8 +273,7 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("ticks-in-ranges"))
         .and(warp::body::json())
-        .and_then(routes::amms::pools::get_ticks_in_ranges)
-        .with(trace_route_success("/v1/resolvers/amms/ticks-in-ranges"));
+        .and_then(routes::amms::pools::get_ticks_in_ranges);
 
     let v1_liquity_v2_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("liquity-v2"));
 
@@ -298,8 +283,7 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("collaterals"))
         .and(warp::body::json())
-        .and_then(routes::liquity_v2::collaterals::resolve)
-        .with(trace_route_success("/v1/resolvers/liquity-v2/collaterals"));
+        .and_then(routes::liquity_v2::collaterals::resolve);
 
     let v1_gmx_v1_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("gmx-v1"));
 
@@ -309,8 +293,7 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("collaterals"))
         .and(warp::body::json())
-        .and_then(routes::gmx_v1::collaterals::resolve)
-        .with(trace_route_success("/v1/resolvers/gmx-v1/collaterals"));
+        .and_then(routes::gmx_v1::collaterals::resolve);
 
     let v1_aave_v3_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("aave-v3"));
 
@@ -320,26 +303,19 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("collaterals"))
         .and(warp::body::json())
-        .and_then(routes::aave_v3::collaterals::resolve)
-        .with(trace_route_success("/v1/resolvers/aave-v3/collaterals"));
+        .and_then(routes::aave_v3::collaterals::resolve);
 
     let latest_safe_blocks_resolver = v1_resolvers_filter
         .clone()
         .and(warp::get())
         .and(warp::path!("blocks" / ChainType / i32 / "latest-safe"))
-        .and_then(routes::blocks::resolve_latest_safe)
-        .with(trace_route_success(
-            "/v1/resolvers/blocks/$chainType/$chainId/latest-safe",
-        ));
+        .and_then(routes::blocks::resolve_latest_safe);
 
     let blocks_at_timestamp_resolver = v1_resolvers_filter
         .clone()
         .and(warp::get())
         .and(warp::path!("blocks" / ChainType / i32 / i64))
-        .and_then(routes::blocks::resolve_at)
-        .with(trace_route_success(
-            "/v1/resolvers/blocks/$chainType/$chainId/$timestamp",
-        ));
+        .and_then(routes::blocks::resolve_at);
 
     warp::serve(
         tokens_resolver
@@ -356,7 +332,8 @@ pub async fn start() {
             .or(aave_v3_collaterals_resolver)
             .or(latest_safe_blocks_resolver)
             .or(blocks_at_timestamp_resolver)
-            .recover(handle_rejection),
+            .recover(handle_rejection)
+            .with(trace_route()),
     )
     .run((config.api.host, config.api.port))
     .await;

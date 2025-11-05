@@ -2,7 +2,6 @@ use std::convert::Infallible;
 
 use serde::Serialize;
 use warp::{
-    filters::log::Info,
     http::StatusCode,
     reject::{Reject, Rejection},
     reply::Reply,
@@ -37,17 +36,11 @@ macro_rules! unwrap_or_api_error {
     };
 }
 
-pub fn trace_route_success(name: &'static str) -> warp::log::Log<impl Fn(Info<'_>) + Clone> {
-    use tracing::field::Empty;
+pub fn trace_route() -> warp::log::Log<impl Fn(warp::log::Info<'_>) + Clone> {
     warp::log::custom(move |info: warp::log::Info| {
-        if !info.status().is_success() {
-            return;
-        }
-
         let span = tracing::info_span!(
             "request",
-            route = name,
-            remote_addr = Empty,
+            remote_addr = tracing::field::Empty,
             method = %info.method(),
             path = %info.path(),
             version = ?info.version(),
@@ -56,7 +49,11 @@ pub fn trace_route_success(name: &'static str) -> warp::log::Log<impl Fn(Info<'_
 
         let _entered = span.enter();
 
-        tracing::info!("Request successfully processed")
+        if info.status().is_success() {
+            tracing::info!("Request successfully processed");
+        } else {
+            tracing::error!("Request processing failed");
+        }
     })
 }
 

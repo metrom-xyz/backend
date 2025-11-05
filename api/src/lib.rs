@@ -8,7 +8,10 @@ mod utils;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use futures::FutureExt;
-use metrom_commons::{types::ByChainTypeAndId, warp::handle_rejection};
+use metrom_commons::{
+    types::ByChainTypeAndId,
+    warp::{handle_rejection, trace_route},
+};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use tokio::task::JoinSet;
@@ -104,7 +107,7 @@ pub async fn start() {
     let mut tasks = JoinSet::new();
     tasks.spawn(
         tasks::start(config.schedules, db.clone(), resolver.clone())
-            .instrument(error_span!("refresh-apr-data-task")),
+            .instrument(error_span!("refresh-api-data-task")),
     );
 
     tasks.spawn(
@@ -113,7 +116,8 @@ pub async fn start() {
                 .or(get_swagger_ui)
                 .or(routes::v2::get_routes(global_filter))
                 .with(cors)
-                .recover(handle_rejection),
+                .recover(handle_rejection)
+                .with(trace_route()),
         )
         .run((config.api.host, config.api.port))
         .map(|_| Ok::<(), anyhow::Error>(())),

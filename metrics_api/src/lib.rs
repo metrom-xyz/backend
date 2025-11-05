@@ -4,7 +4,7 @@ mod types;
 
 use std::{sync::Arc, time::Duration};
 
-use metrom_commons::warp::handle_rejection;
+use metrom_commons::warp::{handle_rejection, trace_route};
 use metrom_resolver_client::ResolverClient;
 use types::Config;
 use utoipa::OpenApi;
@@ -70,7 +70,8 @@ pub async fn start() {
             .or(get_swagger_ui)
             .or(routes::v1::get_routes(global_filter.clone()))
             .with(cors)
-            .recover(handle_rejection),
+            .recover(handle_rejection)
+            .with(trace_route()),
     )
     .run((config.api.host, config.api.port))
     .await;

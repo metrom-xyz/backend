@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use metrom_commons::{
     types::address::Address,
-    warp::{handle_rejection, trace_route_success},
+    warp::{handle_rejection, trace_route},
 };
 use types::Config;
 use utoipa::OpenApi;
@@ -60,28 +60,24 @@ pub async fn start() {
         .clone()
         .and(warp::path!("points" / "leaderboard"))
         .and(warp::query::<routes::v1::points::GetLeaderboardQuery>())
-        .and_then(routes::v1::points::get_leaderboard)
-        .with(trace_route_success("/api/v1/points/leaderboard"));
+        .and_then(routes::v1::points::get_leaderboard);
 
     let get_user_points = v1_filter
         .clone()
         .and(warp::path!("points" / "users" / Address))
-        .and_then(routes::v1::points::get_user_points)
-        .with(trace_route_success("/api/v1/points/users/{user}"));
+        .and_then(routes::v1::points::get_user_points);
 
     let get_campaign_distributions = v1_filter
         .clone()
         .and(warp::path!("points" / "campaigns"))
         .and(warp::query::<routes::v1::points::GetCampaignPointsQuery>())
-        .and_then(routes::v1::points::get_campaign_distributions)
-        .with(trace_route_success("/api/v1/points/campaigns"));
+        .and_then(routes::v1::points::get_campaign_distributions);
 
     let get_liquidity_land_accounts = v1_filter
         .clone()
         .and(warp::path!("liquidity-land" / "users"))
         .and(warp::any().map(move || config.brand.liquidity_land_endpoint.clone()))
-        .and_then(routes::v1::liquidity_land::get_accounts)
-        .with(trace_route_success("/api/v1/liquidity-land/users"));
+        .and_then(routes::v1::liquidity_land::get_accounts);
 
     let cors = warp::cors()
         .allow_any_origin()
@@ -96,8 +92,9 @@ pub async fn start() {
             .or(get_campaign_distributions)
             .or(get_leaderboard)
             .or(get_liquidity_land_accounts)
+            .with(cors)
             .recover(handle_rejection)
-            .with(cors),
+            .with(trace_route()),
     )
     .run((config.host, config.port))
     .await;
