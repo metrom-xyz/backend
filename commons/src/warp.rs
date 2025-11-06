@@ -38,18 +38,25 @@ macro_rules! unwrap_or_api_error {
 
 pub fn trace_route() -> warp::log::Log<impl Fn(warp::log::Info<'_>) + Clone> {
     warp::log::custom(move |info: warp::log::Info| {
+        let referer = info.referer();
+
+        // if the status is not found and we have no referer, do not log anything
+        let status = info.status();
+        if status.as_u16() == 404 && referer.is_none() {
+            return;
+        }
+
         let span = tracing::info_span!(
             "request",
             remote_addr = tracing::field::Empty,
             method = %info.method(),
             path = %info.path(),
             version = ?info.version(),
-            referer = info.referer().map(display),
+            referer = referer.map(display),
         );
 
         let _entered = span.enter();
 
-        let status = info.status();
         if status.is_success() {
             tracing::info!("Request successfully processed");
         } else {
