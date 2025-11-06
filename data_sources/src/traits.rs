@@ -20,6 +20,7 @@ pub trait DataSource: Send + Sync + 'static {
 
 #[derive(Debug)]
 pub struct Update<U> {
+    pub id: Bytes,
     pub timestamp: NaiveDateTime,
     pub event: U,
 }

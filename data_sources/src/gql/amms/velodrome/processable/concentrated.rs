@@ -37,6 +37,7 @@ use crate::{
             ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
         },
     },
+    utils::sort_updates_by_id_asc,
 };
 
 use super::commons::{
@@ -244,6 +245,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
 
             for liquidity_change in response.concentrated_liquidity_changes.into_iter() {
                 updates.push(Update {
+                    id: liquidity_change.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: liquidity_change.position.id.0,
@@ -261,6 +263,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
 
             for liquidity_transfer in response.concentrated_liquidity_transfers.into_iter() {
                 updates.push(Update {
+                    id: liquidity_transfer.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
                         position_id: liquidity_transfer.position.id.0,
@@ -271,6 +274,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
 
             for liquidity_change in response.alm_strategy_liquidity_changes.into_iter() {
                 updates.push(Update {
+                    id: liquidity_change.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                     event: ConcentratedAmmPoolUpdateEvent::TokenizedVault(
                         TokenizedVaultUpdateEvent::LiquidityChange {
@@ -284,6 +288,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
 
             for liquidity_transfer in response.alm_strategy_liquidity_transfers.into_iter() {
                 updates.push(Update {
+                    id: liquidity_transfer.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
                     event: ConcentratedAmmPoolUpdateEvent::TokenizedVault(
                         TokenizedVaultUpdateEvent::LiquidityTransfer {
@@ -298,6 +303,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
 
             for swap_change in response.swap_changes.into_iter() {
                 updates.push(Update {
+                    id: swap_change.id.0,
                     timestamp: u256_to_naive_date_time(swap_change.timestamp.0)?,
                     event: ConcentratedAmmPoolUpdateEvent::SwapChange {
                         tick: swap_change.tick,
@@ -311,8 +317,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.timestamp);
-
-        Ok(updates)
+        Ok(sort_updates_by_id_asc(updates))
     }
 }

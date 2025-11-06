@@ -34,6 +34,7 @@ use crate::{
             TokenAddressWithTvl,
         },
     },
+    utils::sort_updates_by_id_asc,
 };
 
 use super::commons::{
@@ -178,6 +179,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
 
             for liquidity_change in response.full_range_liquidity_changes.into_iter() {
                 updates.push(Update {
+                    id: liquidity_change.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                     event: BaseUpdateEvent::LiquidityChange {
                         position_id: liquidity_change.position.owner.0.into(),
@@ -190,6 +192,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
 
             for liquidity_transfer in response.full_range_liquidity_transfers.into_iter() {
                 updates.push(Update {
+                    id: liquidity_transfer.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
                     event: BaseUpdateEvent::LiquidityTransfer {
                         from: liquidity_transfer.from.0,
@@ -204,8 +207,6 @@ impl FullRangeLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.timestamp);
-
-        Ok(updates)
+        Ok(sort_updates_by_id_asc(updates))
     }
 }

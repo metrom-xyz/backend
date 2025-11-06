@@ -13,7 +13,7 @@ use crate::{
         DataSource, Update,
         amm::{AmmPoolSwap, SwapsAmmDataSource},
     },
-    utils::humanize_i256,
+    utils::{humanize_i256, sort_updates_by_id_asc},
 };
 
 // swaps in range query struct
@@ -111,6 +111,7 @@ impl SwapsAmmDataSource for SwapsSubgraphClient {
 
             for subgraph_swap in subgraph_swaps.into_iter() {
                 swaps.push(Update {
+                    id: subgraph_swap.id.0,
                     timestamp: u256_to_naive_date_time(subgraph_swap.timestamp.0)?,
                     event: AmmPoolSwap {
                         from: subgraph_swap.from.0,
@@ -127,8 +128,6 @@ impl SwapsAmmDataSource for SwapsSubgraphClient {
             }
         }
 
-        swaps.sort_by_key(|update| update.timestamp);
-
-        Ok(swaps)
+        Ok(sort_updates_by_id_asc(swaps))
     }
 }

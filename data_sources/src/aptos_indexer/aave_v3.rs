@@ -21,6 +21,7 @@ use crate::{
         DataSource, Update,
         aave_v3::{AaveV3Collateral, AaveV3DataSource, AaveV3UpdateEvent},
     },
+    utils::sort_updates_by_id_asc,
 };
 
 pub struct AaveV3AptosIndexerClient {
@@ -152,9 +153,11 @@ impl AaveV3AptosIndexerClient {
 
         let mut updates = vec![];
         for row in rows {
+            let id: Vec<u8> = row.try_get("id")?;
             let position_id: Vec<u8> = row.try_get("position_id")?;
 
             updates.push(Update {
+                id: id.into(),
                 timestamp: row.try_get("timestamp")?,
                 event: AaveV3UpdateEvent::LiquidityChange {
                     position_id: position_id.into(),
@@ -165,9 +168,7 @@ impl AaveV3AptosIndexerClient {
             });
         }
 
-        updates.sort_by_key(|update| update.timestamp);
-
-        Ok(updates)
+        Ok(sort_updates_by_id_asc(updates))
     }
 }
 
@@ -324,9 +325,11 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
 
         let mut updates = vec![];
         for row in rows {
+            let id: Vec<u8> = row.try_get("id")?;
             let position_id: Vec<u8> = row.try_get("position_id")?;
 
             updates.push(Update {
+                id: id.into(),
                 timestamp: row.try_get("timestamp")?,
                 event: AaveV3UpdateEvent::LiquidityChange {
                     position_id: position_id.into(),
@@ -337,9 +340,7 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
             });
         }
 
-        updates.sort_by_key(|update| update.timestamp);
-
-        Ok(updates)
+        Ok(sort_updates_by_id_asc(updates))
     }
 
     async fn fetch_collaterals(

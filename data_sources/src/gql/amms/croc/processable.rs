@@ -27,6 +27,7 @@ use crate::{
             ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
         },
     },
+    utils::sort_updates_by_id_asc,
 };
 
 use super::CrocSubgraphClient;
@@ -310,6 +311,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
 
             for liquidity_change in response.liquidity_changes.into_iter() {
                 updates.push(Update {
+                    id: liquidity_change.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: liquidity_change.position.id.0,
@@ -324,6 +326,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
 
             for swap_change in response.swap_changes.into_iter() {
                 updates.push(Update {
+                    id: swap_change.id.0,
                     timestamp: u256_to_naive_date_time(swap_change.timestamp.0)?,
                     event: ConcentratedAmmPoolUpdateEvent::SwapChange {
                         tick: swap_change.tick,
@@ -337,9 +340,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.timestamp);
-
-        Ok(updates)
+        Ok(sort_updates_by_id_asc(updates))
     }
 }
 

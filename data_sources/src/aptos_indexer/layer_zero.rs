@@ -11,6 +11,7 @@ use crate::{
         DataSource, Update,
         bridge::{BridgeDataSource, BridgeUpdateEvent},
     },
+    utils::sort_updates_by_id_asc,
 };
 
 pub struct LayerZeroAptosIndexerClient {
@@ -52,7 +53,11 @@ impl BridgeDataSource for LayerZeroAptosIndexerClient {
             .in_current_span()
             .await?
             .query_typed(
-                "SELECT id, \"timestamp\", account, delta
+                "SELECT
+                    id,
+                    \"timestamp\",
+                    account,
+                    delta
                 FROM events
                 WHERE chain_id = $1
                     AND asset = $2
@@ -76,7 +81,10 @@ impl BridgeDataSource for LayerZeroAptosIndexerClient {
 
         let mut updates = vec![];
         for row in rows {
+            let id: Vec<u8> = row.try_get("id")?;
+
             updates.push(Update {
+                id: id.into(),
                 timestamp: row.try_get("timestamp")?,
                 event: BridgeUpdateEvent {
                     account: row.try_get("account")?,
@@ -85,9 +93,7 @@ impl BridgeDataSource for LayerZeroAptosIndexerClient {
             });
         }
 
-        updates.sort_by_key(|update| update.timestamp);
-
-        Ok(updates)
+        Ok(sort_updates_by_id_asc(updates))
     }
 
     async fn fetch_supported_assets(&self) -> anyhow::Result<Vec<Address>> {

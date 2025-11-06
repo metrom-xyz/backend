@@ -135,7 +135,7 @@ mod test {
         types::campaign::{AmmPoolNetSwapVolumeTarget, CampaignTarget},
     };
 
-    use alloy::hex::ToHexExt;
+    use alloy::{hex::ToHexExt, primitives::Bytes};
     use metrom_commons::types::{amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType};
     use metrom_data_sources::{
         registry::DexesDataSourcesRegistry,
@@ -252,7 +252,7 @@ mod test {
                 .mount(&mock_server)
                 .await;
 
-            let mocked_resolver = ResolverClient::new(mock_server.uri(), std::time::Duration::from_secs(0)).unwrap();
+            let mocked_resolver = ResolverClient::new(mock_server.uri(), std::time::Duration::from_secs(10)).unwrap();
 
             let mut resolved_token_prices = HashMap::new();
             resolved_token_prices.insert($campaign_target_token_address, 1.0);
@@ -369,6 +369,7 @@ mod test {
             }],
             updates: [
                 Update {
+                    id: Bytes::new(),
                     timestamp: timestamp!(0),
                     event: AmmPoolSwap {
                         from: position_owner,
@@ -376,6 +377,7 @@ mod test {
                     }
                 },
                 Update {
+                    id: Bytes::new(),
                     timestamp: timestamp!(5),
                     event: AmmPoolSwap {
                         from: position_owner,
@@ -401,6 +403,7 @@ mod test {
             }],
             updates: [
                 Update {
+                    id: Bytes::new(),
                     timestamp: timestamp!(0),
                     event: AmmPoolSwap {
                         from: position_owner,
@@ -408,6 +411,7 @@ mod test {
                     }
                 },
                 Update {
+                    id: Bytes::new(),
                     timestamp: timestamp!(5),
                     event: AmmPoolSwap {
                         from: position_owner,

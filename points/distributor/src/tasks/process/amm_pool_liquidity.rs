@@ -320,7 +320,7 @@ mod test {
                 .mount(&mock_server)
                 .await;
 
-            let mocked_resolver = ResolverClient::new(mock_server.uri(), std::time::Duration::from_secs(0)).unwrap();
+            let mocked_resolver = ResolverClient::new(mock_server.uri(), std::time::Duration::from_secs(10)).unwrap();
 
             let data_sources_registry = DataSourcesRegistry::new(
                 HashMap::new(),

@@ -21,6 +21,7 @@ use crate::{
         alm::TokenizedVaultUpdateEvent,
         gmx_v1::{GmxV1Collateral, GmxV1DataSource},
     },
+    utils::sort_updates_by_id_asc,
 };
 
 // common query structs
@@ -415,6 +416,7 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
 
             for liquidity_change in response.liquidity_changes.into_iter() {
                 updates.push(Update {
+                    id: liquidity_change.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                     event: BaseUpdateEvent::LiquidityChange {
                         position_id: liquidity_change.owner.0.into(),
@@ -427,6 +429,7 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
 
             for liquidity_transfer in response.liquidity_transfers.into_iter() {
                 updates.push(Update {
+                    id: liquidity_transfer.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
                     event: BaseUpdateEvent::LiquidityTransfer {
                         from: liquidity_transfer.from.0,
@@ -440,6 +443,7 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
                 response.tokenized_vault_position_changes.into_iter()
             {
                 updates.push(Update {
+                    id: tokenized_vault_position_change.id.0,
                     timestamp: u256_to_naive_date_time(
                         tokenized_vault_position_change.timestamp.0,
                     )?,
@@ -457,6 +461,7 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
                 response.tokenized_vault_position_transfers.into_iter()
             {
                 updates.push(Update {
+                    id: tokenized_vault_position_transfer.id.0,
                     timestamp: u256_to_naive_date_time(
                         tokenized_vault_position_transfer.timestamp.0,
                     )?,
@@ -476,9 +481,7 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.timestamp);
-
-        Ok(updates)
+        Ok(sort_updates_by_id_asc(updates))
     }
 
     async fn fetch_collaterals(

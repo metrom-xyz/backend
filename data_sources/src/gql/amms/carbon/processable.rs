@@ -27,7 +27,7 @@ use crate::{
             concentrated_liquidity::{ConcentratedLiquidityAmmPool, TokenAddressWithDecimals},
         },
     },
-    utils::encode_carbon_order_id,
+    utils::{encode_carbon_order_id, sort_updates_by_id_asc},
 };
 
 use super::CarbonSubgraphClient;
@@ -367,6 +367,7 @@ impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
 
             for strategy_change in response.strategy_changes.into_iter() {
                 updates.push(Update {
+                    id: strategy_change.id.0,
                     timestamp: u256_to_naive_date_time(strategy_change.timestamp.0)?,
                     event: CarbonAmmPoolUpdateEvent::StrategyChange {
                         id: strategy_change.strategy_id.0,
@@ -389,6 +390,7 @@ impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
 
             for strategy_transfer in response.strategy_transfers.into_iter() {
                 updates.push(Update {
+                    id: strategy_transfer.id.0,
                     timestamp: u256_to_naive_date_time(strategy_transfer.timestamp.0)?,
                     event: CarbonAmmPoolUpdateEvent::StrategyTransfer {
                         id: strategy_transfer.strategy_id.0,
@@ -399,6 +401,7 @@ impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
 
             for strategy_delete in response.strategy_deletes.into_iter() {
                 updates.push(Update {
+                    id: strategy_delete.id.0,
                     timestamp: u256_to_naive_date_time(strategy_delete.timestamp.0)?,
                     event: CarbonAmmPoolUpdateEvent::StrategyDelete(strategy_delete.strategy_id.0),
                 });
@@ -406,6 +409,7 @@ impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
 
             for tick_change in response.tick_changes.into_iter() {
                 updates.push(Update {
+                    id: tick_change.id.0,
                     timestamp: u256_to_naive_date_time(tick_change.timestamp.0)?,
                     event: CarbonAmmPoolUpdateEvent::TickChange(tick_change.new_tick),
                 });
@@ -416,8 +420,6 @@ impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.timestamp);
-
-        Ok(updates)
+        Ok(sort_updates_by_id_asc(updates))
     }
 }

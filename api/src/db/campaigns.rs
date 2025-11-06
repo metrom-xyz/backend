@@ -447,7 +447,6 @@ pub fn sorted_points_distributor_campaigns_from_rows(
         let id = encode_points_distributor_campaign_id(chain_id, id);
         let brand: String = row.try_get("brand")?;
 
-        // TODO: AMM pool net swap volume target decoding is missing from here, address
         let (target, specification): (
             ExtendedCampaignTarget,
             Option<metrom_commons::types::specification::Specification>,

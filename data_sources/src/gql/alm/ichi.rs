@@ -21,6 +21,7 @@ use crate::{
         DataSource, Update,
         alm::{AlmDataSource, TokenizedVaultUpdateEvent},
     },
+    utils::sort_updates_by_id_asc,
 };
 
 // positions at block query struct
@@ -248,6 +249,7 @@ impl AlmDataSource for IchiSubgraphClient {
 
             for change in response.liquidity_changes.into_iter() {
                 updates.push(Update {
+                    id: change.id.0,
                     timestamp: u256_to_naive_date_time(change.timestamp.0)?,
                     event: TokenizedVaultUpdateEvent::LiquidityChange {
                         vault_id: change.vault.id.0,
@@ -259,6 +261,7 @@ impl AlmDataSource for IchiSubgraphClient {
 
             for change in response.liquidity_transfers.into_iter() {
                 updates.push(Update {
+                    id: change.id.0,
                     timestamp: u256_to_naive_date_time(change.timestamp.0)?,
                     event: TokenizedVaultUpdateEvent::LiquidityTransfer {
                         vault_id: change.vault.id.0,
@@ -279,8 +282,131 @@ impl AlmDataSource for IchiSubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.timestamp);
+        Ok(sort_updates_by_id_asc(updates))
+    }
+}
 
-        Ok(updates)
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    use alloy::primitives::I256;
+    use chrono::Utc;
+    use metrom_commons::types::address::Address;
+    use serde_json::json;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+
+    use crate::{gql::alm::ichi::IchiSubgraphClient, traits::alm::AlmDataSource};
+
+    #[tokio::test]
+    pub async fn test_events_sorting() {
+        let mock_server = MockServer::start().await;
+
+        // in the following response we don't care about the transaction timestamp,
+        // since the ordering is exclusively done by event id
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!(
+                {
+                    "data": {
+                        "liquidityChanges": [
+                            {
+                                "id": "0x01e9a21700000001b4",
+                                "timestamp": "1750966545",
+                                "delta": "-101000000000",
+                                "position": {
+                                    "owner": "0x9a0ebec47c85fd30f1fdc90f57d2b178e84dc8d8"
+                                },
+                                "vault": {
+                                    "id": "0x91eb3c5928a08b9ada859c447f7cc0ffdd7ef097"
+                                }
+                            },
+                            {
+                                "id": "0x01e9a2f0000000051f",
+                                "timestamp": "1750966979",
+                                "delta": "-109726209000",
+                                "position": {
+                                    "owner": "0x9a0ebec47c85fd30f1fdc90f57d2b178e84dc8d8"
+                                },
+                                "vault": {
+                                    "id": "0x91eb3c5928a08b9ada859c447f7cc0ffdd7ef097"
+                                }
+                            }
+                        ],
+                        "liquidityTransfers": [
+                            {
+                                "id": "0x01e9a21700000001b2",
+                                "timestamp": "1750966545",
+                                "from": "0x084dcceeee686bd43be07cf80f97661b4f87c7fd",
+                                "to": "0x9a0ebec47c85fd30f1fdc90f57d2b178e84dc8d8",
+                                "amount": "101000000000",
+                                "vault": {
+                                    "id": "0x91eb3c5928a08b9ada859c447f7cc0ffdd7ef097"
+                                }
+                            },
+                            {
+                                "id": "0x01e9a2f0000000051d",
+                                "timestamp": "1750966979",
+                                "from": "0xe9a10c89ff2d1529d84d34365f7b1c4ae5ef6f50",
+                                "to": "0x9a0ebec47c85fd30f1fdc90f57d2b178e84dc8d8",
+                                "amount": "109726209000",
+                                "vault": {
+                                    "id": "0x91eb3c5928a08b9ada859c447f7cc0ffdd7ef097"
+                                }
+                            }
+                        ]
+                    }
+                }
+            )))
+            .up_to_n_times(1)
+            .mount(&mock_server)
+            .await;
+
+        let updates = IchiSubgraphClient::new(mock_server.uri())
+            .unwrap()
+            .fetch_updates_in_range(
+                Address::random().into(),
+                Utc::now().naive_utc(),
+                Utc::now().naive_utc(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(updates.len(), 4);
+
+        let mut updates = updates.into_iter();
+        assert!(matches!(
+            updates.next().unwrap().event,
+            TokenizedVaultUpdateEvent::LiquidityTransfer { vault_id, owner, to, amount }
+                if vault_id == "0x91eb3c5928a08b9ada859c447f7cc0ffdd7ef097".parse::<Bytes>().unwrap() &&
+                    owner == "0x084dcceeee686bd43be07cf80f97661b4f87c7fd".parse::<Address>().unwrap() &&
+                    to == "0x9a0ebec47c85fd30f1fdc90f57d2b178e84dc8d8".parse::<Address>().unwrap() &&
+                    amount == "101000000000".parse::<I256>().unwrap()
+
+        ));
+        assert!(matches!(
+            updates.next().unwrap().event,
+            TokenizedVaultUpdateEvent::LiquidityChange { vault_id, owner, delta }
+                if vault_id == "0x91eb3c5928a08b9ada859c447f7cc0ffdd7ef097".parse::<Bytes>().unwrap() &&
+                    owner == "0x9a0ebec47c85fd30f1fdc90f57d2b178e84dc8d8".parse::<Address>().unwrap() &&
+                    delta == "-101000000000".parse::<I256>().unwrap()
+
+        ));
+        assert!(matches!(
+            updates.next().unwrap().event,
+            TokenizedVaultUpdateEvent::LiquidityTransfer { vault_id, owner, to, amount }
+                if vault_id == "0x91eb3c5928a08b9ada859c447f7cc0ffdd7ef097".parse::<Bytes>().unwrap() &&
+                    owner == "0xe9a10c89ff2d1529d84d34365f7b1c4ae5ef6f50".parse::<Address>().unwrap() &&
+                    to == "0x9a0ebec47c85fd30f1fdc90f57d2b178e84dc8d8".parse::<Address>().unwrap() &&
+                    amount == "109726209000".parse::<I256>().unwrap()
+
+        ));
+        assert!(matches!(
+            updates.next().unwrap().event,
+            TokenizedVaultUpdateEvent::LiquidityChange { vault_id, owner, delta }
+                if vault_id == "0x91eb3c5928a08b9ada859c447f7cc0ffdd7ef097".parse::<Bytes>().unwrap() &&
+                    owner == "0x9a0ebec47c85fd30f1fdc90f57d2b178e84dc8d8".parse::<Address>().unwrap() &&
+                    delta == "-109726209000".parse::<I256>().unwrap()
+
+        ));
     }
 }

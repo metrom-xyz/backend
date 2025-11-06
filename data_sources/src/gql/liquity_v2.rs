@@ -26,6 +26,7 @@ use crate::{
             LiquityV2StabilityPoolUpdateEvent,
         },
     },
+    utils::sort_updates_by_id_asc,
 };
 
 // common query structs
@@ -369,6 +370,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
 
             for minted_debt_change in minted_debt_changes.into_iter() {
                 updates.push(Update {
+                    id: minted_debt_change.id.0,
                     timestamp: u256_to_naive_date_time(minted_debt_change.timestamp.0)?,
                     event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                         position_id: minted_debt_change.trove_id.0,
@@ -380,6 +382,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
 
             for trove_transfer in trove_transfers.into_iter() {
                 updates.push(Update {
+                    id: trove_transfer.id.0,
                     timestamp: u256_to_naive_date_time(trove_transfer.timestamp.0)?,
                     event: LiquityV2MintedDebtUpdateEvent::TroveTransfer {
                         position_id: trove_transfer.trove_id.0,
@@ -393,9 +396,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.timestamp);
-
-        Ok(updates)
+        Ok(sort_updates_by_id_asc(updates))
     }
 
     async fn fetch_stability_pool_positions_at_block(
@@ -487,6 +488,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
 
             for stability_pool_debt_change in stability_pool_debt_changes.into_iter() {
                 updates.push(Update {
+                    id: stability_pool_debt_change.id.0,
                     timestamp: u256_to_naive_date_time(stability_pool_debt_change.timestamp.0)?,
                     event: LiquityV2StabilityPoolUpdateEvent {
                         position_id: stability_pool_debt_change.position_id.0,
@@ -501,9 +503,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.timestamp);
-
-        Ok(updates)
+        Ok(sort_updates_by_id_asc(updates))
     }
 
     async fn fetch_collaterals(
@@ -660,14 +660,14 @@ mod test {
                     "data": {
                         "mintedDebtChanges": [
                             {
-                                "id": "0x00866cfb0000000003",
+                                "id": "0x710a9e000000000c",
                                 "timestamp": "1750316149",
                                 "delta": "-523986349615168311392",
                                 "troveId": "0x42000000000000000000000000000000000000060c9f696099b5098cbed0719e8a377050aa3444d0675fdf07ac4892a1cd694047",
                                 "owner": "0xa7f74ae7c467764b63574369377d1b34b193a8ed"
                             },
                             {
-                                "id": "0x710a9e000000000c",
+                                "id": "0x00866cfb0000000003",
                                 "timestamp": "1747513275",
                                 "delta": "500000000000000000000",
                                 "troveId": "0x42000000000000000000000000000000000000060c9f696099b5098cbed0719e8a377050aa3444d0675fdf07ac4892a1cd694047",

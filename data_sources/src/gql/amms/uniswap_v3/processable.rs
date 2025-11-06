@@ -30,6 +30,7 @@ use crate::{
             ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
         },
     },
+    utils::sort_updates_by_id_asc,
 };
 
 use super::UniswapV3SubgraphClient;
@@ -349,6 +350,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
         while let Some(result) = futures.next().await {
             for update in result.context("Could not fetch ALM events")?.into_iter() {
                 updates.push(Update {
+                    id: update.id,
                     timestamp: update.timestamp,
                     event: ConcentratedAmmPoolUpdateEvent::TokenizedVault(update.event),
                 });
@@ -395,6 +397,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
 
             for liquidity_change in response.liquidity_changes.into_iter() {
                 updates.push(Update {
+                    id: liquidity_change.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: liquidity_change.position.id.0,
@@ -409,6 +412,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
 
             for liquidity_transfer in response.liquidity_transfers.into_iter() {
                 updates.push(Update {
+                    id: liquidity_transfer.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
                         position_id: liquidity_transfer.position.id.0,
@@ -419,6 +423,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
 
             for tick_change in response.swap_changes.into_iter() {
                 updates.push(Update {
+                    id: tick_change.id.0,
                     timestamp: u256_to_naive_date_time(tick_change.timestamp.0)?,
                     event: ConcentratedAmmPoolUpdateEvent::SwapChange {
                         tick: tick_change.tick,
@@ -432,9 +437,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.timestamp);
-
-        Ok(updates)
+        Ok(sort_updates_by_id_asc(updates))
     }
 }
 

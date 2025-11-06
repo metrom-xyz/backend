@@ -269,7 +269,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
 mod test {
     use std::{cmp::Ordering, sync::Arc};
 
-    use alloy::primitives::B256;
+    use alloy::primitives::{B256, Bytes};
     use chrono::{DateTime, NaiveDateTime};
     use metrom_commons::types::{
         amm::Amm,
@@ -342,6 +342,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: Bytes::new(),
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event:
                         BaseUpdateEvent::LiquidityChange {
@@ -443,6 +444,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: owner.into(),
@@ -544,6 +546,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -558,6 +561,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -670,6 +674,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -684,6 +689,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -806,6 +812,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -820,6 +827,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -971,6 +979,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -985,6 +994,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -1131,6 +1141,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1145,6 +1156,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -1282,6 +1294,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1296,6 +1309,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -1434,6 +1448,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1448,6 +1463,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -1596,6 +1612,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1610,6 +1627,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -1742,6 +1760,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1756,6 +1775,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -1888,6 +1908,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1902,6 +1923,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -2040,6 +2062,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -2054,6 +2077,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -2186,6 +2210,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -2200,6 +2225,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -2255,7 +2281,10 @@ mod test {
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "500000".parse::<U256>().unwrap());
+        assert_eq!(
+            fourth_reward_assignment.amount,
+            "500000".parse::<U256>().unwrap()
+        );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
@@ -2371,6 +2400,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -2385,6 +2415,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -2446,7 +2477,10 @@ mod test {
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "750000".parse::<U256>().unwrap());
+        assert_eq!(
+            second_reward_assignment.amount,
+            "750000".parse::<U256>().unwrap()
+        );
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.account, second_owner);
@@ -2459,7 +2493,10 @@ mod test {
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "250000".parse::<U256>().unwrap());
+        assert_eq!(
+            fourth_reward_assignment.amount,
+            "250000".parse::<U256>().unwrap()
+        );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 0.5);
     }
@@ -2566,6 +2603,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -2580,6 +2618,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -2619,7 +2658,10 @@ mod test {
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1500000".parse::<U256>().unwrap());
+        assert_eq!(
+            second_reward_assignment.amount,
+            "1500000".parse::<U256>().unwrap()
+        );
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.account, second_owner);
@@ -2632,7 +2674,10 @@ mod test {
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "500000".parse::<U256>().unwrap());
+        assert_eq!(
+            fourth_reward_assignment.amount,
+            "500000".parse::<U256>().unwrap()
+        );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
@@ -2748,6 +2793,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -2762,6 +2808,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -2829,7 +2876,10 @@ mod test {
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1125000".parse::<U256>().unwrap());
+        assert_eq!(
+            second_reward_assignment.amount,
+            "1125000".parse::<U256>().unwrap()
+        );
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.account, second_owner);
@@ -2842,7 +2892,10 @@ mod test {
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "375000".parse::<U256>().unwrap());
+        assert_eq!(
+            fourth_reward_assignment.amount,
+            "375000".parse::<U256>().unwrap()
+        );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 0.5);
     }
@@ -2958,6 +3011,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -2972,6 +3026,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -3143,6 +3198,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -3157,6 +3213,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -3327,6 +3384,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -3341,6 +3399,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -3380,7 +3439,10 @@ mod test {
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1500000".parse::<U256>().unwrap());
+        assert_eq!(
+            second_reward_assignment.amount,
+            "1500000".parse::<U256>().unwrap()
+        );
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.account, second_owner);
@@ -3393,7 +3455,10 @@ mod test {
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "500000".parse::<U256>().unwrap());
+        assert_eq!(
+            fourth_reward_assignment.amount,
+            "500000".parse::<U256>().unwrap()
+        );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
@@ -3509,6 +3574,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -3523,6 +3589,7 @@ mod test {
 
         distributor
             .process(Update {
+                id: Bytes::new(),
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -3563,7 +3630,10 @@ mod test {
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1500000".parse::<U256>().unwrap());
+        assert_eq!(
+            second_reward_assignment.amount,
+            "1500000".parse::<U256>().unwrap()
+        );
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.account, second_owner);
@@ -3576,7 +3646,10 @@ mod test {
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "500000".parse::<U256>().unwrap());
+        assert_eq!(
+            fourth_reward_assignment.amount,
+            "500000".parse::<U256>().unwrap()
+        );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 1.5);
     }

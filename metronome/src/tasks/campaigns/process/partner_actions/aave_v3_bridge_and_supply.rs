@@ -217,6 +217,7 @@ impl CampaignProcessor<()> for AaveV3BridgeAndSupplyTarget {
             .await?
             .into_iter()
             .map(|update| Update {
+                id: update.id,
                 timestamp: update.timestamp,
                 event: UnifiedUpdate::Bridge(update.event),
             })
@@ -233,6 +234,7 @@ impl CampaignProcessor<()> for AaveV3BridgeAndSupplyTarget {
                 .await?
                 .into_iter()
                 .map(|update| Update {
+                    id: update.id,
                     timestamp: update.timestamp,
                     event: UnifiedUpdate::Supply(update.event),
                 }),

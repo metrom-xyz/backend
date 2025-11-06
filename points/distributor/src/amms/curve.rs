@@ -14,7 +14,7 @@ use metrom_commons::{
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
 use metrom_data_sources::{
-    GqlClient, GqlClientError, check_subgraph_ready, humanize_u256,
+    GqlClient, GqlClientError, check_subgraph_ready, humanize_u256, sort_updates_by_id_asc,
     traits::{
         BaseUpdateEvent, DataSource, Update,
         amm::full_range_liquidity::{
@@ -320,6 +320,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
 
             for liquidity_change in response.liquidity_changes.into_iter() {
                 updates.push(Update {
+                    id: liquidity_change.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                     event: BaseUpdateEvent::LiquidityChange {
                         position_id: liquidity_change.position.owner.0.into(),
@@ -332,6 +333,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
 
             for liquidity_transfer in response.liquidity_transfers.into_iter() {
                 updates.push(Update {
+                    id: liquidity_transfer.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
                     event: BaseUpdateEvent::LiquidityTransfer {
                         from: liquidity_transfer.from.0,
@@ -346,8 +348,6 @@ impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.timestamp);
-
-        Ok(updates)
+        Ok(sort_updates_by_id_asc(updates))
     }
 }

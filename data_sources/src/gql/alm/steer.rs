@@ -1,13 +1,14 @@
-use std::collections::HashMap;
+use std::{cmp::Ordering, collections::HashMap};
 
 use alloy::{
     hex::ToHexExt,
-    primitives::{Bytes, U256},
+    primitives::{Bytes, I256, U256},
 };
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     types::{
+        address::Address,
         amm_pool_id::AmmPoolId,
         positions::TokenizedVaultPosition,
         serde::{SerdeI256, SerdeU256},
@@ -245,6 +246,8 @@ impl AlmDataSource for SteerSubgraphClient {
 
             for change in response.vault_deposits.into_iter() {
                 updates.push(Update {
+                    // We don't really care about the id here, as we sort using other data
+                    id: Bytes::new(),
                     timestamp: u256_to_naive_date_time(change.timestamp.0)?,
                     event: TokenizedVaultUpdateEvent::LiquidityChange {
                         vault_id: change.vault.id.inner().parse()?,
@@ -256,6 +259,8 @@ impl AlmDataSource for SteerSubgraphClient {
 
             for change in response.vault_withdraws.into_iter() {
                 updates.push(Update {
+                    // We don't really care about the id here, as we sort using other data
+                    id: Bytes::new(),
                     timestamp: u256_to_naive_date_time(change.timestamp.0)?,
                     event: TokenizedVaultUpdateEvent::LiquidityChange {
                         vault_id: change.vault.id.inner().parse()?,
@@ -270,8 +275,56 @@ impl AlmDataSource for SteerSubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.timestamp);
+        updates.sort_by(|a, b| sort_events(a, b));
 
         Ok(updates)
+    }
+}
+
+fn sort_events(
+    a: &Update<TokenizedVaultUpdateEvent>,
+    b: &Update<TokenizedVaultUpdateEvent>,
+) -> Ordering {
+    // 1. Sort by timestamp asc
+    match a.timestamp.cmp(&b.timestamp) {
+        Ordering::Equal => {}
+        other => return other,
+    }
+
+    // If different owners, stop here: order doesn't really matter
+    // further for same timestamp events
+    let owner_a = event_owner(&a.event);
+    let owner_b = event_owner(&b.event);
+    if owner_a != owner_b {
+        return Ordering::Equal;
+    }
+
+    // owner_a and owner_b are the same here, let's make it clearer
+    let owner = owner_a;
+
+    // 2. Determine priority for same owner & same timestamp
+    // (mints and transfer INTO an account will appear first)
+    priority(&a.event, owner).cmp(&priority(&b.event, owner))
+}
+
+fn priority(event: &TokenizedVaultUpdateEvent, owner: Address) -> i8 {
+    match event {
+        TokenizedVaultUpdateEvent::LiquidityChange { delta, .. } => {
+            if *delta > I256::ZERO { 0 } else { 1 } // mint first, burn second
+        }
+        TokenizedVaultUpdateEvent::LiquidityTransfer { to, .. } => {
+            if *to == owner {
+                0 // transfer INTO owner (highest priority)
+            } else {
+                1 // transfer OUT
+            }
+        }
+    }
+}
+
+fn event_owner(event: &TokenizedVaultUpdateEvent) -> Address {
+    match event {
+        TokenizedVaultUpdateEvent::LiquidityChange { owner, .. } => *owner,
+        TokenizedVaultUpdateEvent::LiquidityTransfer { owner, .. } => *owner,
     }
 }
