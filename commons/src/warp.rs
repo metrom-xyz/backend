@@ -49,10 +49,11 @@ pub fn trace_route() -> warp::log::Log<impl Fn(warp::log::Info<'_>) + Clone> {
 
         let _entered = span.enter();
 
-        if info.status().is_success() {
+        let status = info.status();
+        if status.is_success() {
             tracing::info!("Request successfully processed");
         } else {
-            tracing::error!("Request processing failed");
+            tracing::error!("Request processing failed with status {status}",);
         }
     })
 }
