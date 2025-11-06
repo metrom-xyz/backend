@@ -3,7 +3,11 @@ use std::collections::HashMap;
 use alloy::primitives::{I256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{address::Address, positions::BaseWeightedPosition, serde::SerdeU256};
+use metrom_commons::types::{
+    address::Address,
+    positions::BaseWeightedPosition,
+    serde::{SerdeAddress, SerdeU256},
+};
 use serde::Deserialize;
 
 use crate::{
@@ -26,7 +30,7 @@ struct TokenInfoResponse {
 
 #[derive(Deserialize)]
 struct TokenHolderAddress {
-    hash: Address,
+    hash: SerdeAddress,
     is_contract: bool,
     name: Option<String>,
 }
@@ -39,8 +43,8 @@ struct TokenHolder {
 
 #[derive(Deserialize)]
 struct TokenHolderNextPageParams {
-    value: String,
-    address_hash: Address,
+    value: usize,
+    address_hash: SerdeAddress,
     items_count: usize,
 }
 
@@ -69,7 +73,7 @@ impl FungibleAssetsDataSource for BlockscoutApiClient {
                     next_page_params
                         .map(|params| format!(
                             "?value={}&address_hash={}&items_count={}",
-                            params.value, params.address_hash, params.items_count
+                            params.value, params.address_hash.0, params.items_count
                         ))
                         .unwrap_or("".into())
                 )))
@@ -95,15 +99,15 @@ impl FungibleAssetsDataSource for BlockscoutApiClient {
 
                 let value_as_delta: I256 = item.value.0.try_into().with_context(|| format!(
                     "Could not convert user {} balance {} to I256 while fetching positions for asset {}",
-                    item.address.hash, item.value.0, asset
+                    item.address.hash.0, item.value.0, asset
                 ))?;
 
                 positions
-                    .entry(item.address.hash)
+                    .entry(item.address.hash.0)
                     .or_insert_with(|| {
                         BaseWeightedPosition::new_non_negative(
-                            item.address.hash.into(),
-                            item.address.hash,
+                            item.address.hash.0.into(),
+                            item.address.hash.0,
                             U256::ZERO,
                             None,
                         )
@@ -111,7 +115,7 @@ impl FungibleAssetsDataSource for BlockscoutApiClient {
                     .apply_weight_delta_no_negative_weight(value_as_delta)
                     .with_context(|| format!(
                         "Could not apply balance delta {} for user {} while fetching positions for asset {}",
-                        value_as_delta, item.address.hash, asset
+                        value_as_delta, item.address.hash.0, asset
                     ))?;
             }
 
