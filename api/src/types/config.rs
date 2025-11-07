@@ -34,7 +34,7 @@ pub struct ChainTypeAndId {
 }
 
 #[derive(Deserialize)]
-pub struct KatanaConfig {
+pub struct TurtleClubConfig {
     pub chain_slugs_to_type_and_id: HashMap<String, ChainTypeAndId>,
 }
 
@@ -56,5 +56,5 @@ pub struct Config {
     pub api: ApiConfig,
     pub schedules: SchedulesConfig,
     pub chains: ByChainTypeAndId<ChainConfig>,
-    pub turtle_club: Option<KatanaConfig>,
+    pub turtle_club: Option<TurtleClubConfig>,
 }

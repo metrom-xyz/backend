@@ -3,7 +3,10 @@ mod rewards;
 
 use std::str::FromStr;
 
-use alloy::primitives::{B256, U256};
+use alloy::{
+    hex::ToHexExt,
+    primitives::{B256, U256},
+};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
@@ -371,7 +374,8 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
     for row in rows.into_iter() {
         let chain_type: ChainType = row.try_get("chain_type")?;
         let chain_id: i32 = row.try_get("chain_id")?;
-        let id = row.try_get("id")?;
+        let id: B256 = row.try_get("id")?;
+        let id = id.encode_hex_with_prefix();
 
         let is_new = campaigns
             .last()
