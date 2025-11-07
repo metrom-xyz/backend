@@ -24,8 +24,8 @@ use crate::types::call_context::CallContext;
 
 #[derive(OpenApi)]
 #[openapi(paths(
-    campaigns::get_reward_campaigns,
-    campaigns::get_point_campaigns,
+    campaigns::rewards::get_reward_campaigns,
+    campaigns::points::get_point_campaigns,
     campaigns::get_campaign,
     amm_pools::get_amm_pools,
     amm_pools::get_amm_pool,
@@ -54,19 +54,19 @@ pub fn get_routes(
 
     let get_reward_campaigns = v2_filter
         .clone()
-        .and(warp::query::<campaigns::GetRewardCampaignsQuery>())
+        .and(warp::query::<campaigns::rewards::GetRewardCampaignsQuery>())
         .and(warp::path!("campaigns" / "rewards"))
-        .and_then(campaigns::get_reward_campaigns);
+        .and_then(campaigns::rewards::get_reward_campaigns);
 
     let get_point_campaigns = v2_filter
         .clone()
-        .and(warp::query::<campaigns::GetPointCampaignsQuery>())
+        .and(warp::query::<campaigns::points::GetPointCampaignsQuery>())
         .and(warp::path!("campaigns" / "points"))
-        .and_then(campaigns::get_point_campaigns);
+        .and_then(campaigns::points::get_point_campaigns);
 
     let get_campaign = v2_filter
         .clone()
-        .and(warp::path!("campaigns" / ChainType / i32 / B256))
+        .and(warp::path!("campaigns" / ChainType / i32 / String))
         .and_then(campaigns::get_campaign);
 
     let get_amm_pools = v2_filter

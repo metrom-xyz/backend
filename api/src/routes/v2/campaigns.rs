@@ -1,10 +1,13 @@
+pub mod points;
+pub mod rewards;
+
 use std::{
     collections::{HashMap, HashSet},
     i32,
     sync::Arc,
 };
 
-use alloy::primitives::{B256, U256};
+use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use futures::TryFutureExt;
@@ -15,7 +18,6 @@ use metrom_commons::{
         campaign_target::CampaignTarget, chain_type::ChainType, serde::SerdeU256,
     },
     unwrap_or_api_error,
-    utils::decode_vector_query,
 };
 use metrom_resolver_client::{AmmPool, Token, TokenWithAddress};
 use reqwest::StatusCode;
@@ -25,9 +27,8 @@ use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
 use crate::{
-    constants::MAX_APR,
     db::campaigns::{
-        Campaign, CampaignFilters, CampaignStatus, Distributables, ExtendedCampaignTarget, PaginatedCampaigns, PointCampaignsOrderBy, RewardCampaignsOrderBy, SpecificationWithKpiMeasurement
+        Campaign, Distributables, ExtendedCampaignTarget, SpecificationWithKpiMeasurement
     },
     types::{call_context::CallContext, utoipa::AmmPoolWithId},
 };
@@ -101,6 +102,19 @@ pub enum ProcessedCampaignTargetPayload {
         /// The targeted token
         target_token: TokenWithAddress,
     },
+    #[serde(rename_all = "camelCase")]
+    KatanaVault {
+        /// The vault's id
+        id: String,
+        /// The vault's name
+        name: String,
+        /// The vault's description
+        description: String,
+        /// The campaign's icon URL
+        campaign_icon_url: String,
+        /// The vault's icon URL
+        vault_icon_url: String,
+    },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -156,9 +170,7 @@ pub struct ProcessedDynamicPoints {
     pub daily_per_1k: Option<f64>,
     #[schema(value_type = String, example = "50000000")]
     /// How often points are distributed (in seconds)
-    pub distribution_interval_seconds: i32,
-    /// The multiplier applied to the base position weight
-    pub multiplier: f64,
+    pub distribution_interval_seconds: Option<i32>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -178,7 +190,7 @@ pub struct ProcessedCampaign {
     chain_id: i32,
     #[schema(value_type = String, example = "0x0000000000000000000000000000000000000000000000000000000000000001")]
     /// The campaign id
-    id: B256,
+    id: String,
     /// Start timestamp
     from: DateTime<Utc>,
     /// End timestamp
@@ -224,270 +236,6 @@ pub struct CampaignsResponse {
     pub total_items: i64,
 }
 
-#[derive(Deserialize, IntoParams)]
-#[serde(rename_all = "camelCase")]
-#[into_params(parameter_in = Query)]
-pub struct GetRewardCampaignsQuery {
-    /// The page to fetch (this is not 0 based).
-    pub page: i32,
-    /// The size of the page to fetch.
-    pub page_size: i32,
-    /// Optionally sorts the results by this parameter.
-    pub order_by: Option<RewardCampaignsOrderBy>,
-    /// Whether the sorting must be performed in ascending order or not.
-    pub asc: Option<bool>,
-    /// Optionally filters the campaigns by the chain type where they live in.
-    pub chain_types: Option<String>,
-    /// Optionally filters the campaigns by the chain where they live in.
-    pub chain_ids: Option<String>,
-    /// Optionally filters the campaigns by their targeted protocol.
-    pub protocols: Option<String>,
-    /// Optionally filters the campaigns by their status.
-    pub statuses: Option<String>,
-    /// Optionally filters the campaigns by their underlying target's TVL.
-    #[serde(flatten)]
-    pub tvl_range: Option<TvlRangeQuery>,
-}
-
-/// Gets reward campaigns.
-///
-/// Gets all the valid paginated reward campaigns that have been created in Metrom. Supports optional filtering.
-#[utoipa::path(
-    get,
-    operation_id = "get-reward-campaigns-v2",
-    path = "/campaigns/rewards",
-    tag = "Campaigns",
-    params(GetRewardCampaignsQuery),
-    responses(
-        (status = 200, description = "A list of reward campaigns respecting the given filtering rules.", body = CampaignsResponse)
-    )
-)]
-pub async fn get_reward_campaigns(
-    call_context: Arc<CallContext>,
-    query: GetRewardCampaignsQuery,
-) -> Result<impl Reply, Rejection> {
-    if query.page <= 0 {
-        api_error!(StatusCode::BAD_REQUEST, "Negative page size given");
-    }
-
-    if query.page_size > MAX_PAGE_SIZE {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "Invalid page size {} given: can't be more than {}",
-            query.page_size,
-            MAX_PAGE_SIZE
-        );
-    };
-
-    macro_rules! parse_vector_query {
-        ($query:expr, $error_log:expr) => {
-            if let Some(query) = $query {
-                Some(
-                    unwrap_or_api_error!(
-                        decode_vector_query(query),
-                        StatusCode::BAD_REQUEST,
-                        $error_log
-                    )
-                    .into_iter()
-                    .collect(),
-                )
-            } else {
-                None
-            }
-        };
-    }
-
-    let chain_types: Option<Vec<ChainType>> =
-        parse_vector_query!(query.chain_types, "Invalid chain types filter");
-    let chain_ids: Option<Vec<i32>> =
-        parse_vector_query!(query.chain_ids, "Invalid chain ids filter");
-    let protocols: Option<Vec<String>> =
-        parse_vector_query!(query.protocols, "Invalid protocols filter");
-    let statuses: Option<Vec<CampaignStatus>> =
-        parse_vector_query!(query.statuses, "Invalid statuses filter");
-
-    let tvl_range = if let Some(range) = query.tvl_range {
-        if range.tvl_from < 0.0 || range.tvl_from >= range.tvl_to || range.tvl_to > MAX_APR {
-            api_error!(
-                StatusCode::BAD_REQUEST,
-                "Invalid TVL range {} to {} provided",
-                range.tvl_from,
-                range.tvl_to
-            );
-        }
-        Some((range.tvl_from, range.tvl_to))
-    } else {
-        None
-    };
-
-    let PaginatedCampaigns {
-        campaigns: raw_campaigns,
-        total_items,
-    } = unwrap_or_api_error!(
-        call_context
-            .db
-            .get_reward_campaigns(
-                query.page - 1,
-                query.page_size,
-                query.order_by.unwrap_or(RewardCampaignsOrderBy::Apr),
-                query.asc.unwrap_or_default(),
-                CampaignFilters {
-                    chain_types,
-                    chain_ids,
-                    protocols,
-                    statuses,
-                    tvl_range,
-                },
-            )
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not read reward campaigns from the database"
-    );
-
-    let processed_campaigns = unwrap_or_api_error!(
-        process_campaigns(call_context, raw_campaigns).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not process reward campaigns"
-    );
-
-    Ok(warp::reply::json(&CampaignsResponse {
-        campaigns: processed_campaigns,
-        total_items,
-    }))
-}
-
-#[derive(Deserialize, IntoParams)]
-#[serde(rename_all = "camelCase")]
-#[into_params(parameter_in = Query)]
-pub struct GetPointCampaignsQuery {
-    /// The page to fetch (this is not 0 based).
-    pub page: i32,
-    /// The size of the page to fetch.
-    pub page_size: i32,
-    /// Optionally sorts the results by this parameter.
-    pub order_by: Option<PointCampaignsOrderBy>,
-    /// Whether the sorting must be performed in ascending order or not.
-    pub asc: Option<bool>,
-    /// Optionally filters the campaigns by the chain type where they live in.
-    pub chain_types: Option<String>,
-    /// Optionally filters the campaigns by the chain where they live in.
-    pub chain_ids: Option<String>,
-    /// Optionally filters the campaigns by their targeted protocol.
-    pub protocols: Option<String>,
-    /// Optionally filters the campaigns by their status.
-    pub statuses: Option<String>,
-    /// Optionally filters the campaigns by their underlying target's TVL.
-    #[serde(flatten)]
-    pub tvl_range: Option<TvlRangeQuery>,
-}
-
-/// Gets point campaigns.
-///
-/// Gets all the valid paginated point campaigns that have been created in Metrom. Supports optional filtering.
-#[utoipa::path(
-    get,
-    operation_id = "get-point-campaigns-v2",
-    path = "/campaigns/points",
-    tag = "Campaigns",
-    params(GetPointCampaignsQuery),
-    responses(
-        (status = 200, description = "A list of point campaigns respecting the given filtering rules.", body = CampaignsResponse)
-    )
-)]
-pub async fn get_point_campaigns(
-    call_context: Arc<CallContext>,
-    query: GetPointCampaignsQuery,
-) -> Result<impl Reply, Rejection> {
-    if query.page <= 0 {
-        api_error!(StatusCode::BAD_REQUEST, "Negative page size given");
-    }
-
-    if query.page_size > MAX_PAGE_SIZE {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "Invalid page size {} given: can't be more than {}",
-            query.page_size,
-            MAX_PAGE_SIZE
-        );
-    };
-
-    macro_rules! parse_vector_query {
-        ($query:expr, $error_log:expr) => {
-            if let Some(query) = $query {
-                Some(
-                    unwrap_or_api_error!(
-                        decode_vector_query(query),
-                        StatusCode::BAD_REQUEST,
-                        $error_log
-                    )
-                    .into_iter()
-                    .collect(),
-                )
-            } else {
-                None
-            }
-        };
-    }
-
-    let chain_types: Option<Vec<ChainType>> =
-        parse_vector_query!(query.chain_types, "Invalid chain types filter");
-    let chain_ids: Option<Vec<i32>> =
-        parse_vector_query!(query.chain_ids, "Invalid chain ids filter");
-    let protocols: Option<Vec<String>> =
-        parse_vector_query!(query.protocols, "Invalid protocols filter");
-    let statuses: Option<Vec<CampaignStatus>> =
-        parse_vector_query!(query.statuses, "Invalid statuses filter");
-
-    let tvl_range = if let Some(range) = query.tvl_range {
-        if range.tvl_from < 0.0 || range.tvl_from >= range.tvl_to || range.tvl_to > MAX_APR {
-            api_error!(
-                StatusCode::BAD_REQUEST,
-                "Invalid TVL range {} to {} provided",
-                range.tvl_from,
-                range.tvl_to
-            );
-        }
-        Some((range.tvl_from, range.tvl_to))
-    } else {
-        None
-    };
-
-    let PaginatedCampaigns {
-        campaigns: raw_campaigns,
-        total_items,
-    } = unwrap_or_api_error!(
-        call_context
-            .db
-            .get_point_campaigns(
-                query.page - 1,
-                query.page_size,
-                query.order_by.unwrap_or(PointCampaignsOrderBy::DailyPointsPer1k),
-                query.asc.unwrap_or_default(),
-                CampaignFilters {
-                    chain_types,
-                    chain_ids,
-                    protocols,
-                    statuses,
-                    tvl_range,
-                },
-            )
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not read point campaigns from the database"
-    );
-
-    let processed_campaigns = unwrap_or_api_error!(
-        process_campaigns(call_context, raw_campaigns).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not process point campaigns"
-    );
-
-    Ok(warp::reply::json(&CampaignsResponse {
-        campaigns: processed_campaigns,
-        total_items,
-    }))
-}
-
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CampaignResponse {
@@ -516,12 +264,12 @@ pub async fn get_campaign(
     call_context: Arc<CallContext>,
     chain_type: ChainType,
     chain_id: i32,
-    id: B256,
+    id: String,
 ) -> Result<impl Reply, Rejection> {
     let campaign = unwrap_or_api_error!(
         call_context
             .db
-            .get_campaign_by_id(chain_type, chain_id, id)
+            .get_campaign_by_id(chain_type, chain_id, id.clone())
             .await,
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not read campaign with id {id} in chain with type {chain_type} and id {chain_id} from the database"
@@ -609,6 +357,7 @@ pub async fn process_campaigns(
                 nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
                     .insert(*token_address);
             }
+            ExtendedCampaignTarget::KatanaVault { .. } => {}
         };
     }
 
@@ -777,6 +526,21 @@ fn process_target(
                 target_token: resolve_token_with_address(tokens, chain_type, chain_id, token_address)?,
             }
         }
+        ExtendedCampaignTarget::KatanaVault {
+            id,
+            name,
+            description,
+            campaign_icon_url,
+            vault_icon_url,
+        } => {
+            ProcessedCampaignTargetPayload::KatanaVault {
+                id,
+                name,
+                description,
+                campaign_icon_url,
+                vault_icon_url,
+            }
+        }
     };
 
     Ok(ProcessedCampaignTarget {
@@ -843,7 +607,6 @@ fn process_distributables(
             ProcessedCampaignDistributables::DynamicPoints(ProcessedDynamicPoints {
                 daily_per_1k: points.daily_per_1k,
                 distribution_interval_seconds: points.distribution_interval_seconds,
-                multiplier: points.multiplier,
             }),
             campaign.updated_at,
         ),

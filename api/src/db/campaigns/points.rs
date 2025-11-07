@@ -9,9 +9,8 @@ use utoipa::ToSchema;
 use crate::db::{
     Db,
     campaigns::{
-        BaseCampaignsOrderBy, Campaign, CampaignFilters, CampaignStatus, Distributables,
-        PaginatedCampaigns, sorted_metronome_campaigns_from_rows,
-        sorted_points_distributor_campaigns_from_rows,
+        BaseCampaignsOrderBy, CampaignFilters, CampaignStatus, PaginatedCampaigns,
+        sorted_metronome_campaigns_from_rows, sorted_points_distributor_campaigns_from_rows,
     },
 };
 
@@ -30,7 +29,7 @@ impl Db {
         order_by: PointCampaignsOrderBy,
         order_direction_asc: bool,
         filters: CampaignFilters,
-    ) -> anyhow::Result<PaginatedCampaigns> {
+    ) -> anyhow::Result<Vec<PaginatedCampaigns>> {
         let metronome_campaigns = self
             .get_metronome_points_campaigns(
                 page_index,
@@ -53,14 +52,7 @@ impl Db {
             .await
             .context("Could not fetch point distributor campaigns")?;
 
-        Ok(merge_point_campaigns(
-            metronome_campaigns,
-            points_distributor_campaigns,
-            page_index,
-            page_size,
-            order_by,
-            order_direction_asc,
-        ))
+        Ok(vec![metronome_campaigns, points_distributor_campaigns])
     }
 
     async fn get_metronome_points_campaigns(
@@ -453,62 +445,5 @@ impl Db {
             total_items,
             campaigns: sorted_points_distributor_campaigns_from_rows(data_rows)?,
         })
-    }
-}
-
-fn merge_point_campaigns(
-    a: PaginatedCampaigns,
-    b: PaginatedCampaigns,
-    page_index: i32,
-    page_size: i32,
-    order_by: PointCampaignsOrderBy,
-    order_direction_asc: bool,
-) -> PaginatedCampaigns {
-    let mut campaigns: Vec<Campaign> = a.campaigns.into_iter().chain(b.campaigns).collect();
-
-    campaigns.sort_by(|x, y| {
-        use std::cmp::Ordering::*;
-
-        let ordering = match order_by {
-            PointCampaignsOrderBy::Base(order_by) => match order_by {
-                BaseCampaignsOrderBy::From => x.from.cmp(&y.from),
-                BaseCampaignsOrderBy::UsdTvl => x.usd_tvl.partial_cmp(&y.usd_tvl).unwrap_or(Equal),
-            },
-            PointCampaignsOrderBy::DailyPointsPer1k => {
-                let x_daily_points_per_1k = match x.distributables {
-                    Distributables::Rewards(_) => None,
-                    Distributables::FixedPoints(ref points) => points.daily_per_1k,
-                    Distributables::DynamicPoints(ref points) => points.daily_per_1k,
-                };
-
-                let y_daily_points_per_1k = match y.distributables {
-                    Distributables::Rewards(_) => None,
-                    Distributables::FixedPoints(ref points) => points.daily_per_1k,
-                    Distributables::DynamicPoints(ref points) => points.daily_per_1k,
-                };
-
-                x_daily_points_per_1k
-                    .partial_cmp(&y_daily_points_per_1k)
-                    .unwrap_or(Equal)
-            }
-        };
-
-        if order_direction_asc {
-            ordering
-        } else {
-            ordering.reverse()
-        }
-    });
-
-    let total_items = (a.total_items + b.total_items) as i64;
-    let campaigns = campaigns
-        .into_iter()
-        .skip((page_index * page_size) as usize)
-        .take(page_size as usize)
-        .collect();
-
-    PaginatedCampaigns {
-        total_items,
-        campaigns,
     }
 }

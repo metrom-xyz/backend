@@ -18,10 +18,7 @@ use serde::{Deserialize, Serialize};
 use tokio_postgres::{Row, types::Type};
 use utoipa::ToSchema;
 
-use crate::{
-    db::Db,
-    utils::{decode_points_distributor_campaign_id, encode_points_distributor_campaign_id},
-};
+use crate::db::Db;
 
 pub use points::PointCampaignsOrderBy;
 pub use rewards::RewardCampaignsOrderBy;
@@ -90,8 +87,7 @@ pub struct FixedPoints {
 
 pub struct DynamicPoints {
     pub daily_per_1k: Option<f64>,
-    pub distribution_interval_seconds: i32,
-    pub multiplier: f64,
+    pub distribution_interval_seconds: Option<i32>,
 }
 
 pub enum Distributables {
@@ -105,6 +101,13 @@ pub enum ExtendedCampaignTarget {
     AmmPoolNetSwapVolume {
         pool_id: AmmPoolId,
         token_address: Address,
+    },
+    KatanaVault {
+        id: String,
+        name: String,
+        description: String,
+        campaign_icon_url: String,
+        vault_icon_url: String,
     },
 }
 
@@ -128,7 +131,7 @@ pub struct SpecificationWithKpiMeasurement {
 pub struct Campaign {
     pub chain_type: ChainType,
     pub chain_id: i32,
-    pub id: B256,
+    pub id: String,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
     pub created_at: NaiveDateTime,
@@ -151,17 +154,32 @@ impl Db {
         &self,
         chain_type: ChainType,
         chain_id: i32,
-        id: B256,
+        id: String,
     ) -> anyhow::Result<Campaign> {
-        if let Some(campaign) = self.get_metronome_campaign_by_id(chain_type, chain_id, id)
+        if let Some(campaign) = self.get_metronome_campaign_by_id(chain_type, chain_id, id.clone())
             .await
-            .with_context(|| format!("Could not fetch campaign with id {id} in chain with type {chain_type} and id {chain_id}, looking in the metronome database"))? {
+            .with_context(|| format!(
+                "Could not fetch campaign with id {} in chain with type {} and id {}, looking in the metronome database",
+                id.clone(),
+                chain_type,
+                chain_id
+            ))? {
             Ok(campaign)
         } else {
-            self.get_points_distributor_campaign_by_id(chain_type, chain_id, id)
+            self.get_points_distributor_campaign_by_id(chain_type, chain_id, id.clone())
                 .await
-                .with_context(|| format!("Could not fetch campaign with id {id} in chain with type {chain_type} and id {chain_id}, looking in the points distributor database"))?
-                .with_context(|| format!("Campaign with id {id} in chain with type {chain_type} and id {chain_id} not found"))
+                .with_context(|| format!(
+                    "Could not fetch campaign with id {} in chain with type {} and id {}, looking in the points distributor database",
+                    id.clone(),
+                    chain_type,
+                    chain_id
+                ))?
+                .with_context(|| format!(
+                    "Campaign with id {} in chain with type {} and id {} not found",
+                    id.clone(),
+                    chain_type,
+                    chain_id
+                ))
         }
     }
 
@@ -169,8 +187,13 @@ impl Db {
         &self,
         chain_type: ChainType,
         chain_id: i32,
-        id: B256,
+        id: String,
     ) -> anyhow::Result<Option<Campaign>> {
+        let id: B256 = match id.parse() {
+            Ok(id) => id,
+            Err(_) => return Ok(None),
+        };
+
         let rows = self
             .metronome
             .get()
@@ -259,9 +282,9 @@ impl Db {
         &self,
         chain_type: ChainType,
         chain_id: i32,
-        id: B256,
+        id: String,
     ) -> anyhow::Result<Option<Campaign>> {
-        let id = decode_points_distributor_campaign_id(id).with_context(|| {
+        let id: i32 = id.parse().with_context(|| {
             format!("Could not decode {id} to a points distributor campaign id")
         })?;
 
@@ -444,7 +467,6 @@ pub fn sorted_points_distributor_campaigns_from_rows(
         let chain_type: ChainType = row.try_get("chain_type")?;
         let chain_id: i32 = row.try_get("chain_id")?;
         let id: i32 = row.try_get("id")?;
-        let id = encode_points_distributor_campaign_id(chain_id, id);
         let brand: String = row.try_get("brand")?;
 
         let (target, specification): (
@@ -527,7 +549,7 @@ pub fn sorted_points_distributor_campaigns_from_rows(
         campaigns.push(Campaign {
             chain_type,
             chain_id,
-            id,
+            id: id.to_string(),
             from: row.try_get("from")?,
             to: row.try_get("to")?,
             created_at: row.try_get("from")?,
@@ -537,7 +559,6 @@ pub fn sorted_points_distributor_campaigns_from_rows(
             distributables: Distributables::DynamicPoints(DynamicPoints {
                 daily_per_1k: daily_per_1k.map(|value| value.round()),
                 distribution_interval_seconds: row.try_get("interval_seconds")?,
-                multiplier: row.try_get("multiplier")?,
             }),
             apr: None,
             usd_tvl: row.try_get("usd_tvl")?,

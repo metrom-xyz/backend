@@ -1,9 +1,9 @@
+mod clients;
 mod constants;
 mod db;
 mod routes;
 mod tasks;
 mod types;
-mod utils;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -21,6 +21,7 @@ use utoipa_swagger_ui::Config as SwaggerUiConfig;
 use warp::Filter;
 
 use crate::{
+    clients::turtle_club::TurtleClubApiClient,
     db::Db,
     types::{
         call_context::{CallContext, ChainContext},
@@ -54,6 +55,16 @@ pub async fn start() {
         .map(Arc::new)
         .expect("Could not instantiate resolver client");
 
+    let turtle_club = if let Some(turtle_club) = config.turtle_club {
+        Some(
+            TurtleClubApiClient::new(turtle_club.chain_slugs_to_type_and_id)
+                .map(Arc::new)
+                .expect("Could not instantiate Turtle Club client"),
+        )
+    } else {
+        None
+    };
+
     let mut chain_context: ByChainTypeAndId<ChainContext> = HashMap::new();
     for (chain_type, chains) in config.chains.into_iter() {
         for (chain_id, chain_config) in chains.into_iter() {
@@ -79,6 +90,7 @@ pub async fn start() {
     let call_context = Arc::new(CallContext {
         db: db.clone(),
         resolver: resolver.clone(),
+        turtle_club,
         chain_context,
     });
 

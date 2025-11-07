@@ -1,0 +1,232 @@
+use std::sync::Arc;
+
+use metrom_commons::{
+    api_error, types::chain_type::ChainType, unwrap_or_api_error, utils::decode_vector_query,
+};
+use reqwest::StatusCode;
+use serde::Deserialize;
+use utoipa::IntoParams;
+use warp::{reject::Rejection, reply::Reply};
+
+use crate::{
+    constants::MAX_APR,
+    db::campaigns::{
+        BaseCampaignsOrderBy, CampaignFilters, CampaignStatus, Distributables, PaginatedCampaigns,
+        PointCampaignsOrderBy,
+    },
+    routes::v2::campaigns::{CampaignsResponse, MAX_PAGE_SIZE, TvlRangeQuery, process_campaigns},
+    types::call_context::CallContext,
+};
+
+#[derive(Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct GetPointCampaignsQuery {
+    /// The page to fetch (this is not 0 based).
+    pub page: i32,
+    /// The size of the page to fetch.
+    pub page_size: i32,
+    /// Optionally sorts the results by this parameter.
+    pub order_by: Option<PointCampaignsOrderBy>,
+    /// Whether the sorting must be performed in ascending order or not.
+    pub asc: Option<bool>,
+    /// Optionally filters the campaigns by the chain type where they live in.
+    pub chain_types: Option<String>,
+    /// Optionally filters the campaigns by the chain where they live in.
+    pub chain_ids: Option<String>,
+    /// Optionally filters the campaigns by their targeted protocol.
+    pub protocols: Option<String>,
+    /// Optionally filters the campaigns by their status.
+    pub statuses: Option<String>,
+    /// Optionally filters the campaigns by their underlying target's TVL.
+    #[serde(flatten)]
+    pub tvl_range: Option<TvlRangeQuery>,
+}
+
+/// Gets point campaigns.
+///
+/// Gets all the valid paginated point campaigns that have been created in Metrom. Supports optional filtering.
+#[utoipa::path(
+    get,
+    operation_id = "get-point-campaigns-v2",
+    path = "/campaigns/points",
+    tag = "Campaigns",
+    params(GetPointCampaignsQuery),
+    responses(
+        (status = 200, description = "A list of point campaigns respecting the given filtering rules.", body = CampaignsResponse)
+    )
+)]
+pub async fn get_point_campaigns(
+    call_context: Arc<CallContext>,
+    query: GetPointCampaignsQuery,
+) -> Result<impl Reply, Rejection> {
+    if query.page <= 0 {
+        api_error!(StatusCode::BAD_REQUEST, "Negative page size given");
+    }
+    let page_index = query.page - 1;
+
+    if query.page_size > MAX_PAGE_SIZE {
+        api_error!(
+            StatusCode::BAD_REQUEST,
+            "Invalid page size {} given: can't be more than {}",
+            query.page_size,
+            MAX_PAGE_SIZE
+        );
+    };
+
+    let order_by = query
+        .order_by
+        .unwrap_or(PointCampaignsOrderBy::DailyPointsPer1k);
+
+    macro_rules! parse_vector_query {
+        ($query:expr, $error_log:expr) => {
+            if let Some(query) = $query {
+                Some(
+                    unwrap_or_api_error!(
+                        decode_vector_query(query),
+                        StatusCode::BAD_REQUEST,
+                        $error_log
+                    )
+                    .into_iter()
+                    .collect(),
+                )
+            } else {
+                None
+            }
+        };
+    }
+
+    let chain_types: Option<Vec<ChainType>> =
+        parse_vector_query!(query.chain_types, "Invalid chain types filter");
+    let chain_ids: Option<Vec<i32>> =
+        parse_vector_query!(query.chain_ids, "Invalid chain ids filter");
+    let protocols: Option<Vec<String>> =
+        parse_vector_query!(query.protocols, "Invalid protocols filter");
+    let statuses: Option<Vec<CampaignStatus>> =
+        parse_vector_query!(query.statuses, "Invalid statuses filter");
+
+    let tvl_range = if let Some(range) = query.tvl_range {
+        if range.tvl_from < 0.0 || range.tvl_from >= range.tvl_to || range.tvl_to > MAX_APR {
+            api_error!(
+                StatusCode::BAD_REQUEST,
+                "Invalid TVL range {} to {} provided",
+                range.tvl_from,
+                range.tvl_to
+            );
+        }
+        Some((range.tvl_from, range.tvl_to))
+    } else {
+        None
+    };
+
+    let mut campaigns = unwrap_or_api_error!(
+        call_context
+            .db
+            .get_point_campaigns(
+                page_index,
+                query.page_size,
+                order_by,
+                query.asc.unwrap_or_default(),
+                CampaignFilters {
+                    chain_types,
+                    chain_ids,
+                    protocols,
+                    statuses,
+                    tvl_range,
+                },
+            )
+            .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Could not read point campaigns from the database"
+    );
+
+    if let Some(ref turtle_club) = call_context.turtle_club {
+        match turtle_club.fetch_campaigns().await {
+            Ok(turtle_club_campaigns) => {
+                campaigns.push(turtle_club_campaigns);
+            }
+            Err(err) => {
+                tracing::warn!("Could not fetch Turtle Club campaigns, ignoring them: {err:?}");
+            }
+        }
+    }
+
+    let paginated_campaigns = merge_point_campaigns(
+        campaigns,
+        page_index,
+        query.page_size,
+        order_by,
+        query.asc.unwrap_or_default(),
+    );
+
+    let processed_campaigns = unwrap_or_api_error!(
+        process_campaigns(call_context, paginated_campaigns.campaigns).await,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Could not process point campaigns"
+    );
+
+    Ok(warp::reply::json(&CampaignsResponse {
+        campaigns: processed_campaigns,
+        total_items: paginated_campaigns.total_items,
+    }))
+}
+
+fn merge_point_campaigns(
+    paginated_campaigns: Vec<PaginatedCampaigns>,
+    page_index: i32,
+    page_size: i32,
+    order_by: PointCampaignsOrderBy,
+    order_direction_asc: bool,
+) -> PaginatedCampaigns {
+    let mut campaigns = vec![];
+    let mut total_items = 0;
+    for page in paginated_campaigns {
+        campaigns.extend(page.campaigns);
+        total_items += page.total_items;
+    }
+
+    campaigns.sort_by(|x, y| {
+        use std::cmp::Ordering::*;
+
+        let ordering = match order_by {
+            PointCampaignsOrderBy::Base(order_by) => match order_by {
+                BaseCampaignsOrderBy::From => x.from.cmp(&y.from),
+                BaseCampaignsOrderBy::UsdTvl => x.usd_tvl.partial_cmp(&y.usd_tvl).unwrap_or(Equal),
+            },
+            PointCampaignsOrderBy::DailyPointsPer1k => {
+                let x_daily_points_per_1k = match x.distributables {
+                    Distributables::Rewards(_) => None,
+                    Distributables::FixedPoints(ref points) => points.daily_per_1k,
+                    Distributables::DynamicPoints(ref points) => points.daily_per_1k,
+                };
+
+                let y_daily_points_per_1k = match y.distributables {
+                    Distributables::Rewards(_) => None,
+                    Distributables::FixedPoints(ref points) => points.daily_per_1k,
+                    Distributables::DynamicPoints(ref points) => points.daily_per_1k,
+                };
+
+                x_daily_points_per_1k
+                    .partial_cmp(&y_daily_points_per_1k)
+                    .unwrap_or(Equal)
+            }
+        };
+
+        if order_direction_asc {
+            ordering
+        } else {
+            ordering.reverse()
+        }
+    });
+
+    let campaigns = campaigns
+        .into_iter()
+        .skip((page_index * page_size) as usize)
+        .take(page_size as usize)
+        .collect();
+
+    PaginatedCampaigns {
+        total_items,
+        campaigns,
+    }
+}

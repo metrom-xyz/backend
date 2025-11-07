@@ -5,7 +5,7 @@ use metrom_commons::types::{ByChainTypeAndId, chain_type::ChainType};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 
-use crate::db::Db;
+use crate::{clients::turtle_club::TurtleClubApiClient, db::Db};
 
 pub struct ChainContext {
     pub pools_minimum_usd_tvl: f64,
@@ -15,6 +15,7 @@ pub struct ChainContext {
 pub struct CallContext {
     pub db: Arc<Db>,
     pub resolver: Arc<ResolverClient>,
+    pub turtle_club: Option<Arc<TurtleClubApiClient>>,
     pub chain_context: ByChainTypeAndId<ChainContext>,
 }
 
