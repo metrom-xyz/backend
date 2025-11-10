@@ -158,9 +158,9 @@ impl AlmDataSource for IchiSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<HashMap<Bytes, TokenizedVaultPosition>> {
+    ) -> anyhow::Result<HashMap<Bytes, Vec<TokenizedVaultPosition>>> {
         let mut last_id: Bytes = Bytes::new();
-        let mut positions = HashMap::new();
+        let mut positions: HashMap<Bytes, Vec<TokenizedVaultPosition>> = HashMap::new();
 
         loop {
             let subgraph_positions = self
@@ -185,14 +185,14 @@ impl AlmDataSource for IchiSubgraphClient {
             for subgraph_position in subgraph_positions.into_iter() {
                 let vault_id: Bytes = subgraph_position.vault.id.0;
 
-                positions.insert(
-                    vault_id.clone(),
-                    TokenizedVaultPosition {
+                positions
+                    .entry(vault_id.clone())
+                    .or_default()
+                    .push(TokenizedVaultPosition {
                         owner: subgraph_position.owner.0,
                         shares: subgraph_position.liquidity.0,
                         vault_id,
-                    },
-                );
+                    });
             }
 
             if last_id.is_empty() {
@@ -408,5 +408,114 @@ mod test {
                     delta == "-109726209000".parse::<I256>().unwrap()
 
         ));
+    }
+
+    #[tokio::test]
+    pub async fn test_fetch_positions_at_block() {
+        let mock_server = MockServer::start().await;
+
+        // we return 2 vaults here, the first with only one position, the second with 2
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!(
+                {
+                    "data": {
+                        "positions": [
+                            {
+                                "id": "0x01",
+                                "owner": "0x0000000000000000000000000000000000000001",
+                                "liquidity": "1000",
+                                "vault": {
+                                    "id": "0x1000000000000000000000000000000000000000"
+                                }
+                            },
+                            {
+                                "id": "0x02",
+                                "owner": "0x0000000000000000000000000000000000000002",
+                                "liquidity": "2000",
+                                "vault": {
+                                    "id": "0x2000000000000000000000000000000000000000"
+                                }
+                            },
+                            {
+                                "id": "0x03",
+                                "owner": "0x0000000000000000000000000000000000000003",
+                                "liquidity": "3000",
+                                "vault": {
+                                    "id": "0x2000000000000000000000000000000000000000"
+                                }
+                            }
+                        ]
+                    }
+                }
+            )))
+            .up_to_n_times(1)
+            .mount(&mock_server)
+            .await;
+
+        let mut vault_positions = IchiSubgraphClient::new(mock_server.uri())
+            .unwrap()
+            .fetch_positions_at_block(1, Address::random().into())
+            .await
+            .unwrap();
+        assert_eq!(vault_positions.len(), 2);
+
+        let mut positions = vault_positions
+            .remove(
+                &"0x1000000000000000000000000000000000000000"
+                    .parse::<Bytes>()
+                    .unwrap(),
+            )
+            .unwrap()
+            .into_iter();
+        assert_eq!(positions.len(), 1);
+
+        assert_eq!(
+            positions.next().unwrap(),
+            TokenizedVaultPosition {
+                owner: "0x0000000000000000000000000000000000000001"
+                    .parse::<Address>()
+                    .unwrap(),
+                shares: "1000".parse::<U256>().unwrap(),
+                vault_id: "0x1000000000000000000000000000000000000000"
+                    .parse::<Bytes>()
+                    .unwrap()
+            }
+        );
+
+        let mut positions = vault_positions
+            .remove(
+                &"0x2000000000000000000000000000000000000000"
+                    .parse::<Bytes>()
+                    .unwrap(),
+            )
+            .unwrap()
+            .into_iter();
+        assert_eq!(positions.len(), 2);
+
+        assert_eq!(
+            positions.next().unwrap(),
+            TokenizedVaultPosition {
+                owner: "0x0000000000000000000000000000000000000002"
+                    .parse::<Address>()
+                    .unwrap(),
+                shares: "2000".parse::<U256>().unwrap(),
+                vault_id: "0x2000000000000000000000000000000000000000"
+                    .parse::<Bytes>()
+                    .unwrap()
+            }
+        );
+
+        assert_eq!(
+            positions.next().unwrap(),
+            TokenizedVaultPosition {
+                owner: "0x0000000000000000000000000000000000000003"
+                    .parse::<Address>()
+                    .unwrap(),
+                shares: "3000".parse::<U256>().unwrap(),
+                vault_id: "0x2000000000000000000000000000000000000000"
+                    .parse::<Bytes>()
+                    .unwrap()
+            }
+        );
     }
 }

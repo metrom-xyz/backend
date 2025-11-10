@@ -155,9 +155,9 @@ impl AlmDataSource for SteerSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<HashMap<Bytes, TokenizedVaultPosition>> {
+    ) -> anyhow::Result<HashMap<Bytes, Vec<TokenizedVaultPosition>>> {
         let mut last_id: cynic::Id = "".into();
-        let mut positions = HashMap::new();
+        let mut positions: HashMap<Bytes, Vec<TokenizedVaultPosition>> = HashMap::new();
 
         loop {
             let subgraph_positions = self
@@ -182,14 +182,14 @@ impl AlmDataSource for SteerSubgraphClient {
             for subgraph_position in subgraph_positions.into_iter() {
                 let vault_id: Bytes = subgraph_position.vault.id.inner().parse()?;
 
-                positions.insert(
-                    vault_id.clone(),
-                    TokenizedVaultPosition {
+                positions
+                    .entry(vault_id.clone())
+                    .or_default()
+                    .push(TokenizedVaultPosition {
                         owner: subgraph_position.account.parse()?,
                         shares: subgraph_position.shares.0,
                         vault_id,
-                    },
-                );
+                    });
             }
 
             if last_id.inner().is_empty() {

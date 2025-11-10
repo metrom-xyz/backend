@@ -8,8 +8,7 @@ use anyhow::Context;
 
 use crate::types::{address::Address, positions::Position};
 
-#[derive(Debug)]
-#[cfg_attr(test, derive(Clone, PartialEq))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenizedVaultPosition {
     pub owner: Address,
     pub shares: U256,

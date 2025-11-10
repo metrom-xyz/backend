@@ -29,7 +29,7 @@ pub trait AlmDataSource: DataSource {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<HashMap<Bytes, TokenizedVaultPosition>>;
+    ) -> anyhow::Result<HashMap<Bytes, Vec<TokenizedVaultPosition>>>;
 
     async fn fetch_updates_in_range(
         &self,
@@ -48,7 +48,7 @@ mockall::mock! {
             &self,
             block_number: i64,
             pool_id: AmmPoolId,
-        ) -> anyhow::Result<HashMap<Bytes, TokenizedVaultPosition>>;
+        ) -> anyhow::Result<HashMap<Bytes, Vec<TokenizedVaultPosition>>>;
 
         async fn fetch_updates_in_range(
             &self,

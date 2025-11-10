@@ -173,12 +173,7 @@ struct PoolEventsInRangeQuery {
         first: $page_size,
         where: {
             id_gt: $last_liquidity_change_id,
-            position_: {
-                pool: $pool,
-                // FIXME: for now direct positions are ignored, address this once direct
-                // positions and ALMs are supported
-                direct: false
-            },
+            position_: { pool: $pool },
             timestamp_gt: $from,
             timestamp_lte: $to
         }
@@ -188,12 +183,7 @@ struct PoolEventsInRangeQuery {
         first: $page_size,
         where: {
             id_gt: $last_liquidity_transfer_id,
-            position_: {
-                pool: $pool,
-                // FIXME: for now direct positions are ignored, address this once direct
-                // positions and ALMs are supported
-                direct: false
-            },
+            position_: { pool: $pool },
             timestamp_gt: $from,
             timestamp_lte: $to
         }
@@ -260,7 +250,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
         pool_id: AmmPoolId,
     ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         let mut last_id = Bytes::new();
-        let mut alm_positions: HashMap<Bytes, TokenizedVaultPosition> = HashMap::new();
+        let mut alm_positions: HashMap<Bytes, Vec<TokenizedVaultPosition>> = HashMap::new();
 
         let mut futures = self
             .alms
@@ -322,8 +312,10 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
             }
         }
 
-        for alm_position in alm_positions.into_values() {
-            positions.insert_tokenized_vault_position(alm_position)?;
+        for alm_positions in alm_positions.into_values() {
+            for alm_position in alm_positions {
+                positions.insert_tokenized_vault_position(alm_position)?;
+            }
         }
 
         Ok(positions)
