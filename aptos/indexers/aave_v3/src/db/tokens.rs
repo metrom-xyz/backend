@@ -8,7 +8,51 @@ use tracing::Instrument;
 
 use super::Db;
 
+pub struct AaveTokenInfo {
+    pub chain_id: i32,
+    pub reserve_pool: Address,
+    pub reserve_token: Address,
+    pub underlying: Address,
+    pub debt: bool,
+}
+
 impl Db {
+    pub async fn get_aave_token_info(
+        &self,
+        chain_id: i32,
+        reserve_pool: Address,
+        a_or_v_token: Address,
+    ) -> anyhow::Result<AaveTokenInfo> {
+        let row = self
+            .pool
+            .get()
+            .await?
+            .query_one(
+                "SELECT
+                    token,
+                    v_token
+                FROM reserves
+                WHERE chain_id = $1
+                    AND \"pool\" = $2
+                    AND (a_token = $3 OR v_token = $3)",
+                &[&chain_id, &reserve_pool, &a_or_v_token],
+            )
+            .await?;
+
+        let reserve_token: Address = row.try_get("token")?;
+
+        let reserve_v_token: Address = row.try_get("v_token")?;
+        let debt = a_or_v_token == reserve_v_token;
+
+        Ok(AaveTokenInfo {
+            chain_id,
+            reserve_pool,
+            reserve_token,
+            underlying: reserve_token,
+            debt,
+        })
+    }
+
     pub async fn ensure_tokens_exist(
         &self,
         chain_adapter_client: Arc<ChainAdapterClient>,

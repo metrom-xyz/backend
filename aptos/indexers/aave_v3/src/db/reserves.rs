@@ -5,7 +5,6 @@ use anyhow::Context;
 use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{constants::U256_RAY, types::address::Address};
-use tracing::Instrument;
 
 use super::Db;
 
@@ -26,13 +25,11 @@ impl Db {
             chain_id,
             vec![token, a_token, v_token],
         )
-        .in_current_span()
         .await
         .context("Could not ensure reserve, a and v tokens existed in the database")?;
 
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO reserves(chain_id, \"pool\", token, a_token, v_token)
@@ -40,12 +37,10 @@ impl Db {
                 ON CONFLICT DO NOTHING",
                 &[&chain_id, &pool, &token, &a_token, &v_token],
             )
-            .in_current_span()
             .await?;
 
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO reserve_versions(
@@ -76,10 +71,42 @@ impl Db {
                     &U256_RAY,
                 ],
             )
-            .in_current_span()
             .await?;
 
         Ok(())
+    }
+
+    pub async fn get_current_indexes(
+        &self,
+        chain_id: i32,
+        pool: Address,
+        token: Address,
+    ) -> anyhow::Result<(U256, U256)> {
+        let row = self
+            .pool
+            .get()
+            .await?
+            .query_one(
+                "SELECT
+                    rv.liquidity_index,
+                    rv.borrow_index
+                FROM reserve_versions rv
+                    JOIN reserves r ON rv.chain_id = rv.chain_id
+                        AND rv.reserve_pool = r.pool
+                        AND rv.reserve_token = r.token
+                WHERE r.chain_id = $1
+                    AND r.pool = $2
+                    AND (r.a_token = $3 OR r.v_token = $3)
+                ORDER BY rv.block_number DESC
+                LIMIT 1",
+                &[&chain_id, &pool, &token],
+            )
+            .await?;
+
+        let liquidity_index: U256 = row.try_get("liquidity_index")?;
+        let borrow_index: U256 = row.try_get("borrow_index")?;
+
+        Ok((liquidity_index, borrow_index))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -97,7 +124,6 @@ impl Db {
         let row = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_opt(
                 "SELECT
@@ -111,7 +137,6 @@ impl Db {
                 LIMIT 1",
                 &[&chain_id, &pool, &token],
             )
-            .in_current_span()
             .await?
             .context("Tried to update a non existing reserve")?;
 
@@ -135,7 +160,6 @@ impl Db {
         if balances_updated || indexes_updated {
             self.pool
                 .get()
-                .in_current_span()
                 .await?
                 .execute(
                     "INSERT INTO reserve_versions(
@@ -175,7 +199,6 @@ impl Db {
                         &new_debt,
                     ],
                 )
-                .in_current_span()
                 .await?;
         }
 

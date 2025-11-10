@@ -8,9 +8,8 @@ use tracing::Instrument;
 use crate::{
     db::Db,
     events::{
-        EventHandlerContext, burn::handle_burn, mint::handle_mint,
-        reserve_data_updated::handle_reserve_data_updated,
-        reserve_initialized::handle_reserve_initialized,
+        EventHandlerContext, reserve_data_updated::handle_reserve_data_updated,
+        reserve_initialized::handle_reserve_initialized, transfer::handle_transfer,
     },
     types::{Config, ContextData},
 };
@@ -83,26 +82,20 @@ async fn main() -> Result<()> {
                             .pool_event_signature("pool_token_logic::ReserveInitialized")
                     {
                         handle_reserve_initialized(handler_context)
-                            .in_current_span()
                             .await
                             .context("Could not process initialize event")?;
-                    } else if event_type == context.data.pool_event_signature("token_base::Mint") {
-                        handle_mint(handler_context)
-                            .in_current_span()
+                    } else if event_type
+                        == context.data.pool_event_signature("token_base::Transfer")
+                    {
+                        handle_transfer(handler_context)
                             .await
-                            .context("Could not process mint event")?;
-                    } else if event_type == context.data.pool_event_signature("token_base::Burn") {
-                        handle_burn(handler_context)
-                            .in_current_span()
-                            .await
-                            .context("Could not process withdraw event")?;
+                            .context("Could not process transfer event")?;
                     } else if event_type
                         == context
                             .data
                             .pool_event_signature("pool_logic::ReserveDataUpdated")
                     {
                         handle_reserve_data_updated(handler_context)
-                            .in_current_span()
                             .await
                             .context("Could not process reserve data updated event")?;
                     }

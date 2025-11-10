@@ -6,10 +6,9 @@ use metrom_chain_adapter_client::ChainAdapterClient;
 
 use crate::db::Db;
 
-pub mod burn;
-pub mod mint;
 pub mod reserve_data_updated;
 pub mod reserve_initialized;
+pub mod transfer;
 
 pub struct EventHandlerContext<'a> {
     pub chain_id: i32,
