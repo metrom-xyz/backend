@@ -168,6 +168,7 @@ pub struct ProcessedDynamicPoints {
     #[schema(value_type = String, example = "50000000")]
     /// The daily points amount distributed per 1k of capital provided
     pub daily_per_1k: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = String, example = "50000000")]
     /// How often points are distributed (in seconds)
     pub distribution_interval_seconds: Option<i32>,

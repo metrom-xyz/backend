@@ -179,15 +179,9 @@ impl TurtleClubApiClient {
             .strip_prefix("turtle-club-")
             .context("Could not strip prefix from id")?;
 
-        let mut parts = id.rsplitn(2, '-');
-        let vault_id = parts
-            .next()
-            .context("No vault id in vault by id")?
-            .to_string();
-        let name = parts
-            .next()
-            .context("No campaign name in vault by id")?
-            .to_string();
+        let (name, vault_id) = id
+            .split_once('-')
+            .with_context(|| format!("Invalid Turtle Club campaign id {id} passed"))?;
 
         let response: TurtleClubCampaignResponse = self
             .client
@@ -300,7 +294,7 @@ impl TurtleClubApiClient {
     }
 }
 
-// TODO: uncomment this for a quick test
+// uncomment this for a quick test
 // #[cfg(test)]
 // mod test {
 //     use std::{collections::HashMap, time::Duration};
@@ -330,5 +324,33 @@ impl TurtleClubApiClient {
 //         let client = TurtleClubApiClient::new(supported_chains, Duration::from_secs(5)).unwrap();
 //         let campaigns = client.fetch_vaults_as_campaigns().await.unwrap();
 //         println!("{}", campaigns.total_items);
+//     }
+
+//     #[tokio::test]
+//     pub async fn test_fetch_turtle_club_campaign_by_id() {
+//         let mut supported_chains = HashMap::new();
+//         supported_chains.insert(
+//             "katana".to_string(),
+//             ChainTypeAndId {
+//                 chain_type: ChainType::Evm,
+//                 chain_id: 747474,
+//             },
+//         );
+//         supported_chains.insert(
+//             "linea".to_string(),
+//             ChainTypeAndId {
+//                 chain_type: ChainType::Evm,
+//                 chain_id: 59144,
+//             },
+//         );
+
+//         let client = TurtleClubApiClient::new(supported_chains, Duration::from_secs(5)).unwrap();
+//         let campaign = client
+//             .fetch_vault_as_campaign_by_id(
+//                 "turtle-club-katana-883d5621-bd7d-4e7f-adda-6e69307e7dbf".into(),
+//             )
+//             .await
+//             .unwrap();
+//         println!("{campaign:?}");
 //     }
 // }

@@ -72,39 +72,39 @@ pub struct KpiSpecificationWithMeasurement {
     pub measurement: Option<f64>,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Reward {
     pub asset: Address,
     pub amount: U256,
     pub usd_price: Option<f64>,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Rewards {
     pub daily_usd: Option<f64>,
     pub assets: Vec<Reward>,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct FixedPoints {
     pub daily_per_1k: Option<f64>,
     pub amount: U256,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct DynamicPoints {
     pub daily_per_1k: Option<f64>,
     pub distribution_interval_seconds: Option<i32>,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub enum Distributables {
     Rewards(Rewards),
     FixedPoints(FixedPoints),
     DynamicPoints(DynamicPoints),
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub enum ExtendedCampaignTarget {
     Base(CampaignTarget),
     AmmPoolNetSwapVolume {
@@ -137,7 +137,7 @@ pub struct SpecificationWithKpiMeasurement {
     pub kpi: Option<KpiSpecificationWithMeasurement>,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Campaign {
     pub chain_type: ChainType,
     pub chain_id: i32,
@@ -154,7 +154,7 @@ pub struct Campaign {
     pub specification: Option<SpecificationWithKpiMeasurement>,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct PaginatedCampaigns {
     pub total_items: i64,
     pub campaigns: Vec<Campaign>,
