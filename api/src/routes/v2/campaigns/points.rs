@@ -141,7 +141,7 @@ pub async fn get_point_campaigns(
     );
 
     if let Some(ref turtle_club) = call_context.turtle_club {
-        match turtle_club.fetch_campaigns().await {
+        match turtle_club.fetch_vaults_as_campaigns().await {
             Ok(turtle_club_campaigns) => {
                 campaigns.push(turtle_club_campaigns);
             }

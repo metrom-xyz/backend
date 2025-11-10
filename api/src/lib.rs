@@ -57,9 +57,12 @@ pub async fn start() {
 
     let turtle_club = if let Some(turtle_club) = config.turtle_club {
         Some(
-            TurtleClubApiClient::new(turtle_club.chain_slugs_to_type_and_id)
-                .map(Arc::new)
-                .expect("Could not instantiate Turtle Club client"),
+            TurtleClubApiClient::new(
+                turtle_club.chain_slugs_to_type_and_id,
+                Duration::from_secs(turtle_club.cache_ttl_seconds),
+            )
+            .map(Arc::new)
+            .expect("Could not instantiate Turtle Club client"),
         )
     } else {
         None

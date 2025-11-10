@@ -36,6 +36,7 @@ pub struct ChainTypeAndId {
 #[derive(Deserialize)]
 pub struct TurtleClubConfig {
     pub chain_slugs_to_type_and_id: HashMap<String, ChainTypeAndId>,
+    pub cache_ttl_seconds: u64,
 }
 
 #[derive(Deserialize)]

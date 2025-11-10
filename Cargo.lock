@@ -4564,6 +4564,7 @@ dependencies = [
  "metrom-commons",
  "metrom-data-sources",
  "metrom-resolver-client",
+ "moka",
  "reqwest",
  "serde",
  "serde_json",

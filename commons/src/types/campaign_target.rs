@@ -6,10 +6,10 @@ use crate::{
     types::{address::Address, amm::Amm, amm_pool_id::AmmPoolId},
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EmptyTarget {}
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AmmPoolLiquidityTarget {
     pub amm: Amm,
     pub dex: String,
@@ -18,25 +18,25 @@ pub struct AmmPoolLiquidityTarget {
     pub sqrt_price_x96: Option<U256>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LiquityV2Target {
     pub brand: String,
     pub collateral: Address,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GmxV1Target {
     pub brand: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AaveV3Target {
     pub brand: String,
     pub market: Address,
     pub collateral: Address,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AaveV3BridgeAndSupplyTarget {
     pub bridge_brand: String,
     pub aave_v3_brand: String,
@@ -45,12 +45,12 @@ pub struct AaveV3BridgeAndSupplyTarget {
     pub boosting_factor: U256,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HoldFungibleAssetTarget {
     pub asset: Address,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum CampaignTarget {
     Empty(EmptyTarget),

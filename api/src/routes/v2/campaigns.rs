@@ -266,14 +266,38 @@ pub async fn get_campaign(
     chain_id: i32,
     id: String,
 ) -> Result<impl Reply, Rejection> {
-    let campaign = unwrap_or_api_error!(
-        call_context
+    let campaign = if id.starts_with("turtle-club") {
+        let turtle_club = unwrap_or_api_error!(
+            call_context.turtle_club.as_ref(),
+            StatusCode::BAD_REQUEST,
+            "No Turtle Club client in call context while trying to resolve Turtle Club campaign with id {}",
+            id.clone()
+        );
+        let maybe_campaign = unwrap_or_api_error!(
+            turtle_club.fetch_vault_as_campaign_by_id(id.clone()).await,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not resolve Turtle Club campaign by id {}",
+            id.clone()
+        );
+        unwrap_or_api_error!(
+            maybe_campaign,
+            StatusCode::NOT_FOUND,
+            "Could not find Turtle Club campaign by id {}",
+            id.clone()
+        )
+    } else  {
+        unwrap_or_api_error!(
+            call_context
             .db
             .get_campaign_by_id(chain_type, chain_id, id.clone())
             .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not read campaign with id {id} in chain with type {chain_type} and id {chain_id} from the database"
-    );
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not read campaign with id {} in chain with type {} and id {} from the database",
+            id.clone(),
+            chain_type,
+            chain_id
+        )
+    };
 
     let mut processed_campaigns = unwrap_or_api_error!(
         process_campaigns(call_context, vec![campaign]).await,
