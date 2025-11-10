@@ -592,13 +592,13 @@ async fn update_tokenized_vault_positions(
                     chain_type,
                     chain_id,
                     campaign_id,
-                    owner
+                    owner,
+                    vault_id
                 )
                 DO UPDATE
                 SET
                     shares = EXCLUDED.shares,
-                    owner = EXCLUDED.owner,
-                    vault_id = EXCLUDED.vault_id",
+                    owner = EXCLUDED.owner",
                 &[
                     &chain_type,
                     &chain_id,
