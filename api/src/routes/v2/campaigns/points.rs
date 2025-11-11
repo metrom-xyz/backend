@@ -128,10 +128,10 @@ pub async fn get_point_campaigns(
                 order_by,
                 query.asc.unwrap_or_default(),
                 CampaignFilters {
-                    chain_types,
-                    chain_ids,
-                    protocols,
-                    statuses,
+                    chain_types: chain_types.clone(),
+                    chain_ids: chain_ids.clone(),
+                    protocols: protocols.clone(),
+                    statuses: statuses.clone(),
                     tvl_range,
                 },
             )
@@ -141,7 +141,10 @@ pub async fn get_point_campaigns(
     );
 
     if let Some(ref turtle_club) = call_context.turtle_club {
-        match turtle_club.fetch_vaults_as_campaigns().await {
+        match turtle_club
+            .fetch_vaults_as_campaigns(chain_types, chain_ids, statuses, tvl_range)
+            .await
+        {
             Ok(turtle_club_campaigns) => {
                 campaigns.push(turtle_club_campaigns);
             }

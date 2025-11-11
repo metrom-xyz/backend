@@ -1,15 +1,19 @@
 use std::{collections::HashMap, i64, time::Duration};
 
 use anyhow::Context;
-use chrono::DateTime;
+use chrono::{DateTime, Utc};
 use futures::{StreamExt, stream::FuturesUnordered};
-use metrom_commons::clients::{RetryableReqwestClient, get_retryable_http_client};
+use metrom_commons::{
+    clients::{RetryableReqwestClient, get_retryable_http_client},
+    types::chain_type::ChainType,
+};
 use moka::future::Cache;
 use serde::Deserialize;
 
 use crate::{
     db::campaigns::{
-        Campaign, Distributables, DynamicPoints, ExtendedCampaignTarget, PaginatedCampaigns,
+        Campaign, CampaignStatus, Distributables, DynamicPoints, ExtendedCampaignTarget,
+        PaginatedCampaigns,
     },
     types::config::ChainTypeAndId,
 };
@@ -106,7 +110,13 @@ impl TurtleClubApiClient {
         })
     }
 
-    pub async fn fetch_vaults_as_campaigns(&self) -> anyhow::Result<PaginatedCampaigns> {
+    pub async fn fetch_vaults_as_campaigns(
+        &self,
+        chain_types: Option<Vec<ChainType>>,
+        chain_ids: Option<Vec<i32>>,
+        statuses: Option<Vec<CampaignStatus>>,
+        tvl_range: Option<(f64, f64)>,
+    ) -> anyhow::Result<PaginatedCampaigns> {
         if let Some(campaigns) = self.cache.get(&1).await {
             return Ok(campaigns);
         }
@@ -124,7 +134,15 @@ impl TurtleClubApiClient {
         let mut futures: FuturesUnordered<_> = response
             .campaigns
             .into_iter()
-            .map(|wrapped_campaign| self.fetch_vaults_by_name(wrapped_campaign.campaign.name))
+            .map(|wrapped_campaign| {
+                self.fetch_vaults_by_name(
+                    wrapped_campaign.campaign.name,
+                    chain_types.clone(),
+                    chain_ids.clone(),
+                    statuses.clone(),
+                    tvl_range,
+                )
+            })
             .collect();
 
         let mut campaigns = PaginatedCampaigns {
@@ -143,7 +161,14 @@ impl TurtleClubApiClient {
         Ok(campaigns)
     }
 
-    pub async fn fetch_vaults_by_name(&self, name: String) -> anyhow::Result<Vec<Campaign>> {
+    pub async fn fetch_vaults_by_name(
+        &self,
+        name: String,
+        chain_types: Option<Vec<ChainType>>,
+        chain_ids: Option<Vec<i32>>,
+        statuses: Option<Vec<CampaignStatus>>,
+        tvl_range: Option<(f64, f64)>,
+    ) -> anyhow::Result<Vec<Campaign>> {
         let response: TurtleClubCampaignResponse = self
             .client
             .get(format!("{URL}/turtle/campaigns/{name}"))
@@ -156,7 +181,7 @@ impl TurtleClubApiClient {
 
         let mut campaigns = vec![];
 
-        for vault in response.vaults {
+        'outer: for vault in response.vaults {
             let vault_id = vault.id.clone();
             if let Some(campaign) = self
                 .vault_to_campaign(&response.campaign, vault)
@@ -164,6 +189,42 @@ impl TurtleClubApiClient {
                     format!("Could not convert vault with id {vault_id} to campaign",)
                 })?
             {
+                if chain_types
+                    .as_ref()
+                    .is_some_and(|chain_types| !chain_types.contains(&campaign.chain_type))
+                {
+                    continue;
+                }
+
+                if chain_ids
+                    .as_ref()
+                    .is_some_and(|chain_ids| !chain_ids.contains(&campaign.chain_id))
+                {
+                    continue;
+                }
+
+                if let Some(ref statuses) = statuses {
+                    let now = Utc::now().naive_utc();
+
+                    let matches_status = statuses.iter().any(|status| match status {
+                        CampaignStatus::Upcoming => now < campaign.from,
+                        CampaignStatus::Active => now >= campaign.from && now <= campaign.to,
+                        CampaignStatus::Expired => now > campaign.to,
+                    });
+
+                    if !matches_status {
+                        continue 'outer;
+                    }
+                }
+
+                if let Some((from_tvl, to_tvl)) = tvl_range
+                    && campaign
+                        .usd_tvl
+                        .is_none_or(|usd_tvl| usd_tvl < from_tvl || usd_tvl > to_tvl)
+                {
+                    continue;
+                }
+
                 campaigns.push(campaign);
             }
         }
