@@ -181,7 +181,7 @@ impl TurtleClubApiClient {
 
         let mut campaigns = vec![];
 
-        'outer: for vault in response.vaults {
+        for vault in response.vaults {
             let vault_id = vault.id.clone();
             if let Some(campaign) = self
                 .vault_to_campaign(&response.campaign, vault)
@@ -213,7 +213,7 @@ impl TurtleClubApiClient {
                     });
 
                     if !matches_status {
-                        continue 'outer;
+                        continue;
                     }
                 }
 

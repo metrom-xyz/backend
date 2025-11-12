@@ -3,58 +3,33 @@ use std::collections::HashMap;
 use alloy::primitives::{B256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{address::Address, chain_type::ChainType, serde::SerdeU256};
-use serde::Serialize;
+use metrom_commons::types::{address::Address, chain_type::ChainType};
 use tokio_postgres::types::Type;
-use utoipa::ToSchema;
 
 use super::Db;
 
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct ReceivedReward {
-    /// The received reward address.
     pub address: Address,
-    #[schema(value_type = String, example = "10000000")]
-    /// The received reward amount.
-    pub amount: SerdeU256,
-    /// The reward USD price (if the campaign ended, this is the price at its end time).
-    pub usd_price: f64,
+    pub amount: U256,
+    pub usd_price: Option<f64>,
 }
 
-#[derive(Serialize, ToSchema)]
 pub struct TokensRank {
-    /// The account.
     pub account: Address,
-    /// Its weight.
     pub weight: f64,
-    /// Its position in the total leaderboard.
     pub position: i64,
-    #[schema(value_type = String, example = "10000000")]
-    /// The received points amount.
     pub distributed: Vec<ReceivedReward>,
 }
 
-#[derive(Serialize, ToSchema)]
 pub struct PointsRank {
-    /// The account.
     pub account: Address,
-    /// Its weight.
     pub weight: f64,
-    /// Its position in the total leaderboard.
     pub position: i64,
-    #[schema(value_type = String, example = "10000000")]
-    /// The received points amount.
-    pub distributed: SerdeU256,
+    pub distributed: U256,
 }
 
-#[derive(Serialize, ToSchema)]
-#[serde(tag = "type")]
-#[serde(rename_all = "kebab-case")]
 pub enum LeaderboardRanks {
-    #[serde(rename_all = "camelCase")]
     Points { ranks: Vec<PointsRank> },
-    #[serde(rename_all = "camelCase")]
     Tokens { ranks: Vec<TokensRank> },
 }
 
@@ -224,7 +199,7 @@ impl Db {
                 let amount: U256 = row.try_get("amount")?;
                 let weight: f64 = row.try_get("weight")?;
                 let position: i64 = row.try_get("rank")?;
-                let usd_price: f64 = row.try_get("usd_price")?;
+                let usd_price: Option<f64> = row.try_get("usd_price")?;
 
                 token_ranks
                     .entry(account)
@@ -300,13 +275,11 @@ impl Db {
             // dealing with a points campaign
             let mut point_ranks = vec![];
             for row in rows.into_iter() {
-                let distributed: U256 = row.try_get("amount")?;
-
                 point_ranks.push(PointsRank {
                     account: row.try_get("account")?,
                     weight: row.try_get("weight")?,
                     position: row.try_get("rank")?,
-                    distributed: distributed.into(),
+                    distributed: row.try_get("amount")?,
                 });
             }
             Leaderboard {

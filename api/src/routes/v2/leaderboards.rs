@@ -5,8 +5,8 @@ use std::{
 
 use alloy::primitives::B256;
 use metrom_commons::{
-    api_error, remove_nested,
-    types::{ByChainTypeAndId, address::Address, chain_type::ChainType},
+    get_nested, remove_nested,
+    types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
     unwrap_or_api_error,
 };
 use metrom_resolver_client::PricedToken;
@@ -27,6 +27,52 @@ pub struct Query {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ProcessedReceivedReward {
+    /// The received reward address.
+    pub address: Address,
+    #[schema(value_type = String, example = "10000000")]
+    /// The received reward amount.
+    pub amount: SerdeU256,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ProcessedTokensRank {
+    /// The account.
+    pub account: Address,
+    /// Its weight.
+    pub weight: f64,
+    /// Its position in the total leaderboard.
+    pub position: i64,
+    #[schema(value_type = String, example = "10000000")]
+    /// The received points amount.
+    pub distributed: Vec<ProcessedReceivedReward>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ProcessedPointsRank {
+    /// The account.
+    pub account: Address,
+    /// Its weight.
+    pub weight: f64,
+    /// Its position in the total leaderboard.
+    pub position: i64,
+    #[schema(value_type = String, example = "10000000")]
+    /// The received points amount.
+    pub distributed: SerdeU256,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(tag = "type")]
+#[serde(rename_all = "kebab-case")]
+pub enum ProcessedLeaderboardRanks {
+    #[serde(rename_all = "camelCase")]
+    Points { ranks: Vec<ProcessedPointsRank> },
+    #[serde(rename_all = "camelCase")]
+    Tokens { ranks: Vec<ProcessedTokensRank> },
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct Response {
     /// The resolved tokens
     pub resolved_priced_tokens: HashMap<Address, PricedToken>,
@@ -34,7 +80,7 @@ pub struct Response {
     /// When the leaderboard was last updated
     pub updated_at: Option<i32>,
     /// The leaderboard
-    pub leaderboard: LeaderboardRanks,
+    pub leaderboard: ProcessedLeaderboardRanks,
 }
 
 /// Gets a campaign tokens/points leaderboard.
@@ -80,65 +126,124 @@ pub async fn get_leaderboards(
         return Ok(warp::reply::json(&Response {
             resolved_priced_tokens: HashMap::new(),
             updated_at: None,
-            leaderboard: LeaderboardRanks::Points { ranks: vec![] },
+            leaderboard: ProcessedLeaderboardRanks::Points { ranks: vec![] },
         }));
     }
 
-    let resolved_priced_tokens = match leaderboard.ranks {
+    let (resolved_priced_tokens, processed_leaderboard) = match leaderboard.ranks {
         LeaderboardRanks::Tokens { ref ranks } => {
-            let mut selector: ByChainTypeAndId<HashSet<Address>> = HashMap::new();
-            selector.entry(chain_type).or_default().insert(
-                chain_id,
-                // here we can unwrap as we checked for empty status earlier on
-                ranks
-                    .first()
-                    .unwrap()
-                    .distributed
-                    .iter()
-                    .map(|distro| distro.address)
-                    .collect(),
-            );
+            let mut unpriced_selector: ByChainTypeAndId<HashSet<Address>> = HashMap::new();
+            let mut priced_selector: ByChainTypeAndId<HashSet<Address>> = HashMap::new();
 
-            let mut resolved_tokens = unwrap_or_api_error!(
-                call_context
-                    .resolver
-                    .resolve_unpriced_tokens(selector)
-                    .await,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not resolve tokens"
-            );
-            let resolved_tokens = unwrap_or_api_error!(
-                remove_nested!(resolved_tokens, chain_type, chain_id),
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "No resolved tokens in chain with type {chain_type} and id {chain_id}"
-            );
-
-            let mut resolved_priced_tokens: HashMap<Address, PricedToken> = HashMap::new();
-            for rank in ranks.iter() {
-                for distro in rank.distributed.iter() {
-                    if let Some(token) = resolved_tokens.get(&distro.address) {
-                        resolved_priced_tokens.insert(
-                            distro.address,
-                            PricedToken {
-                                decimals: token.decimals,
-                                name: token.name.clone(),
-                                symbol: token.symbol.clone(),
-                                usd_price: distro.usd_price,
-                            },
-                        );
+            for token_rank in ranks {
+                for distro in &token_rank.distributed {
+                    if distro.usd_price.is_none() {
+                        priced_selector
+                            .entry(chain_type)
+                            .or_default()
+                            .entry(chain_id)
+                            .or_default()
+                            .insert(distro.address);
                     } else {
-                        api_error!(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "Missing resolved token {}",
-                            distro.address
-                        );
+                        unpriced_selector
+                            .entry(chain_type)
+                            .or_default()
+                            .entry(chain_id)
+                            .or_default()
+                            .insert(distro.address);
                     }
                 }
             }
 
-            resolved_priced_tokens
+            let (mut resolved_unpriced_tokens, mut resolved_priced_tokens) = unwrap_or_api_error!(
+                futures::try_join!(
+                    call_context
+                        .resolver
+                        .resolve_unpriced_tokens(unpriced_selector),
+                    call_context.resolver.resolve_priced_tokens(priced_selector)
+                ),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not resolve tokens"
+            );
+
+            let unpriced_tokens = unwrap_or_api_error!(
+                remove_nested!(resolved_unpriced_tokens, chain_type, chain_id),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "No resolved unpriced tokens in chain with type {chain_type} and id {chain_id}"
+            );
+
+            let priced_tokens = unwrap_or_api_error!(
+                remove_nested!(resolved_priced_tokens, chain_type, chain_id),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "No resolved priced tokens in chain with type {chain_type} and id {chain_id}"
+            );
+
+            let mut resolved_priced_tokens: HashMap<Address, PricedToken> = HashMap::new();
+            let mut processed_ranks = vec![];
+            for rank in ranks.iter() {
+                let mut processed_distros = vec![];
+
+                for distro in &rank.distributed {
+                    let resolved = if distro.usd_price.is_none() {
+                        unwrap_or_api_error!(
+                            get_nested!(priced_tokens, distro.address),
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "Missing resolved priced token {}",
+                            distro.address
+                        )
+                        .clone()
+                    } else {
+                        let token = unwrap_or_api_error!(
+                            get_nested!(unpriced_tokens, distro.address),
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "Missing resolved unpriced token {}",
+                            distro.address
+                        );
+
+                        PricedToken {
+                            decimals: token.decimals,
+                            name: token.name.clone(),
+                            symbol: token.symbol.clone(),
+                            usd_price: distro.usd_price.unwrap(),
+                        }
+                    };
+
+                    resolved_priced_tokens.insert(distro.address, resolved);
+                    processed_distros.push(ProcessedReceivedReward {
+                        address: distro.address,
+                        amount: distro.amount.into(),
+                    });
+                }
+
+                processed_ranks.push(ProcessedTokensRank {
+                    account: rank.account,
+                    position: rank.position,
+                    weight: rank.weight,
+                    distributed: processed_distros,
+                });
+            }
+
+            (
+                resolved_priced_tokens,
+                ProcessedLeaderboardRanks::Tokens {
+                    ranks: processed_ranks,
+                },
+            )
         }
-        _ => HashMap::new(),
+        LeaderboardRanks::Points { ranks } => (
+            HashMap::new(),
+            ProcessedLeaderboardRanks::Points {
+                ranks: ranks
+                    .into_iter()
+                    .map(|rank| ProcessedPointsRank {
+                        account: rank.account,
+                        position: rank.position,
+                        weight: rank.weight,
+                        distributed: rank.distributed.into(),
+                    })
+                    .collect(),
+            },
+        ),
     };
 
     Ok(warp::reply::json(&Response {
@@ -146,6 +251,6 @@ pub async fn get_leaderboards(
         updated_at: leaderboard
             .updated_at
             .map(|updated_at| updated_at.and_utc().timestamp() as i32),
-        leaderboard: leaderboard.ranks,
+        leaderboard: processed_leaderboard,
     }))
 }

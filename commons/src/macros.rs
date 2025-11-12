@@ -35,21 +35,21 @@ macro_rules! impl_from_to_sql_serde {
 
 #[macro_export]
 macro_rules! nested_entry_or_default {
-    ($map:expr, $($a:expr),+) => {
+    ($map:expr $(, $a:expr)*) => {
         $map$(.entry($a).or_default())*
     };
 }
 
 #[macro_export]
 macro_rules! get_nested {
-    ($map:expr, $a:expr, $($b:expr),+) => {
+    ($map:expr, $a:expr $(, $b:expr)*) => {
         $map.get(&$a)$(.and_then(|item| item.get(&$b)))*
     };
 }
 
 #[macro_export]
 macro_rules! remove_nested {
-    ($map:expr, $a:expr, $($b:expr),+) => {
+    ($map:expr, $a:expr $(, $b:expr)*) => {
         $map.remove(&$a)$(.and_then(|mut item| item.remove(&$b)))*
     };
 }
