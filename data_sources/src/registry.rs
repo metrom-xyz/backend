@@ -25,6 +25,7 @@ use crate::{
             },
             carbon::{CarbonPriceableSubgraphClient, CarbonSubgraphClient},
             croc::{CrocPriceableSubgraphClient, CrocSubgraphClient},
+            curve::CurveBaseTokenSubgraphClient,
             izumi::{IzumiPriceableSubgraphClient, IzumiSubgraphClient},
             nuri::{NuriPriceableSubgraphClient, NuriSubgraphClient},
             pancake_v3::{PancakeV3PriceableSubgraphClient, PancakeV3SubgraphClient},
@@ -351,7 +352,12 @@ impl DataSourcesRegistryBuilder {
                     );
                 }
             }
-            Amm::Curve => Err(DataSourcesRegistryBuilderError::Unsupported)?,
+            Amm::Curve => {
+                dexes.base_tokens.insert(
+                    dex.clone(),
+                    Box::new(CurveBaseTokenSubgraphClient::new(dex, url)?),
+                );
+            }
         };
 
         Ok(())

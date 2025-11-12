@@ -1,6 +1,7 @@
 pub mod algebra_integral;
 pub mod carbon;
 pub mod croc;
+pub mod curve;
 pub mod izumi;
 pub mod nuri;
 pub mod pancake_v3;
