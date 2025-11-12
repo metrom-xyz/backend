@@ -52,20 +52,23 @@ impl Db {
         &self,
         chain_type: ChainType,
         chain_id: i32,
-        campaign_id: B256,
+        campaign_id: String,
         account: Option<Address>,
     ) -> anyhow::Result<Leaderboard> {
-        if let Some(leaderboard) = self
-            .get_metronome_leaderboard(chain_type, chain_id, campaign_id, account)
-            .await
-            .context("Could not fetch leaderboard from metronome")?
+        if let Ok(id) = campaign_id.parse::<B256>()
+            && let Some(leaderboard) = self
+                .get_metronome_leaderboard(chain_type, chain_id, id, account)
+                .await
+                .context("Could not fetch leaderboard from metronome")?
         {
             Ok(leaderboard)
-        } else {
-            self.get_points_distributor_leaderboard(chain_type, chain_id, campaign_id, account)
+        } else if let Ok(id) = campaign_id.parse::<i32>() {
+            self.get_points_distributor_leaderboard(chain_type, chain_id, id, account)
                 .await
                 .context("Could not fetch leaderboard from points distributor")?
                 .with_context(|| format!("No leaderboard for campaign with id {campaign_id} in chain with type {chain_type} and id {chain_id}"))
+        } else {
+            anyhow::bail!("Wrong format for passed id {campaign_id}");
         }
     }
 
@@ -295,16 +298,9 @@ impl Db {
         &self,
         chain_type: ChainType,
         chain_id: i32,
-        campaign_id: B256,
+        campaign_id: i32,
         account: Option<Address>,
     ) -> anyhow::Result<Option<Leaderboard>> {
-        let campaign_id: U256 = campaign_id.try_into().with_context(|| {
-            format!("Could not convert campaign id {campaign_id} from B256 to U256")
-        })?;
-        let campaign_id: i32 = campaign_id.try_into().with_context(|| {
-            format!("Could not convert campaign id {campaign_id} from U256 to i32")
-        })?;
-
         let row = self
             .points_distributor
             .get()

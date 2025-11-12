@@ -3,7 +3,6 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::B256;
 use metrom_commons::{
     get_nested, remove_nested,
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
@@ -110,7 +109,7 @@ pub async fn get_leaderboards(
     call_context: Arc<CallContext>,
     chain_type: ChainType,
     chain_id: i32,
-    campaign_id: B256,
+    campaign_id: String,
     query: Query,
 ) -> Result<impl Reply, Rejection> {
     let leaderboard = unwrap_or_api_error!(

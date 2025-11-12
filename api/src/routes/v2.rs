@@ -135,7 +135,7 @@ pub fn get_routes(
 
     let get_leaderboards = v2_filter
         .clone()
-        .and(warp::path!("leaderboards" / ChainType / i32 / B256))
+        .and(warp::path!("leaderboards" / ChainType / i32 / String))
         .and(warp::query::<leaderboards::Query>())
         .and_then(leaderboards::get_leaderboards);
 
