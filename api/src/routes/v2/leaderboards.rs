@@ -166,17 +166,25 @@ pub async fn get_leaderboards(
                 "Could not resolve tokens"
             );
 
-            let unpriced_tokens = unwrap_or_api_error!(
-                remove_nested!(resolved_unpriced_tokens, chain_type, chain_id),
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "No resolved unpriced tokens in chain with type {chain_type} and id {chain_id}"
-            );
+            let unpriced_tokens = if resolved_unpriced_tokens.is_empty() {
+                resolved_unpriced_tokens
+            } else {
+                unwrap_or_api_error!(
+                    remove_nested!(resolved_unpriced_tokens, chain_type, chain_id),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "No resolved unpriced tokens in chain with type {chain_type} and id {chain_id}"
+                )
+            };
 
-            let priced_tokens = unwrap_or_api_error!(
-                remove_nested!(resolved_priced_tokens, chain_type, chain_id),
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "No resolved priced tokens in chain with type {chain_type} and id {chain_id}"
-            );
+            let priced_tokens = if resolved_priced_tokens.is_empty() {
+                resolved_priced_tokens
+            } else {
+                unwrap_or_api_error!(
+                    remove_nested!(resolved_priced_tokens, chain_type, chain_id),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "No resolved priced tokens in chain with type {chain_type} and id {chain_id}"
+                )
+            };
 
             let mut resolved_priced_tokens: HashMap<Address, PricedToken> = HashMap::new();
             let mut processed_ranks = vec![];
