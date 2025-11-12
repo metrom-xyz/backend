@@ -167,7 +167,7 @@ pub async fn get_leaderboards(
             );
 
             let unpriced_tokens = if resolved_unpriced_tokens.is_empty() {
-                resolved_unpriced_tokens
+                HashMap::new()
             } else {
                 unwrap_or_api_error!(
                     remove_nested!(resolved_unpriced_tokens, chain_type, chain_id),
@@ -177,7 +177,7 @@ pub async fn get_leaderboards(
             };
 
             let priced_tokens = if resolved_priced_tokens.is_empty() {
-                resolved_priced_tokens
+                HashMap::new()
             } else {
                 unwrap_or_api_error!(
                     remove_nested!(resolved_priced_tokens, chain_type, chain_id),
