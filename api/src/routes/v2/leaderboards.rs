@@ -115,7 +115,7 @@ pub async fn get_leaderboards(
     let leaderboard = unwrap_or_api_error!(
         call_context
             .db
-            .get_leaderboard(chain_type, chain_id, campaign_id, query.account,)
+            .get_leaderboard(chain_type, chain_id, campaign_id.clone(), query.account,)
             .await,
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not fetch leaderboard for campaign with id {campaign_id} in chain with type {chain_type} and id {chain_id} from the database"
