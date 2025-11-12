@@ -111,7 +111,7 @@ pub enum ExtendedCampaignTarget {
         pool_id: AmmPoolId,
         token_address: Address,
     },
-    KatanaVault {
+    TurtleClubVault {
         id: String,
         name: String,
         description: String,

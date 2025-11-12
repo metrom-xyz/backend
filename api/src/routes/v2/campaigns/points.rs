@@ -140,7 +140,9 @@ pub async fn get_point_campaigns(
         "Could not read point campaigns from the database"
     );
 
-    if let Some(ref turtle_club) = call_context.turtle_club {
+    if protocols.is_none_or(|protocols| protocols.contains(&"turtle-club".into()))
+        && let Some(ref turtle_club) = call_context.turtle_club
+    {
         match turtle_club
             .fetch_vaults_as_campaigns(chain_types, chain_ids, statuses, tvl_range)
             .await

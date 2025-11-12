@@ -103,7 +103,7 @@ pub enum ProcessedCampaignTargetPayload {
         target_token: TokenWithAddress,
     },
     #[serde(rename_all = "camelCase")]
-    KatanaVault {
+    TurtleClubVault {
         /// The vault's id
         id: String,
         /// The vault's name
@@ -382,7 +382,7 @@ pub async fn process_campaigns(
                 nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
                     .insert(*token_address);
             }
-            ExtendedCampaignTarget::KatanaVault { .. } => {}
+            ExtendedCampaignTarget::TurtleClubVault { .. } => {}
         };
     }
 
@@ -551,14 +551,14 @@ fn process_target(
                 target_token: resolve_token_with_address(tokens, chain_type, chain_id, token_address)?,
             }
         }
-        ExtendedCampaignTarget::KatanaVault {
+        ExtendedCampaignTarget::TurtleClubVault {
             id,
             name,
             description,
             campaign_icon_url,
             vault_icon_url,
         } => {
-            ProcessedCampaignTargetPayload::KatanaVault {
+            ProcessedCampaignTargetPayload::TurtleClubVault {
                 id,
                 name,
                 description,
