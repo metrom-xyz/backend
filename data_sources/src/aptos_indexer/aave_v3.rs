@@ -12,7 +12,7 @@ use metrom_commons::{
         positions::{BaseWeightedPosition, BaseWeightedPositions},
     },
 };
-use tokio_postgres::types::Type;
+use tokio_postgres::types::{ToSql, Type};
 
 use crate::{
     aptos_indexer::utils::check_indexer_ready,
@@ -177,21 +177,29 @@ impl AaveV3AptosIndexerClient {
         let blacklisted_cross_borrow_collaterals: Vec<Address> =
             blacklisted_cross_borrow_collaterals.into_iter().collect();
 
+        let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![
+            (&self.chain_id, Type::INT4),
+            (&market, Type::BYTEA),
+            (&collateral, Type::BYTEA),
+            (&blacklisted_cross_borrow_collaterals, Type::BYTEA_ARRAY),
+        ];
+
         let snapshotted_positions_query = format!(
             "SELECT DISTINCT ON (pv.position_id)
-                    pv.position_id,
-                    p.account,
-                    p.reserve_token,
-                    p.debt,
-                    pv.balance
-                FROM position_versions pv
-                    JOIN positions p ON p.chain_id = pv.chain_id
-                        AND p.id = pv.position_id
-                WHERE pv.chain_id = $1
-                    AND p.reserve_pool = $2{}
-                ORDER BY pv.position_id, pv.block_number DESC",
+                pv.position_id,
+                p.account,
+                p.reserve_token,
+                p.debt,
+                pv.balance
+            FROM position_versions pv
+                JOIN positions p ON p.chain_id = pv.chain_id
+                    AND p.id = pv.position_id
+            WHERE pv.chain_id = $1
+                AND p.reserve_pool = $2{}
+            ORDER BY pv.position_id, pv.block_number DESC",
             if block_number.is_some() {
-                " AND p.block_number <= $3"
+                params.push((&block_number, Type::INT4));
+                " AND p.block_number <= $5"
             } else {
                 ""
             }
@@ -216,33 +224,27 @@ impl AaveV3AptosIndexerClient {
                     users_with_target_collateral AS (
                         SELECT DISTINCT ap.account
                         FROM aggregated_positions ap
-                        WHERE ap.reserve_token = $4
+                        WHERE ap.reserve_token = $3
                         AND ap.supply > 0
                     )
                     SELECT
                         sp.account,
                         sp.reserve_token AS token_address,
                         t.decimals AS token_decimals,
-                        CASE WHEN ap.reserve_token = $4 THEN ap.supply ELSE 0 END AS supply,
-                        CASE WHEN ap.reserve_token = $4 OR ap.reserve_token = ANY($5::BYTEA[]) THEN ap.debt ELSE 0 END AS debt
+                        CASE WHEN ap.reserve_token = $3 THEN ap.supply ELSE 0 END AS supply,
+                        CASE WHEN ap.reserve_token = $3 OR ap.reserve_token = ANY($4::BYTEA[]) THEN ap.debt ELSE 0 END AS debt
                     FROM aggregated_positions ap
                         JOIN users_with_target_collateral uw
                         ON uw.account = ap.account
                     JOIN tokens t
                         ON t.address = ap.reserve_token
                         AND t.chain_id = $1
-                    WHERE ap.reserve_token = $4
-                    OR ap.reserve_token = ANY($5::BYTEA[])
+                    WHERE ap.reserve_token = $3
+                    OR ap.reserve_token = ANY($4::BYTEA[])
                     ORDER BY ap.account, ap.reserve_token",
                     snapshotted_positions_query
                 ),
-                &[
-                    (&self.chain_id, Type::INT4),
-                    (&market, Type::BYTEA),
-                    (&block_number, Type::INT4),
-                    (&collateral, Type::BYTEA),
-                    (&blacklisted_cross_borrow_collaterals, Type::BYTEA_ARRAY),
-                ],
+                &params
             )
             .await
             .with_context(|| {
