@@ -43,6 +43,7 @@ use crate::types::call_context::CallContext;
     data_hashes::get_data_hashes,
     gmx_v1::get_collaterals,
     aave_v3::get_collaterals,
+    aave_v3::get_usd_net_supply,
     fungible_assets::get_fungible_asset_data,
 ))]
 pub struct ApiDoc;
