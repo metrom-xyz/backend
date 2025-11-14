@@ -216,8 +216,8 @@ impl AaveV3AptosIndexerClient {
                         SELECT
                             sp.account,
                             sp.reserve_token,
-                            SUM(CASE WHEN sp.debt = FALSE THEN sp.balance ELSE 0::NUMERIC END) AS supply,
-                            SUM(CASE WHEN sp.debt = TRUE THEN sp.balance ELSE 0::NUMERIC END) AS debt
+                            COALESCE(SUM(CASE WHEN sp.debt = FALSE THEN sp.balance ELSE 0::NUMERIC END), 0::NUMERIC) AS supply,
+                            COALESCE(SUM(CASE WHEN sp.debt = TRUE THEN sp.balance ELSE 0::NUMERIC END), 0::NUMERIC) AS debt
                         FROM snapshotted_positions sp
                         GROUP BY sp.account, sp.reserve_token
                     ),
