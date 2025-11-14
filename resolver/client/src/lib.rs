@@ -949,10 +949,13 @@ impl ResolverClient {
                 .collect(),
         };
 
-        let mut markets = HashMap::new();
-        markets.insert(market, collateral_filter.clone());
+        let mut collateral_filters = HashSet::new();
+        collateral_filters.insert(collateral_filter.clone());
 
-        let mut brands: HashMap<String, HashMap<Address, AaveV3UsdNetSupplySelector>> =
+        let mut markets = HashMap::new();
+        markets.insert(market, collateral_filters);
+
+        let mut brands: HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>> =
             HashMap::new();
         brands.insert(brand.clone(), markets);
 
