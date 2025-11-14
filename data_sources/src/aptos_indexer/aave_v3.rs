@@ -425,28 +425,6 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                     FROM reserve_versions rv
                     WHERE rv.chain_id = $1 AND rv.reserve_pool = $2
                     ORDER BY rv.reserve_token, rv.block_number DESC
-                ),
-                latest_positions AS (
-                    SELECT DISTINCT ON (pv.position_id)
-                        pv.position_id,
-                        p.account,
-                        p.reserve_token,
-                        p.debt,
-                        pv.balance
-                    FROM position_versions pv
-                        JOIN positions p ON p.chain_id = pv.chain_id
-                            AND p.id = pv.position_id
-                    WHERE pv.chain_id = $1 AND p.reserve_pool = $2
-                    ORDER BY pv.position_id, pv.block_number DESC
-                ),
-                aggregated_user_positions AS (
-                    SELECT
-                        lp.account,
-                        lp.reserve_token,
-                        SUM(CASE WHEN lp.debt = FALSE THEN lp.balance ELSE 0 END) AS supply,
-                        SUM(CASE WHEN lp.debt = TRUE THEN lp.balance ELSE 0 END) AS debt
-                    FROM latest_positions lp
-                    GROUP BY lp.account, lp.reserve_token
                 )
                 SELECT
                     t.address,
