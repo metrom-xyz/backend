@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use alloy::primitives::U256;
+use alloy::primitives::{I256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use deadpool_postgres::Pool;
@@ -266,8 +266,20 @@ impl AaveV3AptosIndexerClient {
         for row in rows {
             let account: Address = row.try_get("account")?;
             let token_decimals: i32 = row.try_get("token_decimals")?;
-            let supply: U256 = row.try_get("supply")?;
-            let debt: U256 = row.try_get("debt")?;
+            let supply: I256 = row.try_get("supply")?;
+            let debt: I256 = row.try_get("debt")?;
+
+            let supply: U256 = if supply.is_positive() {
+                supply.try_into().unwrap()
+            } else {
+                U256::ZERO
+            };
+
+            let debt: U256 = if debt.is_positive() {
+                debt.try_into().unwrap()
+            } else {
+                U256::ZERO
+            };
 
             let position = positions.entry(account).or_default();
 
