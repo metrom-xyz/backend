@@ -89,7 +89,7 @@ pub struct UsdNetSupplyQuery {
     /// The collateral for which to get the net supply.
     pub collateral: Address,
     /// The cross borrow collaterals blacklist.
-    pub blacklisted_cross_borrow_collaterals: String,
+    pub blacklisted_cross_borrow_collaterals: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -130,11 +130,18 @@ pub async fn get_usd_net_supply(
     market: Address,
     query: UsdNetSupplyQuery,
 ) -> Result<impl Reply, Rejection> {
-    let blacklisted_cross_borrow_collaterals: HashSet<Address> = unwrap_or_api_error!(
-        decode_vector_query(query.blacklisted_cross_borrow_collaterals),
-        StatusCode::BAD_REQUEST,
-        "Invalid cross borrow collaterals blacklist"
-    );
+    let blacklisted_cross_borrow_collaterals: HashSet<Address> =
+        if let Some(blacklisted_cross_borrow_collaterals) =
+            query.blacklisted_cross_borrow_collaterals
+        {
+            unwrap_or_api_error!(
+                decode_vector_query(blacklisted_cross_borrow_collaterals),
+                StatusCode::BAD_REQUEST,
+                "Invalid cross borrow collaterals blacklist"
+            )
+        } else {
+            HashSet::new()
+        };
 
     let usd_net_supply = unwrap_or_api_error!(
         call_context
