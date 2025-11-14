@@ -73,7 +73,11 @@ impl DefiLlamaResolver {
             .client
             .fetch_prices(params)
             .await
-            .context("Could not resolve token prices on DefiLlama")?.remove(defillama_chain_id).with_context(|| format!("Could not resolve token prices on DefiLlama: no tokens resolved for chain with DefiLlama id {}", defillama_chain_id))?;
+            .context("Could not resolve token prices on DefiLlama")?
+            .remove(defillama_chain_id)
+            .with_context(|| format!(
+                "Could not resolve token prices on DefiLlama: no tokens resolved for chain with DefiLlama id {defillama_chain_id}"
+            ))?;
 
         for (address, price) in prices {
             resolved.insert(address, price);

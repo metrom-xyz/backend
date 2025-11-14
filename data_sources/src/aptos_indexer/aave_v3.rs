@@ -231,8 +231,12 @@ impl AaveV3AptosIndexerClient {
                         ap.account,
                         ap.reserve_token AS token_address,
                         t.decimals AS token_decimals,
-                        CASE WHEN ap.reserve_token = $3 THEN ap.supply ELSE 0 END AS supply,
-                        CASE WHEN ap.reserve_token = $3 OR ap.reserve_token = ANY($4::BYTEA[]) THEN ap.debt ELSE 0 END AS debt
+                        CASE WHEN ap.reserve_token = $3 THEN ap.supply ELSE 0::NUMERIC END AS supply,
+                        CASE
+                            WHEN ap.reserve_token = $3 OR ap.reserve_token = ANY($4::BYTEA[])
+                            THEN ap.debt
+                            ELSE 0::NUMERIC
+                        END AS debt
                     FROM aggregated_positions ap
                         JOIN users_with_target_collateral uw
                         ON uw.account = ap.account
