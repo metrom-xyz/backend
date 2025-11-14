@@ -334,6 +334,8 @@ impl AaveV3Resolver {
                         }
                     }
 
+                    let usd_net_supply = usd_net_supply.max(0.0);
+
                     resolved
                         .entry(brand.clone())
                         .or_default()
