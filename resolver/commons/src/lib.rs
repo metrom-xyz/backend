@@ -169,8 +169,10 @@ impl<'de> Deserialize<'de> for AaveV3UsdNetSupplySelector {
             .map_err(serde::de::Error::custom)?
             .split(",")
         {
-            blacklisted_cross_borrow_collaterals
-                .push(part.parse().map_err(serde::de::Error::custom)?);
+            if !part.is_empty() {
+                blacklisted_cross_borrow_collaterals
+                    .push(part.parse().map_err(serde::de::Error::custom)?);
+            }
         }
         Ok(Self {
             address,
