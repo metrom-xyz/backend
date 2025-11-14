@@ -190,7 +190,7 @@ impl AaveV3AptosIndexerClient {
                 p.account,
                 p.reserve_token,
                 p.debt,
-                COALESCE(pv.balance, 0::NUMERIC),
+                COALESCE(pv.balance, 0::NUMERIC)
             FROM position_versions pv
                 JOIN positions p ON p.chain_id = pv.chain_id
                     AND p.id = pv.position_id
