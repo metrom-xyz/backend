@@ -228,8 +228,8 @@ impl AaveV3AptosIndexerClient {
                         AND ap.supply > 0
                     )
                     SELECT
-                        sp.account,
-                        sp.reserve_token AS token_address,
+                        ap.account,
+                        ap.reserve_token AS token_address,
                         t.decimals AS token_decimals,
                         CASE WHEN ap.reserve_token = $3 THEN ap.supply ELSE 0 END AS supply,
                         CASE WHEN ap.reserve_token = $3 OR ap.reserve_token = ANY($4::BYTEA[]) THEN ap.debt ELSE 0 END AS debt
