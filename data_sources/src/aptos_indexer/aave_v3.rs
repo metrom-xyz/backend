@@ -190,7 +190,7 @@ impl AaveV3AptosIndexerClient {
                 p.account,
                 p.reserve_token,
                 p.debt,
-                pv.balance
+                COALESCE(pv.balance, 0::NUMERIC),
             FROM position_versions pv
                 JOIN positions p ON p.chain_id = pv.chain_id
                     AND p.id = pv.position_id
@@ -216,8 +216,8 @@ impl AaveV3AptosIndexerClient {
                         SELECT
                             sp.account,
                             sp.reserve_token,
-                            COALESCE(SUM(CASE WHEN sp.debt = FALSE THEN sp.balance ELSE 0::NUMERIC END), 0::NUMERIC) AS supply,
-                            COALESCE(SUM(CASE WHEN sp.debt = TRUE THEN sp.balance ELSE 0::NUMERIC END), 0::NUMERIC) AS debt
+                            SUM(CASE WHEN sp.debt = FALSE THEN sp.balance ELSE 0::NUMERIC END) AS supply,
+                            SUM(CASE WHEN sp.debt = TRUE THEN sp.balance ELSE 0::NUMERIC END) AS debt
                         FROM snapshotted_positions sp
                         GROUP BY sp.account, sp.reserve_token
                     ),
