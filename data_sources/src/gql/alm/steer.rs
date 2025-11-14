@@ -15,7 +15,6 @@ use metrom_commons::{
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
-use tracing::Instrument;
 
 use crate::{
     clients::gql::{GqlClient, GqlClientError},
@@ -169,7 +168,6 @@ impl AlmDataSource for SteerSubgraphClient {
                     last_id: Some(last_id.clone()),
                     shares_gt: Some(U256::ZERO.into()),
                 }))
-                .in_current_span()
                 .await?
                 .depositors;
 
@@ -231,7 +229,6 @@ impl AlmDataSource for SteerSubgraphClient {
                     last_deposit_id: Some(last_deposit_id.clone()),
                     last_withdraw_id: Some(last_withdraw_id.clone()),
                 }))
-                .in_current_span()
                 .await?;
 
             if let Some(last) = response.vault_deposits.last() {

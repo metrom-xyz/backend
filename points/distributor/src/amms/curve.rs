@@ -23,7 +23,6 @@ use metrom_data_sources::{
         },
     },
 };
-use tracing::Instrument;
 
 use crate::amms::{PAGE_SIZE, curve_amm_subgraph_schema as schema};
 
@@ -201,7 +200,6 @@ impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
                     block: block_number as i32,
                 },
             ))
-            .in_current_span()
             .await?
             .pool
             .with_context(|| format!("No pool with id {pool_id} at block number {block_number}"))?;
@@ -248,7 +246,6 @@ impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
                         liquidity_gt: Some(U256::ZERO.into()),
                     },
                 ))
-                .in_current_span()
                 .await?
                 .positions;
 
@@ -305,7 +302,6 @@ impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                     last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
                 }))
-                .in_current_span()
                 .await?;
 
             if let Some(last) = response.liquidity_changes.last() {

@@ -13,7 +13,6 @@ use metrom_commons::{
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
-use tracing::Instrument;
 
 use crate::{
     gql::{
@@ -65,7 +64,6 @@ impl FullRangeLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
                     block: block_number as i32,
                 },
             ))
-            .in_current_span()
             .await?
             .full_range_pool
             .with_context(|| format!("No pool with id {pool_id} at block number {block_number}"))?;
@@ -105,7 +103,6 @@ impl FullRangeLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
                         liquidity_gt: Some(U256::ZERO.into()),
                     },
                 ))
-                .in_current_span()
                 .await?
                 .full_range_positions;
 
@@ -164,7 +161,6 @@ impl FullRangeLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
                         last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
                     },
                 ))
-                .in_current_span()
                 .await?;
 
             if let Some(last) = response.full_range_liquidity_changes.last() {

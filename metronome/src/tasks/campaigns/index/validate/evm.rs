@@ -10,8 +10,8 @@ use metrom_commons::types::{
     amm_pool_liquidity_type::AmmPoolLiquidityType,
     campaign_kind::CampaignKind,
     campaign_target::{
-        AaveV3BridgeAndSupplyTarget, AaveV3Target, AmmPoolLiquidityTarget, CampaignTarget,
-        EmptyTarget, GmxV1Target, HoldFungibleAssetTarget, LiquityV2Target,
+        AaveV3BridgeAndSupplyTarget, AaveV3NetSupplyTarget, AaveV3Target, AmmPoolLiquidityTarget,
+        CampaignTarget, EmptyTarget, GmxV1Target, HoldFungibleAssetTarget, LiquityV2Target,
     },
     chain_type::ChainType,
     specification::Specification,
@@ -20,7 +20,7 @@ use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 
 use crate::tasks::campaigns::index::validate::commons::{
-    validate_aave_v3_bridge_and_supply_target, validate_aave_v3_target,
+    validate_aave_v3_bridge_and_supply_data, validate_aave_v3_data,
     validate_hold_fungible_asset_target,
 };
 
@@ -46,6 +46,13 @@ alloy::sol! {
         bytes32 brand;
         address market;
         address collateral;
+    }
+
+    struct AaveV3NetSupplyData {
+        bytes32 brand;
+        address market;
+        address collateral;
+        address[] blacklisted_cross_borrow_collaterals;
     }
 
     struct AaveV3BridgeAndSupplyData {
@@ -97,17 +104,17 @@ pub async fn extract_target(
         ),
         CampaignKind::Test => CampaignTarget::Empty(EmptyTarget {}),
         CampaignKind::AaveV3Supply => CampaignTarget::AaveV3Supply(
-            validate_aave_v3_campaign(chain_id, resolver_client, data)
+            validate_base_aave_v3_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Aave v3 supply campaign")?,
         ),
         CampaignKind::AaveV3Borrow => CampaignTarget::AaveV3Borrow(
-            validate_aave_v3_campaign(chain_id, resolver_client, data)
+            validate_base_aave_v3_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Aave v3 debt campaign")?,
         ),
         CampaignKind::AaveV3NetSupply => CampaignTarget::AaveV3NetSupply(
-            validate_aave_v3_campaign(chain_id, resolver_client, data)
+            validate_net_supply_aave_v3_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Aave v3 net supply campaign")?,
         ),
@@ -247,26 +254,73 @@ async fn validate_gmx_v1_campaign(
     Ok(GmxV1Target { brand })
 }
 
-async fn validate_aave_v3_campaign(
+async fn validate_base_aave_v3_campaign(
     chain_id: i32,
     resolver_client: Arc<ResolverClient>,
     data: &Bytes,
 ) -> anyhow::Result<AaveV3Target> {
     let data = AaveV3Data::abi_decode_params_validate(data).context("Could not decode data")?;
 
-    validate_aave_v3_target(
-        ChainType::Evm,
-        chain_id,
-        resolver_client,
-        str::from_utf8(&data.brand.0)
+    let target = AaveV3Target {
+        brand: str::from_utf8(&data.brand.0)
             .context("Could not decode brand from raw bytes to UTF-8")?
             .trim_end_matches('\0')
             .into(),
-        data.market.into(),
-        data.collateral.into(),
+        market: data.market.into(),
+        collateral: data.collateral.into(),
+    };
+
+    validate_aave_v3_data(
+        ChainType::Evm,
+        chain_id,
+        resolver_client,
+        target.brand.clone(),
+        target.market,
+        vec![target.collateral],
     )
     .await
-    .context("Could not validate Aave v3 data")
+    .context("Could not validate Aave v3 data")?;
+
+    Ok(target)
+}
+
+async fn validate_net_supply_aave_v3_campaign(
+    chain_id: i32,
+    resolver_client: Arc<ResolverClient>,
+    data: &Bytes,
+) -> anyhow::Result<AaveV3NetSupplyTarget> {
+    let data =
+        AaveV3NetSupplyData::abi_decode_params_validate(data).context("Could not decode data")?;
+
+    let target = AaveV3NetSupplyTarget {
+        brand: str::from_utf8(&data.brand.0)
+            .context("Could not decode brand from raw bytes to UTF-8")?
+            .trim_end_matches('\0')
+            .into(),
+        market: data.market.into(),
+        collateral: data.collateral.into(),
+        blacklisted_cross_borrow_collaterals: data
+            .blacklisted_cross_borrow_collaterals
+            .into_iter()
+            .map(|address| address.into())
+            .collect(),
+    };
+
+    let mut collaterals = vec![target.collateral];
+    collaterals.extend(target.blacklisted_cross_borrow_collaterals.clone());
+
+    validate_aave_v3_data(
+        ChainType::Evm,
+        chain_id,
+        resolver_client,
+        target.brand.clone(),
+        target.market,
+        collaterals,
+    )
+    .await
+    .context("Could not validate Aave v3 data")?;
+
+    Ok(target)
 }
 
 async fn validate_aave_v3_bridge_and_supply_campaign(
@@ -278,38 +332,46 @@ async fn validate_aave_v3_bridge_and_supply_campaign(
     let data = AaveV3BridgeAndSupplyData::abi_decode_params_validate(data)
         .context("Could not decode data")?;
 
-    let aave_v3_target = validate_aave_v3_target(
-        ChainType::Evm,
-        chain_id,
-        resolver_client.clone(),
-        str::from_utf8(&data.aave_v3_brand.0)
-            .context("Could not decode Aave v3 brand from raw bytes to UTF-8")?
+    let target = AaveV3BridgeAndSupplyTarget {
+        bridge_brand: str::from_utf8(&data.bridge_brand.0)
+            .context("Could not decode brand from raw bytes to UTF-8")?
             .trim_end_matches('\0')
             .into(),
-        data.aave_v3_market.into(),
-        data.aave_v3_collateral.into(),
-    )
-    .await
-    .context("Could not validate Aave v3 data")?;
-
-    validate_aave_v3_bridge_and_supply_target(
-        ChainType::Evm,
-        chain_id,
-        data_sources_registry,
-        str::from_utf8(&data.bridge_brand.0)
-            .context("Could not decode bridge brand from raw bytes to UTF-8")?
+        aave_v3_brand: str::from_utf8(&data.aave_v3_brand.0)
+            .context("Could not decode brand from raw bytes to UTF-8")?
             .trim_end_matches('\0')
             .into(),
-        data.boosting_factor.try_into().with_context(|| {
+        aave_v3_market: data.aave_v3_market.into(),
+        aave_v3_collateral: data.aave_v3_collateral.into(),
+        boosting_factor: data.boosting_factor.try_into().with_context(|| {
             format!(
                 "Could not convert primitive boosting factor {} to u256",
                 data.boosting_factor
             )
         })?,
-        aave_v3_target,
+    };
+
+    validate_aave_v3_data(
+        ChainType::Evm,
+        chain_id,
+        resolver_client.clone(),
+        target.aave_v3_brand.clone(),
+        target.aave_v3_market,
+        vec![target.aave_v3_collateral],
     )
     .await
-    .context("Could not validate Aave v3 bridge and supply data")
+    .context("Could not validate Aave v3 data")?;
+
+    validate_aave_v3_bridge_and_supply_data(
+        ChainType::Evm,
+        chain_id,
+        data_sources_registry,
+        &target,
+    )
+    .await
+    .context("Could not validate Aave v3 bridge and supply data")?;
+
+    Ok(target)
 }
 
 async fn validate_hold_fungible_asset_campaign(

@@ -5,7 +5,6 @@ pub mod tokens;
 
 use anyhow::Context;
 use metrom_commons::db;
-use tracing::Instrument;
 
 #[derive(Clone)]
 pub struct Db {
@@ -20,7 +19,6 @@ impl Db {
     ) -> anyhow::Result<Self> {
         Ok(Self {
             pool: db::connect(connection_string, ca_certificate_path, pool_size)
-                .in_current_span()
                 .await
                 .context("Could not connect to the database")?,
         })

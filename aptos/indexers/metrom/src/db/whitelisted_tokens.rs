@@ -4,7 +4,6 @@ use alloy::primitives::U64;
 use anyhow::Context;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
-use tracing::Instrument;
 
 use super::Db;
 
@@ -19,13 +18,11 @@ impl Db {
         reward: bool,
     ) -> anyhow::Result<()> {
         self.ensure_tokens_exist(chain_adapter_client, chain_id, vec![token])
-            .in_current_span()
             .await
             .context("Could not ensure whitelisted reward token existed")?;
 
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 &format!(
@@ -42,7 +39,6 @@ impl Db {
                 ),
                 &[&chain_id, &token, &metrom_address, &minimum_rate],
             )
-            .in_current_span()
             .await?;
 
         Ok(())

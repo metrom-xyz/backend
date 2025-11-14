@@ -9,7 +9,6 @@ use metrom_aptos_indexer_sdk::{
 };
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
-use tracing::Instrument;
 
 use super::Db;
 
@@ -56,7 +55,6 @@ impl Db {
         campaign: RewardsCampaign,
     ) -> anyhow::Result<()> {
         self.insert_transaction(chain_id, transaction)
-            .in_current_span()
             .await
             .context("Could not insert campaign creation's transaction")?;
 
@@ -65,7 +63,6 @@ impl Db {
         // insert campaign
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO rewards_campaigns(
@@ -104,7 +101,6 @@ impl Db {
                     &campaign.specification_hash,
                 ],
             )
-            .in_current_span()
             .await?;
 
         let event_id = get_event_id(transaction, event_index);
@@ -112,7 +108,6 @@ impl Db {
         // insert campaign event
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO create_rewards_campaign_events(
@@ -157,7 +152,6 @@ impl Db {
                     &campaign.specification_hash,
                 ],
             )
-            .in_current_span()
             .await?;
 
         self.ensure_tokens_exist(
@@ -165,7 +159,6 @@ impl Db {
             chain_id,
             campaign.rewards.iter().map(|reward| reward.token).collect(),
         )
-        .in_current_span()
         .await
         .context("Could not ensure reward tokens existed in the database")?;
 
@@ -173,7 +166,6 @@ impl Db {
             // insert reward
             self.pool
                 .get()
-                .in_current_span()
                 .await?
                 .execute(
                     "INSERT INTO rewards(
@@ -189,13 +181,11 @@ impl Db {
                     ) ON CONFLICT DO NOTHING",
                     &[&chain_id, &campaign.id, &reward.token, &reward.amount],
                 )
-                .in_current_span()
                 .await?;
 
             // insert reward for event
             self.pool
                 .get()
-                .in_current_span()
                 .await?
                 .execute(
                     "INSERT INTO created_campaigns_rewards(
@@ -219,7 +209,6 @@ impl Db {
                         &reward.fee,
                     ],
                 )
-                .in_current_span()
                 .await?;
         }
 
@@ -235,7 +224,6 @@ impl Db {
         campaign: PointsCampaign,
     ) -> anyhow::Result<()> {
         self.insert_transaction(chain_id, transaction)
-            .in_current_span()
             .await
             .context("Could not insert campaign creation's transaction")?;
 
@@ -244,7 +232,6 @@ impl Db {
         // insert campaign
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO points_campaigns(
@@ -288,14 +275,11 @@ impl Db {
                     &campaign.points,
                 ],
             )
-            .in_current_span()
-            .in_current_span()
             .await?;
 
         // insert campaign event
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO create_points_campaign_events(
@@ -343,7 +327,6 @@ impl Db {
                     &campaign.points,
                 ],
             )
-            .in_current_span()
             .await?;
 
         Ok(())
@@ -357,24 +340,20 @@ impl Db {
     ) -> anyhow::Result<()> {
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "UPDATE rewards_campaigns SET \"owner\" = $1 WHERE chain_id = $2 AND id = $3",
                 &[&new_owner, &chain_id, &campaign_id],
             )
-            .in_current_span()
             .await?;
 
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "UPDATE points_campaigns SET \"owner\" = $1 WHERE chain_id = $2 AND id = $3",
                 &[&new_owner, &chain_id, &campaign_id],
             )
-            .in_current_span()
             .await?;
 
         Ok(())

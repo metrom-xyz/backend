@@ -13,7 +13,6 @@ use metrom_data_sources::{
 };
 use metrom_points_commons::SupportedAmm;
 use metrom_resolver_client::ResolverClient;
-use tracing::Instrument;
 
 use crate::{
     db::Queryable,
@@ -67,7 +66,6 @@ pub async fn process_amm_pool_liquidity_campaign(
                 weight_target_token,
                 price_range,
             )
-            .in_current_span()
             .await
         }
         SupportedAmm::Curve => {
@@ -86,7 +84,6 @@ pub async fn process_amm_pool_liquidity_campaign(
                 pool_id,
                 weight_target_token,
             )
-            .in_current_span()
             .await
         }
         SupportedAmm::Nuri | SupportedAmm::Velodrome => {
@@ -112,7 +109,6 @@ pub async fn process_amm_pool_liquidity_campaign(
                 weight_target_token,
                 price_range,
             )
-            .in_current_span()
             .await
         }
     }
@@ -367,7 +363,7 @@ mod test {
                 invert_tokens,
                 weight_target_token,
                 $campaign_price_range
-            ).in_current_span()
+            )
             .await
             .unwrap();
 

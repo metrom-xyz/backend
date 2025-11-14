@@ -2,7 +2,6 @@ use anyhow::Context;
 use metrom_aptos_indexer_sdk::utils::get_event_address;
 use metrom_commons::types::serde::SerdeAddress;
 use serde::Deserialize;
-use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
 
@@ -34,7 +33,6 @@ pub async fn handle_reserve_initialized<'a>(
             event_data.a_token.0,
             event_data.variable_debt_token.0,
         )
-        .in_current_span()
         .await
         .context("Could not insert reserve entity in the database")?;
 

@@ -12,7 +12,6 @@ use metrom_commons::{
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
-use tracing::Instrument;
 
 use crate::{
     clients::gql::{GqlClient, GqlClientError},
@@ -172,7 +171,6 @@ impl AlmDataSource for IchiSubgraphClient {
                     last_id: Some(last_id.into()),
                     liquidity_gt: Some(U256::ZERO.into()),
                 }))
-                .in_current_span()
                 .await?
                 .positions;
 
@@ -234,7 +232,6 @@ impl AlmDataSource for IchiSubgraphClient {
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                     last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
                 }))
-                .in_current_span()
                 .await?;
 
             if let Some(last) = response.liquidity_changes.last() {

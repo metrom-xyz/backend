@@ -5,7 +5,6 @@ use metrom_aptos_indexer_sdk::{
     utils::{get_event_id, native_u64_to_wrapped_u64},
 };
 use metrom_commons::types::address::Address;
-use tracing::Instrument;
 
 use super::Db;
 
@@ -22,13 +21,11 @@ impl Db {
         data_hash: B256,
     ) -> anyhow::Result<()> {
         self.insert_transaction(chain_id, transacton)
-            .in_current_span()
             .await
             .context("Could not insert transaction entity in the database")?;
 
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO distribute_reward_events(
@@ -58,7 +55,6 @@ impl Db {
                     &data_hash,
                 ],
             )
-            .in_current_span()
             .await?;
         Ok(())
     }

@@ -9,7 +9,6 @@ use metrom_commons::types::{
     serde::{SerdeAddress, SerdeBytes, SerdeU256},
 };
 use serde::Deserialize;
-use tracing::Instrument;
 
 use crate::db::Db;
 
@@ -72,7 +71,6 @@ pub async fn handle_standard_send<'a>(
             context.transaction.sender,
             -amount,
         )
-        .in_current_span()
         .await
         .context("Could not insert event in the database")?;
 
@@ -122,7 +120,6 @@ pub async fn handle_standard_receive<'a>(
             event_data.receiver.0,
             amount,
         )
-        .in_current_span()
         .await
         .context("Could not insert event in the database")?;
 
@@ -160,7 +157,6 @@ pub async fn handle_usdc_cctp_send<'a>(context: EventHandlerContext<'a>) -> anyh
             event_data.depositor.0,
             -amount,
         )
-        .in_current_span()
         .await
         .context("Could not insert event in the database")?;
 
@@ -198,7 +194,6 @@ pub async fn handle_usdc_cctp_receive<'a>(context: EventHandlerContext<'a>) -> a
             event_data.mint_recipient.0,
             amount,
         )
-        .in_current_span()
         .await
         .context("Could not insert event in the database")?;
 

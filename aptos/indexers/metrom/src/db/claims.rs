@@ -8,7 +8,6 @@ use metrom_aptos_indexer_sdk::{
 };
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
-use tracing::Instrument;
 
 use super::Db;
 
@@ -27,18 +26,15 @@ impl Db {
         receiver: Address,
     ) -> anyhow::Result<()> {
         self.insert_transaction(chain_id, transaction)
-            .in_current_span()
             .await
             .context("Could not insert transaction entity in the database")?;
 
         self.ensure_tokens_exist(chain_adapter_client, chain_id, vec![token_address])
-            .in_current_span()
             .await
             .context("Could not ensure reward tokens existed in the database")?;
 
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO claim_events(
@@ -71,7 +67,6 @@ impl Db {
                     &receiver,
                 ],
             )
-            .in_current_span()
             .await?;
         Ok(())
     }

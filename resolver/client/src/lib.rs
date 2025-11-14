@@ -21,9 +21,9 @@ use thiserror::Error;
 
 // reexport this stuff
 pub use metrom_resolver_commons::{
-    AaveV3Collateral, ActiveTick, ActiveTickAndLiquidityInRange, AmmPool, GmxV1Collateral,
-    LiquityV2Collateral, PricedToken, PricedTokenWithTotalSupply, Tick, TickRange, Token,
-    TokenWithAddress,
+    AaveV3Collateral, AaveV3UsdNetSupplySelector, ActiveTick, ActiveTickAndLiquidityInRange,
+    AmmPool, GmxV1Collateral, LiquityV2Collateral, PricedToken, PricedTokenWithTotalSupply, Tick,
+    TickRange, Token, TokenWithAddress,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -916,6 +916,63 @@ impl ResolverClient {
 
         self.resolve_multiple("aave-v3/collaterals", selector, None::<()>)
             .await
+    }
+
+    pub async fn resolve_all_aave_v3_usd_net_supplies(
+        &self,
+        selector: ByChainTypeAndId<
+            HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>>,
+        >,
+    ) -> Result<
+        ByChainTypeAndId<
+            HashMap<String, HashMap<Address, HashMap<AaveV3UsdNetSupplySelector, f64>>>,
+        >,
+        ResolveError,
+    > {
+        self.resolve_multiple("aave-v3/usd-net-supplies", selector, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_aave_v3_usd_net_supplies_in_chain_for_brand_market_and_collateral(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: String,
+        market: Address,
+        collateral: Address,
+        blacklisted_cross_borrow_collaterals: HashSet<Address>,
+    ) -> Result<f64, ResolveError> {
+        let collateral_filter = AaveV3UsdNetSupplySelector {
+            address: collateral,
+            blacklisted_cross_borrow_collaterals: blacklisted_cross_borrow_collaterals
+                .into_iter()
+                .collect(),
+        };
+
+        let mut markets = HashMap::new();
+        markets.insert(market, collateral_filter.clone());
+
+        let mut brands: HashMap<String, HashMap<Address, AaveV3UsdNetSupplySelector>> =
+            HashMap::new();
+        brands.insert(brand.clone(), markets);
+
+        self.resolve_single::<_, HashMap<
+            String,
+            HashMap<Address, HashMap<AaveV3UsdNetSupplySelector, f64>>,
+        >, ()>(
+            "aave-v3/usd-net-supplies",
+            chain_type,
+            chain_id,
+            brands,
+            None::<()>,
+        )
+        .await?
+        .remove(&brand)
+        .ok_or(ResolveError::Missing)?
+        .remove(&market)
+        .ok_or(ResolveError::Missing)?
+        .remove(&collateral_filter)
+        .ok_or(ResolveError::Missing)
     }
 
     pub async fn resolve_aave_v3_collaterals(

@@ -71,7 +71,7 @@ impl TransactionsManager {
         CronScheduler::start(schedule, (), move |_, _| {
             let this = self.clone();
             async move {
-                if let Err(err) = this.refresh_transactions().in_current_span().await {
+                if let Err(err) = this.refresh_transactions().await {
                     tracing::error!("Could not refresh transactions state: {err:?}");
                 }
             }
@@ -88,12 +88,11 @@ impl TransactionsManager {
     async fn refresh_transactions(&self) -> anyhow::Result<()> {
         let provider = self.metrom.provider();
 
-        let current_block_number = provider.get_block_number().in_current_span().await?;
+        let current_block_number = provider.get_block_number().await?;
 
         let transactions = self
             .db
             .get_transactions_sorted_by_nonce_asc(self.chain_id)
-            .in_current_span()
             .await
             .context("Could not get transactions sorted by nonce asc from the database")?;
 
@@ -106,11 +105,7 @@ impl TransactionsManager {
         let mut updated_transaction = None;
 
         for transaction in transactions.into_iter() {
-            let receipt = match provider
-                .get_transaction_receipt(transaction.hash)
-                .in_current_span()
-                .await
-            {
+            let receipt = match provider.get_transaction_receipt(transaction.hash).await {
                 Ok(receipt) => receipt,
                 Err(err) => {
                     tracing::error!(
@@ -199,7 +194,6 @@ impl TransactionsManager {
                 let envelope = match transaction_request
                     .clone()
                     .build(&self.updater_wallet)
-                    .in_current_span()
                     .await
                 {
                     Ok(envelope) => envelope,
@@ -213,7 +207,7 @@ impl TransactionsManager {
                     }
                 };
 
-                match provider.send_tx_envelope(envelope).in_current_span().await {
+                match provider.send_tx_envelope(envelope).await {
                     Ok(sent_transaction) => {
                         let new_hash: B256 = *sent_transaction.tx_hash();
                         tracing::info!(
@@ -265,7 +259,6 @@ impl TransactionsManager {
                     deletable_transaction_hashes,
                     updated_transaction,
                 )
-                .in_current_span()
                 .await
                 .context("Could not update the transactions in the database")?;
         }
@@ -274,14 +267,13 @@ impl TransactionsManager {
     }
 
     async fn send_transactions(&self, transactions: Vec<TransactionRequest>) -> anyhow::Result<()> {
-        let _lock = self.state_lock.lock().in_current_span().await;
+        let _lock = self.state_lock.lock().await;
 
         let provider = self.metrom.provider();
 
         let mut nonce = if let Some(nonce) = self
             .db
             .get_max_transactions_nonce(self.chain_id)
-            .in_current_span()
             .await
             .context("Could not get max transactions nonce from the database")?
         {
@@ -312,22 +304,19 @@ impl TransactionsManager {
             );
 
             if self.force_legacy {
-                transaction.set_gas_price(
-                    provider.get_gas_price().in_current_span().await.context(
-                        "Could not get the current gas price using the blockchain provider",
-                    )?,
-                );
+                transaction.set_gas_price(provider.get_gas_price().await.context(
+                    "Could not get the current gas price using the blockchain provider",
+                )?);
             } else {
                 let estimate = provider
                     .estimate_eip1559_fees()
-                    .in_current_span()
                     .await
                     .context("Could not estimate EIP-1559 fees unsing the blockchain provider")?;
                 transaction.set_max_fee_per_gas(estimate.max_fee_per_gas);
                 transaction.set_max_priority_fee_per_gas(estimate.max_priority_fee_per_gas);
             }
 
-            let filled_transaction = &provider.fill(transaction).in_current_span().await?;
+            let filled_transaction = &provider.fill(transaction).await?;
             let filled_transaction = filled_transaction
                 .as_builder()
                 .context("Could not get transaction as builder")?;
@@ -335,13 +324,11 @@ impl TransactionsManager {
             let envelope = filled_transaction
                 .clone()
                 .build(&self.updater_wallet)
-                .in_current_span()
                 .await
                 .context("Could not sign the transaction")?;
 
             let sent_transaction = provider
                 .send_tx_envelope(envelope)
-                .in_current_span()
                 .await
                 .context("Could not broadcast the transaction on-chain using the provider")?;
 
@@ -355,7 +342,6 @@ impl TransactionsManager {
                         broadcasted_at: Utc::now().naive_utc(),
                     },
                 )
-                .in_current_span()
                 .await
                 .context("Could not insert the transaction on the database")?;
 
@@ -384,7 +370,7 @@ impl TransactionsManager {
                     .into_transaction_request(),
             );
         }
-        self.send_transactions(transactions).in_current_span().await
+        self.send_transactions(transactions).await
     }
 
     pub async fn update_token_rates(
@@ -402,7 +388,6 @@ impl TransactionsManager {
                 )
                 .into_transaction_request(),
         ])
-        .in_current_span()
         .await
     }
 }

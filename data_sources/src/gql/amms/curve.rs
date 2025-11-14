@@ -13,7 +13,13 @@ use metrom_commons::types::{
 };
 
 use crate::{
-    GqlClient, GqlClientError, check_subgraph_ready, gql::{PAGE_SIZE, curve_amm_subgraph_schema as schema}, traits::{DataSource, amm::{BaseTokenAmmDataSource, PriceableAmmPool, TokenWithTvl}}, utils::humanize_u256
+    GqlClient, GqlClientError, check_subgraph_ready,
+    gql::{PAGE_SIZE, curve_amm_subgraph_schema as schema},
+    traits::{
+        DataSource,
+        amm::{BaseTokenAmmDataSource, PriceableAmmPool, TokenWithTvl},
+    },
+    utils::humanize_u256,
 };
 
 // shared query structs

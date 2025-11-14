@@ -1,7 +1,6 @@
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime};
 use cynic::{QueryBuilder, QueryFragment};
-use tracing::Instrument;
 
 use crate::{clients::gql::GqlClient, gql::gmx_v1_subgraph_schema as schema};
 
@@ -36,7 +35,6 @@ pub async fn check_subgraph_ready(
 ) -> anyhow::Result<bool> {
     let subgraph_timestamp = client
         .query(MetaQuery::build(()))
-        .in_current_span()
         .await?
         ._meta
         .context("No meta object for subgraph")?

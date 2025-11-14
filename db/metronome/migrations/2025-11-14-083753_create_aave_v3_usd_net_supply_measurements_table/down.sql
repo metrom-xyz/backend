@@ -1,0 +1,1 @@
+DROP TABLE aave_v3_usd_net_supply_measurements;

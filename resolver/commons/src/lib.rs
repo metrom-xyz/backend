@@ -119,11 +119,16 @@ pub struct AaveV3Collateral {
     pub name: String,
     pub supply: U256,
     pub usd_supply: f64,
-    pub net_supply: U256,
-    pub usd_net_supply: f64,
     pub debt: U256,
     pub usd_debt: f64,
     pub usd_price: f64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub struct AaveV3UsdNetSupplySelector {
+    pub address: Address,
+    pub blacklisted_cross_borrow_collaterals: Vec<Address>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]

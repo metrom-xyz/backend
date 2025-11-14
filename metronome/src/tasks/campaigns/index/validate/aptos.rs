@@ -7,8 +7,8 @@ use metrom_commons::types::{
     address::Address,
     campaign_kind::CampaignKind,
     campaign_target::{
-        AaveV3BridgeAndSupplyTarget, AaveV3Target, CampaignTarget, EmptyTarget,
-        HoldFungibleAssetTarget,
+        AaveV3BridgeAndSupplyTarget, AaveV3NetSupplyTarget, AaveV3Target, CampaignTarget,
+        EmptyTarget, HoldFungibleAssetTarget,
     },
     chain_type::ChainType,
 };
@@ -17,7 +17,7 @@ use metrom_resolver_client::ResolverClient;
 use serde::Deserialize;
 
 use crate::tasks::campaigns::index::validate::commons::{
-    validate_aave_v3_bridge_and_supply_target, validate_aave_v3_target,
+    validate_aave_v3_bridge_and_supply_data, validate_aave_v3_data,
     validate_hold_fungible_asset_target,
 };
 
@@ -38,17 +38,17 @@ pub async fn extract_target(
         }
         CampaignKind::Test => CampaignTarget::Empty(EmptyTarget {}),
         CampaignKind::AaveV3Supply => CampaignTarget::AaveV3Supply(
-            validate_aave_v3_campaign(chain_id, resolver_client, data)
+            validate_base_aave_v3_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Aave v3 supply campaign")?,
         ),
         CampaignKind::AaveV3Borrow => CampaignTarget::AaveV3Borrow(
-            validate_aave_v3_campaign(chain_id, resolver_client, data)
+            validate_base_aave_v3_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Aave v3 debt campaign")?,
         ),
         CampaignKind::AaveV3NetSupply => CampaignTarget::AaveV3NetSupply(
-            validate_aave_v3_campaign(chain_id, resolver_client, data)
+            validate_net_supply_aave_v3_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Aave v3 net supply campaign")?,
         ),
@@ -75,26 +75,28 @@ pub async fn extract_target(
     })
 }
 
-async fn validate_aave_v3_campaign(
+async fn validate_base_aave_v3_campaign(
     chain_id: i32,
     resolver_client: Arc<ResolverClient>,
     data: &Bytes,
 ) -> anyhow::Result<AaveV3Target> {
-    let target = bcs_decode_aave_v3_target(data)?;
+    let target = bcs_decode_base_aave_v3_target(data)?;
 
-    validate_aave_v3_target(
+    validate_aave_v3_data(
         ChainType::Aptos,
         chain_id,
         resolver_client,
-        target.brand,
+        target.brand.clone(),
         target.market,
-        target.collateral,
+        vec![target.collateral],
     )
     .await
-    .context("Could not validate Aave v3 data")
+    .context("Could not validate base Aave v3 data")?;
+
+    Ok(target)
 }
 
-fn bcs_decode_aave_v3_target(data: &Bytes) -> anyhow::Result<AaveV3Target> {
+fn bcs_decode_base_aave_v3_target(data: &Bytes) -> anyhow::Result<AaveV3Target> {
     #[derive(Deserialize)]
     struct RawAaveV3Data {
         brand: String,
@@ -111,6 +113,53 @@ fn bcs_decode_aave_v3_target(data: &Bytes) -> anyhow::Result<AaveV3Target> {
     })
 }
 
+async fn validate_net_supply_aave_v3_campaign(
+    chain_id: i32,
+    resolver_client: Arc<ResolverClient>,
+    data: &Bytes,
+) -> anyhow::Result<AaveV3NetSupplyTarget> {
+    let target = bcs_decode_net_supply_aave_v3_target(data)?;
+
+    let mut collaterals = vec![target.collateral];
+    collaterals.extend(target.blacklisted_cross_borrow_collaterals.clone());
+
+    validate_aave_v3_data(
+        ChainType::Aptos,
+        chain_id,
+        resolver_client.clone(),
+        target.brand.clone(),
+        target.market,
+        collaterals,
+    )
+    .await
+    .context("Could not validate net supply Aave v3 data")?;
+
+    Ok(target)
+}
+
+fn bcs_decode_net_supply_aave_v3_target(data: &Bytes) -> anyhow::Result<AaveV3NetSupplyTarget> {
+    #[derive(Deserialize)]
+    struct RawAaveV3Data {
+        brand: String,
+        market: [u8; 32],
+        collateral: [u8; 32],
+        blacklisted_cross_borrow_collaterals: Vec<[u8; 32]>,
+    }
+
+    let data: RawAaveV3Data = from_bytes(&data.0).context("Could not decode data")?;
+
+    Ok(AaveV3NetSupplyTarget {
+        brand: data.brand,
+        market: Address::B256(data.market.into()),
+        collateral: Address::B256(data.collateral.into()),
+        blacklisted_cross_borrow_collaterals: data
+            .blacklisted_cross_borrow_collaterals
+            .into_iter()
+            .map(|collateral| Address::B256(collateral.into()))
+            .collect(),
+    })
+}
+
 async fn validate_aave_v3_bridge_and_supply_campaign(
     chain_id: i32,
     data_sources_registry: Arc<DataSourcesRegistry>,
@@ -119,27 +168,27 @@ async fn validate_aave_v3_bridge_and_supply_campaign(
 ) -> anyhow::Result<AaveV3BridgeAndSupplyTarget> {
     let target = bcs_decode_aave_v3_bridge_and_supply_target(data)?;
 
-    let aave_v3_target = validate_aave_v3_target(
+    validate_aave_v3_data(
         ChainType::Aptos,
         chain_id,
         resolver_client.clone(),
-        target.aave_v3_brand,
+        target.aave_v3_brand.clone(),
         target.aave_v3_market,
-        target.aave_v3_collateral,
+        vec![target.aave_v3_collateral],
     )
     .await
     .context("Could not validate Aave v3 data")?;
 
-    validate_aave_v3_bridge_and_supply_target(
+    validate_aave_v3_bridge_and_supply_data(
         ChainType::Aptos,
         chain_id,
         data_sources_registry,
-        target.bridge_brand,
-        target.boosting_factor,
-        aave_v3_target,
+        &target,
     )
     .await
-    .context("Could not validate Aave v3 bridge and supply data")
+    .context("Could not validate Aave v3 bridge and supply data")?;
+
+    Ok(target)
 }
 
 fn bcs_decode_aave_v3_bridge_and_supply_target(
@@ -210,10 +259,10 @@ mod test {
     use super::*;
 
     #[test]
-    fn test_aave_v3_target_decoding() {
+    fn test_base_aave_v3_target_decoding() {
         let data: Vec<u8> = Vec::from_hex("0x046161766500000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002").unwrap();
         let data: Bytes = data.into();
-        let target = bcs_decode_aave_v3_target(&data).unwrap();
+        let target = bcs_decode_base_aave_v3_target(&data).unwrap();
         assert_eq!(target.brand, "aave");
         assert_eq!(
             target.market,
@@ -231,7 +280,9 @@ mod test {
 
     #[test]
     fn test_hold_fungible_token_target_decoding() {
-        let data: Vec<u8> = Vec::from_hex("0x0000000000000000000000000000000000000000000000000000000000000001").unwrap();
+        let data: Vec<u8> =
+            Vec::from_hex("0x0000000000000000000000000000000000000000000000000000000000000001")
+                .unwrap();
         let data: Bytes = data.into();
         let target = bcs_decode_hold_fungible_asset_target(&data).unwrap();
         assert_eq!(

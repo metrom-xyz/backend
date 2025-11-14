@@ -13,13 +13,13 @@ use metrom_commons::{
     },
 };
 use tokio_postgres::types::Type;
-use tracing::Instrument;
 
 use crate::{
     aptos_indexer::utils::check_indexer_ready,
+    humanize_u256,
     traits::{
         DataSource, Update,
-        aave_v3::{AaveV3Collateral, AaveV3DataSource, AaveV3UpdateEvent},
+        aave_v3::{AaaveV3NetPosition, AaveV3Collateral, AaveV3DataSource, AaveV3UpdateEvent},
     },
     utils::sort_updates_by_id_asc,
 };
@@ -58,7 +58,6 @@ impl AaveV3AptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT DISTINCT ON (pv.position_id)
@@ -82,7 +81,6 @@ impl AaveV3AptosIndexerClient {
                     (&block_number, Type::INT8),
                 ],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -117,7 +115,6 @@ impl AaveV3AptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -142,7 +139,6 @@ impl AaveV3AptosIndexerClient {
                     (&to, Type::TIMESTAMP),
                 ],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -169,6 +165,114 @@ impl AaveV3AptosIndexerClient {
         }
 
         Ok(sort_updates_by_id_asc(updates))
+    }
+
+    async fn fetch_net_positions(
+        &self,
+        block_number: Option<i64>,
+        market: Address,
+        collateral: Address,
+        blacklisted_cross_borrow_collaterals: HashSet<Address>,
+    ) -> anyhow::Result<HashMap<Address, AaaveV3NetPosition>> {
+        let blacklisted_cross_borrow_collaterals: Vec<Address> =
+            blacklisted_cross_borrow_collaterals.into_iter().collect();
+
+        let snapshotted_positions_query = format!(
+            "SELECT DISTINCT ON (pv.position_id)
+                    pv.position_id,
+                    p.account,
+                    p.reserve_token,
+                    p.debt,
+                    pv.balance
+                FROM position_versions pv
+                    JOIN positions p ON p.chain_id = pv.chain_id
+                        AND p.id = pv.position_id
+                WHERE pv.chain_id = $1
+                    AND p.reserve_pool = $2{}
+                ORDER BY pv.position_id, pv.block_number DESC",
+            if block_number.is_some() {
+                " AND p.block_number <= $3"
+            } else {
+                ""
+            }
+        );
+
+        let rows = self
+            .pool
+            .get()
+            .await?
+            .query_typed(
+                &format!(
+                    "WITH snapshotted_positions AS ({}),
+                    aggregated_positions AS (
+                        SELECT
+                            sp.account,
+                            sp.reserve_token,
+                            SUM(CASE WHEN sp.debt = FALSE THEN sp.balance ELSE 0 END) AS supply,
+                            SUM(CASE WHEN sp.debt = TRUE THEN sp.balance ELSE 0 END) AS debt
+                        FROM snapshotted_positions sp
+                        GROUP BY sp.account, sp.reserve_token
+                    ),
+                    users_with_target_collateral AS (
+                        SELECT DISTINCT ap.account
+                        FROM aggregated_positions ap
+                        WHERE ap.reserve_token = $4
+                        AND ap.supply > 0
+                    )
+                    SELECT
+                        sp.account,
+                        sp.reserve_token AS token_address,
+                        t.decimals AS token_decimals,
+                        CASE WHEN ap.reserve_token = $4 THEN ap.supply ELSE 0 END AS supply,
+                        CASE WHEN ap.reserve_token = $4 OR ap.reserve_token = ANY($5::BYTEA[]) THEN ap.debt ELSE 0 END AS debt
+                    FROM aggregated_positions ap
+                        JOIN users_with_target_collateral uw
+                        ON uw.account = ap.account
+                    JOIN tokens t
+                        ON t.address = ap.reserve_token
+                        AND t.chain_id = $1
+                    WHERE ap.reserve_token = $4
+                    OR ap.reserve_token = ANY($5::BYTEA[])
+                    ORDER BY ap.account, ap.reserve_token",
+                    snapshotted_positions_query
+                ),
+                &[
+                    (&self.chain_id, Type::INT4),
+                    (&market, Type::BYTEA),
+                    (&block_number, Type::INT4),
+                    (&collateral, Type::BYTEA),
+                    (&blacklisted_cross_borrow_collaterals, Type::BYTEA_ARRAY),
+                ],
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not fetch net positions in chain with id {} at block {:?}",
+                    self.chain_id, block_number
+                )
+            })?;
+
+        let mut positions: HashMap<Address, AaaveV3NetPosition> = HashMap::new();
+        for row in rows {
+            let account: Address = row.try_get("account")?;
+            let token_decimals: i32 = row.try_get("token_decimals")?;
+            let supply: U256 = row.try_get("supply")?;
+            let debt: U256 = row.try_get("debt")?;
+
+            let position = positions.entry(account).or_default();
+
+            if !supply.is_zero() {
+                position.supply += humanize_u256(supply, token_decimals as u8)
+                    .context("Could not humanize supplied amount")?;
+            } else if !debt.is_zero() {
+                let token_address: Address = row.try_get("token_address")?;
+                *position.debts.entry(token_address).or_default() +=
+                    humanize_u256(debt, token_decimals as u8)
+                        .context("Could not humanize borrowed amount")?;
+            }
+        }
+
+        Ok(positions)
     }
 }
 
@@ -221,63 +325,15 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
         block_number: i64,
         market: Address,
         collateral: Address,
-    ) -> anyhow::Result<BaseWeightedPositions> {
-        let rows = self
-            .pool
-            .get()
-            .in_current_span()
-            .await?
-            .query_typed(
-                "WITH snapshot AS (
-                    SELECT DISTINCT ON (pv.position_id)
-                        pv.position_id,
-                        p.account,
-                        pv.balance,
-                        p.debt
-                    FROM position_versions pv JOIN positions p
-                        ON p.chain_id = pv.chain_id
-                            AND p.id = pv.position_id
-                    WHERE pv.chain_id = $1
-                        AND p.reserve_pool = $2
-                        AND p.reserve_token = $3
-                        AND pv.block_number <= $4
-                    ORDER BY pv.position_id, pv.block_number DESC
-                )
-                SELECT
-                    s.account,
-                    COALESCE(SUM(s.balance) FILTER (WHERE s.debt = FALSE), 0) -
-                        COALESCE(SUM(s.balance) FILTER (WHERE s.debt = true), 0) AS net_balance
-                FROM snapshot s
-                GROUP BY s.account",
-                &[
-                    (&self.chain_id, Type::INT4),
-                    (&market, Type::BYTEA),
-                    (&collateral, Type::BYTEA),
-                    (&block_number, Type::INT8),
-                ],
-            )
-            .in_current_span()
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not fetch positions in chain with id {} at block {}",
-                    self.chain_id, block_number
-                )
-            })?;
-
-        let mut positions = vec![];
-        for row in rows {
-            let id: Vec<u8> = row.try_get("account")?;
-
-            positions.push(BaseWeightedPosition::new_maybe_negative(
-                id.into(),
-                row.try_get("account")?,
-                row.try_get("net_balance")?,
-                None,
-            ));
-        }
-
-        Ok(positions.into())
+        blacklisted_cross_borrow_collaterals: HashSet<Address>,
+    ) -> anyhow::Result<HashMap<Address, AaaveV3NetPosition>> {
+        self.fetch_net_positions(
+            Some(block_number),
+            market,
+            collateral,
+            blacklisted_cross_borrow_collaterals,
+        )
+        .await
     }
 
     async fn fetch_updates_in_range(
@@ -290,7 +346,6 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -314,7 +369,6 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                     (&to, Type::TIMESTAMP),
                 ],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -353,7 +407,6 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "WITH latest_reserves AS (
@@ -388,12 +441,6 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                         SUM(CASE WHEN lp.debt = TRUE THEN lp.balance ELSE 0 END) AS debt
                     FROM latest_positions lp
                     GROUP BY lp.account, lp.reserve_token
-                ),
-                net_supply_per_token AS (
-                    SELECT reserve_token, SUM(supply - debt) AS net_supply
-                    FROM aggregated_user_positions
-                    WHERE (supply - debt) > 0
-                    GROUP BY reserve_token
                 )
                 SELECT
                     t.address,
@@ -403,11 +450,10 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                     lr.liquidity_index,
                     lr.borrow_index,
                     lr.supply,
-                    lr.debt,
-                    COALESCE(nsp.net_supply, 0) AS net_supply
-                FROM latest_reserves lr JOIN tokens t ON lr.reserve_token = t.address
-                    AND t.chain_id = $1
-                LEFT JOIN net_supply_per_token nsp ON nsp.reserve_token = lr.reserve_token
+                    lr.debt
+                FROM latest_reserves lr JOIN tokens t
+                    ON lr.reserve_token = t.address
+                        AND t.chain_id = $1
                 WHERE (array_length($3::BYTEA[], 1) IS NULL OR t.address = ANY($3))
                 ORDER BY lr.reserve_token",
                 &[
@@ -416,7 +462,6 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                     (&addresses, Type::BYTEA_ARRAY),
                 ],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -434,11 +479,9 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
 
             let supply: U256 = row.try_get("supply")?;
             let debt: U256 = row.try_get("debt")?;
-            let net_supply: U256 = row.try_get("net_supply")?;
 
             let supply = supply * liquidity_index / U256_RAY;
             let debt = debt * borrow_index / U256_RAY;
-            let net_supply = net_supply * liquidity_index / U256_RAY;
 
             collaterals.insert(
                 address,
@@ -447,12 +490,26 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                     symbol: row.try_get("symbol")?,
                     decimals: row.try_get("decimals")?,
                     supply,
-                    net_supply,
                     debt,
                 },
             );
         }
 
         Ok(collaterals)
+    }
+
+    async fn fetch_net_positions(
+        &self,
+        market: Address,
+        collateral: Address,
+        blacklisted_cross_borrow_collaterals: HashSet<Address>,
+    ) -> anyhow::Result<HashMap<Address, AaaveV3NetPosition>> {
+        self.fetch_net_positions(
+            None,
+            market,
+            collateral,
+            blacklisted_cross_borrow_collaterals,
+        )
+        .await
     }
 }

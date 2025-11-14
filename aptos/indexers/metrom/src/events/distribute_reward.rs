@@ -3,7 +3,6 @@ use anyhow::Context;
 use metrom_aptos_indexer_sdk::utils::get_event_address;
 use metrom_commons::types::serde::{SerdeB256, SerdeBytes};
 use serde::Deserialize;
-use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
 
@@ -35,7 +34,6 @@ pub async fn handle_distribute_reward<'a>(context: EventHandlerContext<'a>) -> a
                 format!("Could not convert bytes {} to B256", event_data.data_hash.0)
             })?,
         )
-        .in_current_span()
         .await
         .context("Could not insert distribute reward event entity in the database")?;
 

@@ -9,7 +9,6 @@ use metrom_data_sources::traits::{
     amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
 };
 use tokio::try_join;
-use tracing::Instrument;
 
 use crate::{
     db::Queryable,
@@ -101,7 +100,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
 
         (data, positions)
     } else {
-        let (amm_pool, positions) = db.get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_type, campaign.chain_id, campaign.id).in_current_span()
+        let (amm_pool, positions) = db.get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_type, campaign.chain_id, campaign.id)
             .await?.with_context(|| format!("No full range AMM pool and positions for campaign with id {} in chain with id {}", campaign.id, campaign.chain_id))?;
 
         let data = FullRangeAmmPoolPositionWeightData {
@@ -122,7 +121,6 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
         data,
         positions,
     )
-    .in_current_span()
     .await
 }
 
@@ -150,7 +148,6 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
 
     let updates = data_source
         .fetch_full_range_updates_in_range(pool_id, from, to)
-        .in_current_span()
         .await?;
 
     for update in updates.into_iter() {

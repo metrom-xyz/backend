@@ -13,7 +13,6 @@ use metrom_commons::{
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
-use tracing::Instrument;
 
 use crate::{
     gql::{PAGE_SIZE, carbon_amm_subgraph_schema as schema},
@@ -229,7 +228,6 @@ impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
                     block: block_number as i32,
                 },
             ))
-            .in_current_span()
             .await?
             .pool
             .with_context(|| {
@@ -268,7 +266,6 @@ impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
                     pool: pool_id.encode_hex_with_prefix(),
                     last_id: Some(last_id.into()),
                 }))
-                .in_current_span()
                 .await?
                 .strategies;
 
@@ -344,7 +341,6 @@ impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
                     last_strategy_delete_id: Some(last_strategy_delete_id.clone().into()),
                     last_tick_change_id: Some(last_tick_change_id.clone().into()),
                 }))
-                .in_current_span()
                 .await?;
 
             if let Some(last) = response.strategy_changes.last() {

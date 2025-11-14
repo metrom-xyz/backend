@@ -16,7 +16,6 @@ use metrom_commons::{
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
-use tracing::Instrument;
 
 use crate::{
     clients::gql::{GqlClient, GqlClientError},
@@ -418,7 +417,6 @@ impl MetromDataSource for MetromSubgraphClient {
         let deployment_tx = self
             .client
             .query(MetromDeploymentTxQuery::build(()))
-            .in_current_span()
             .await?
             .metroms
             .pop()
@@ -453,7 +451,6 @@ impl MetromDataSource for MetromSubgraphClient {
                         last_points_campaigns_id: Some(SerdeB256(last_points_campaigns_id)),
                     },
                 ))
-                .in_current_span()
                 .await?;
 
             if let Some(last) = new_campaigns.rewards_campaigns.last() {

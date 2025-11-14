@@ -25,7 +25,7 @@ use tracing::Instrument;
 
 use crate::{
     tasks::campaigns::process::{
-        aave_v3::AaveV3Action,
+        aave_v3::base::AaveV3Action,
         liquity_v2::{debt::DebtLiquityV2Marker, stability_pool::StabilityPoolLiquityV2Marker},
     },
     types::campaigns::{
@@ -143,7 +143,7 @@ pub async fn process_bundle(
         CampaignTarget::Empty(target) => target.process((), context),
         CampaignTarget::AaveV3Supply(target) => target.process(AaveV3Action::Supply, context),
         CampaignTarget::AaveV3Borrow(target) => target.process(AaveV3Action::Borrow, context),
-        CampaignTarget::AaveV3NetSupply(target) => target.process(AaveV3Action::NetSupply, context),
+        CampaignTarget::AaveV3NetSupply(target) => target.process((), context),
         CampaignTarget::AaveV3BridgeAndSupply(target) => target.process((), context),
         CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => target.process((), context),
         CampaignTarget::HoldFungibleAsset(target) => target.process((), context),

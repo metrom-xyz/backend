@@ -51,6 +51,11 @@ pub async fn start() {
         Duration::from_secs(config.caching.gmx_v1_collaterals_cache_duration_seconds);
     let aave_v3_collaterals_cache_ttl =
         Duration::from_secs(config.caching.aave_v3_collaterals_cache_duration_seconds);
+    let aave_v3_usd_net_supplies_cache_ttl = Duration::from_secs(
+        config
+            .caching
+            .aave_v3_usd_net_supplies_cache_duration_seconds,
+    );
     let token_usd_price_and_total_supply_cache_ttl =
         Duration::from_secs(config.caching.token_usd_price_and_total_supply_cache_ttl);
 
@@ -146,6 +151,7 @@ pub async fn start() {
                 chain_type,
                 chain_id,
                 aave_v3_collaterals_cache_ttl,
+                aave_v3_usd_net_supplies_cache_ttl,
                 data_sources.clone(),
             );
 
@@ -305,6 +311,14 @@ pub async fn start() {
         .and(warp::body::json())
         .and_then(routes::aave_v3::collaterals::resolve);
 
+    let aave_v3_usd_net_supplies_resolver = v1_aave_v3_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("usd-net-supplies"))
+        .and(warp::body::json())
+        .and_then(routes::aave_v3::usd_net_supplies::resolve);
+
     let latest_safe_blocks_resolver = v1_resolvers_filter
         .clone()
         .and(warp::get())
@@ -330,6 +344,7 @@ pub async fn start() {
             .or(liquity_v2_collaterals_resolver)
             .or(gmx_v1_collaterals_resolver)
             .or(aave_v3_collaterals_resolver)
+            .or(aave_v3_usd_net_supplies_resolver)
             .or(latest_safe_blocks_resolver)
             .or(blocks_at_timestamp_resolver)
             .recover(handle_rejection)

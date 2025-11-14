@@ -6,7 +6,6 @@ use metrom_aptos_indexer_sdk::{
     utils::{get_event_id, native_u64_to_wrapped_u64},
 };
 use metrom_commons::{db, types::address::Address};
-use tracing::Instrument;
 
 #[derive(Clone)]
 pub struct Db {
@@ -21,7 +20,6 @@ impl Db {
     ) -> anyhow::Result<Self> {
         Ok(Self {
             pool: db::connect(connection_string, ca_certificate_path, pool_size)
-                .in_current_span()
                 .await
                 .context("Could not connect to the database")?,
         })
@@ -34,7 +32,6 @@ impl Db {
     ) -> anyhow::Result<()> {
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO supported_assets(chain_id, asset)
@@ -42,7 +39,6 @@ impl Db {
                 ON CONFLICT DO NOTHING",
                 &[&chain_id, &assets],
             )
-            .in_current_span()
             .await?;
 
         Ok(())
@@ -60,7 +56,6 @@ impl Db {
     ) -> anyhow::Result<()> {
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO events(
@@ -87,7 +82,6 @@ impl Db {
                     &delta,
                 ],
             )
-            .in_current_span()
             .await?;
 
         Ok(())
@@ -100,13 +94,11 @@ impl AptosIndexerDb for Db {
         let maybe_row = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_opt(
                 "SELECT last_success_version FROM checkpoints WHERE chain_id = $1",
                 &[&chain_id],
             )
-            .in_current_span()
             .await?;
         if let Some(row) = maybe_row {
             let version: U64 = row.try_get("last_success_version")?;
@@ -125,7 +117,6 @@ impl AptosIndexerDb for Db {
     ) -> anyhow::Result<()> {
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO checkpoints(
@@ -152,7 +143,6 @@ impl AptosIndexerDb for Db {
                     &last_success_timestamp,
                 ],
             )
-            .in_current_span()
             .await?;
         Ok(())
     }

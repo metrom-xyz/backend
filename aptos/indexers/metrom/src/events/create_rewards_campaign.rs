@@ -5,7 +5,6 @@ use metrom_commons::{
     utils::u256_to_naive_date_time,
 };
 use serde::Deserialize;
-use tracing::Instrument;
 
 use crate::{
     db::campaigns::{Reward, RewardsCampaign},
@@ -74,7 +73,6 @@ pub async fn handle_create_rewards_campaign<'a>(
                 rewards,
             },
         )
-        .in_current_span()
         .await
         .context("Could not insert rewards campaign entity in the database")?;
 

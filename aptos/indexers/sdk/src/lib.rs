@@ -31,9 +31,7 @@ where
     let mut tasks = JoinSet::new();
 
     tasks.spawn(async move {
-        register_probes_and_metrics_handler(health_check_port, vec![])
-            .in_current_span()
-            .await;
+        register_probes_and_metrics_handler(health_check_port, vec![]).await;
         Ok::<(), anyhow::Error>(())
     });
 
@@ -74,7 +72,6 @@ where
 
     let remote_chain_id = transaction_stream
         .get_chain_id()
-        .in_current_span()
         .await
         .map(|chain_id| chain_id as i32)
         .with_context(|| format!("Failed to fetch chain id for chain {chain_id}"))?;
@@ -86,7 +83,6 @@ where
 
     let db_starting_version = db
         .get_latest_indexed_version(chain_id)
-        .in_current_span()
         .await
         .with_context(|| {
             format!("Failed to get starting version from the database for chain {chain_id}")
@@ -96,7 +92,6 @@ where
         starting_version: db_starting_version.or(indexer_config.base.starting_version),
         ..indexer_config.base
     })
-    .in_current_span()
     .await
     .with_context(|| {
         format!("Failed to initialize transaction stream step for chain {chain_id}")
@@ -153,7 +148,6 @@ where
                 }
 
                 handle_transactions(context)
-                    .in_current_span()
                     .await
                     .context("Could not process transactions batch")?;
 
@@ -163,7 +157,6 @@ where
                     response.end_version,
                     response.end_txn_timestamp.or(last_block_timestamp),
                 )
-                .in_current_span()
                 .await
                 .context("Could not update checkpoint")?;
                 tracing::info!("Indexed batch up to version {}", response.end_version);
@@ -201,7 +194,6 @@ async fn update_checkpoint<D: AptosIndexerDb>(
     };
 
     db.update_checkpoint(chain_id, last_success_version, last_success_timestamp)
-        .in_current_span()
         .await
         .with_context(|| {
             format!("Could not insert or update checkpoint for chain with id {chain_id}")

@@ -3,7 +3,6 @@ use chrono::NaiveDateTime;
 use deadpool_postgres::Pool;
 use metrom_commons::{db::DbConnectError, types::address::Address};
 use tokio_postgres::types::Type;
-use tracing::Instrument;
 
 use crate::{
     aptos_indexer::utils::check_indexer_ready,
@@ -50,7 +49,6 @@ impl BridgeDataSource for LayerZeroAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -70,7 +68,6 @@ impl BridgeDataSource for LayerZeroAptosIndexerClient {
                     (&to, Type::TIMESTAMP),
                 ],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -100,13 +97,11 @@ impl BridgeDataSource for LayerZeroAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT asset FROM supported_assets WHERE chain_id = $1",
                 &[(&self.chain_id, Type::INT4)],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(

@@ -10,7 +10,9 @@ use metrom_commons::db::DbConnectError;
 #[cfg(test)]
 use crate::{
     db::{
-        aave_v3_measurements::InsertableAaveV3CollateralMeasurement,
+        aave_v3_measurements::{
+            InsertableAaveV3CollateralMeasurement, InsertableAaveV3UsdNetSupplyMeasurement,
+        },
         liquity_v2_measurements::InsertableLiquityV2CollateralMeasurement,
     },
     types::campaigns::{
@@ -157,6 +159,14 @@ mockall::mock! {
             measurements: Vec<InsertableAaveV3CollateralMeasurement>,
         ) -> anyhow::Result<()>;
 
+        pub async fn insert_aave_v3_usd_net_supply_measurements(
+            &self,
+            chain_type: ChainType,
+            chain_id: i32,
+            measured_at: NaiveDateTime,
+            measurements: Vec<InsertableAaveV3UsdNetSupplyMeasurement>,
+        ) -> anyhow::Result<()>;
+
         pub async fn get_average_aave_v3_collateral_measurements_in_range(
             &self,
             chain_type: ChainType,
@@ -166,7 +176,19 @@ mockall::mock! {
             collateral: Address,
             from: NaiveDateTime,
             to: NaiveDateTime,
-        ) -> anyhow::Result<Option<(f64, f64, f64)>>;
+        ) -> anyhow::Result<Option<(f64, f64)>>;
+
+        pub async fn get_average_aave_v3_usd_net_supply_measurements_in_range(
+            &self,
+            chain_type: ChainType,
+            chain_id: i32,
+            brand: String,
+            market: Address,
+            collateral: Address,
+            blacklisted_cross_borrow_collaterals: Vec<Address>,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+        ) -> anyhow::Result<Option<f64>>;
 
         // processable campaigns
 

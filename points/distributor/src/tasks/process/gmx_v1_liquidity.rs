@@ -10,7 +10,6 @@ use metrom_data_sources::{
     traits::{BaseUpdateEvent, alm::TokenizedVaultUpdateEvent},
 };
 use metrom_resolver_client::ResolverClient;
-use tracing::Instrument;
 
 use crate::{
     db::Queryable,
@@ -63,7 +62,6 @@ pub async fn process_gmx_v1_liquidity_campaign(
     let mut positions = if let Some(activation_block) = activation_block {
         let raw_positions = data_source
             .fetch_positions_at_block(activation_block.number)
-            .in_current_span()
             .await?;
 
         let mut positions = Positions::<(), BasePosition>::default();
@@ -110,7 +108,6 @@ pub async fn process_gmx_v1_liquidity_campaign(
         positions
     } else {
         db.get_campaign_base_positions(campaign.chain_type, campaign.chain_id, campaign.id)
-            .in_current_span()
             .await?
     };
 
@@ -118,10 +115,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
 
     let mut distributor = Distributor::from_base_positions(campaign, positions, None, false);
 
-    let updates = data_source
-        .fetch_updates_in_range(from, to)
-        .in_current_span()
-        .await?;
+    let updates = data_source.fetch_updates_in_range(from, to).await?;
 
     for update in updates.into_iter() {
         distributor.distribute_points(update.timestamp)?;

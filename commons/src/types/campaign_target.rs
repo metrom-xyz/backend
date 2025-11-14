@@ -37,6 +37,14 @@ pub struct AaveV3Target {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AaveV3NetSupplyTarget {
+    pub brand: String,
+    pub market: Address,
+    pub collateral: Address,
+    pub blacklisted_cross_borrow_collaterals: Vec<Address>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AaveV3BridgeAndSupplyTarget {
     pub bridge_brand: String,
     pub aave_v3_brand: String,
@@ -60,7 +68,7 @@ pub enum CampaignTarget {
     GmxV1Liquidity(GmxV1Target),
     AaveV3Supply(AaveV3Target),
     AaveV3Borrow(AaveV3Target),
-    AaveV3NetSupply(AaveV3Target),
+    AaveV3NetSupply(AaveV3NetSupplyTarget),
     AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget),
     JumperWhitelistedAmmPoolLiquidity(AmmPoolLiquidityTarget),
     HoldFungibleAsset(HoldFungibleAssetTarget),

@@ -100,7 +100,9 @@ impl Db {
                                 amount: row.try_get("distributable_amount")?,
                             }])
                         } else {
-                            MeasurableDistributables::FixedPoints(row.try_get("distributable_amount")?)
+                            MeasurableDistributables::FixedPoints(
+                                row.try_get("distributable_amount")?,
+                            )
                         },
                         specification: row.try_get("specification")?,
                     });

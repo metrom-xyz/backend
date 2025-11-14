@@ -1,7 +1,6 @@
 use anyhow::Context;
 use metrom_commons::types::serde::{SerdeAddress, SerdeB256};
 use serde::Deserialize;
-use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
 
@@ -26,7 +25,6 @@ pub async fn handle_accept_campaign_ownership<'a>(
             event_data.campaign_id.0,
             event_data.owner.0,
         )
-        .in_current_span()
         .await
         .context("Could not upsert whitelisted token entity in the database")?;
 

@@ -1,20 +1,25 @@
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime, Utc};
-use metrom_commons::types::{
-    ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId, campaign_target::CampaignTarget,
-    chain_type::ChainType, specification::KpiGoal,
+use futures::try_join;
+use metrom_commons::{
+    nested_entry_or_default, remove_nested,
+    types::{
+        ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId,
+        campaign_target::CampaignTarget, chain_type::ChainType, specification::KpiGoal,
+    },
 };
-use metrom_resolver_client::ResolverClient;
+use metrom_resolver_client::{AaveV3UsdNetSupplySelector, ResolverClient};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
-use tokio::try_join;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 use crate::db::{
-    aave_v3_measurements::InsertableAaveV3CollateralMeasurement,
+    aave_v3_measurements::{
+        InsertableAaveV3CollateralMeasurement, InsertableAaveV3UsdNetSupplyMeasurement,
+    },
     liquity_v2_measurements::InsertableLiquityV2CollateralMeasurement,
 };
 
@@ -34,36 +39,49 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
         .await
         .context("Could not get measurable campaigns from the database")?;
 
-    let mut pool_ids = HashSet::new();
-    let mut liquity_v2_brands_and_collaterals: HashMap<String, HashSet<Address>> = HashMap::new();
-    let mut aave_v3_brands_markets_and_collaterals: HashMap<
-        String,
-        HashMap<Address, HashSet<Address>>,
-    > = HashMap::new();
+    #[derive(Default)]
+    struct Selectors {
+        amm_pool_tvls: HashSet<AmmPoolId>,
+        liquity_v2_collaterals: HashMap<String, HashSet<Address>>,
+        aave_v3_collaterals: HashMap<String, HashMap<Address, HashSet<Address>>>,
+        aave_v3_usd_net_supplies:
+            HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>>,
+    }
+
+    let mut selectors = Selectors::default();
 
     for bundle in measurable_bundles {
         match bundle.kpi_specification.goal {
             KpiGoal::RangePoolTvl { .. } => match bundle.target {
                 CampaignTarget::AmmPoolLiquidity(target)
                 | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
-                    pool_ids.insert(target.pool);
+                    selectors.amm_pool_tvls.insert(target.pool);
                 }
                 CampaignTarget::LiquityV2Debt(target)
                 | CampaignTarget::LiquityV2StabilityPool(target) => {
-                    liquity_v2_brands_and_collaterals
-                        .entry(target.brand)
-                        .or_default()
+                    nested_entry_or_default!(selectors.liquity_v2_collaterals, target.brand)
                         .insert(target.collateral);
                 }
-                CampaignTarget::AaveV3Supply(target)
-                | CampaignTarget::AaveV3Borrow(target)
-                | CampaignTarget::AaveV3NetSupply(target) => {
-                    aave_v3_brands_markets_and_collaterals
-                        .entry(target.brand)
-                        .or_default()
-                        .entry(target.market)
-                        .or_default()
-                        .insert(target.collateral);
+                CampaignTarget::AaveV3Supply(target) | CampaignTarget::AaveV3Borrow(target) => {
+                    nested_entry_or_default!(
+                        selectors.aave_v3_collaterals,
+                        target.brand,
+                        target.market
+                    )
+                    .insert(target.collateral);
+                }
+                CampaignTarget::AaveV3NetSupply(target) => {
+                    nested_entry_or_default!(
+                        selectors.aave_v3_usd_net_supplies,
+                        target.brand,
+                        target.market
+                    )
+                    .insert(AaveV3UsdNetSupplySelector {
+                        address: target.collateral,
+                        blacklisted_cross_borrow_collaterals: target
+                            .blacklisted_cross_borrow_collaterals
+                            .clone(),
+                    });
                 }
                 CampaignTarget::Empty(_)
                 | CampaignTarget::GmxV1Liquidity(_)
@@ -79,7 +97,7 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
             params.db.clone(),
             params.chain_type,
             params.chain_id,
-            pool_ids,
+            selectors.amm_pool_tvls,
             time
         ),
         process_liquity_v2_measurements(
@@ -87,15 +105,23 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
             params.db.clone(),
             params.chain_type,
             params.chain_id,
-            liquity_v2_brands_and_collaterals,
+            selectors.liquity_v2_collaterals,
             time
         ),
-        process_aave_v3_measurements(
+        process_aave_v3_collateral_measurements(
             params.resolver.clone(),
             params.db.clone(),
             params.chain_type,
             params.chain_id,
-            aave_v3_brands_markets_and_collaterals,
+            selectors.aave_v3_collaterals,
+            time
+        ),
+        process_aave_v3_usd_net_supply_measurements(
+            params.resolver.clone(),
+            params.db.clone(),
+            params.chain_type,
+            params.chain_id,
+            selectors.aave_v3_usd_net_supplies,
             time
         ),
     )
@@ -117,10 +143,7 @@ async fn process_tvl_measurements(
     }
 
     let mut selector: ByChainTypeAndId<HashSet<AmmPoolId>> = HashMap::new();
-    selector
-        .entry(chain_type)
-        .or_default()
-        .insert(chain_id, amm_pool_ids.clone());
+    nested_entry_or_default!(selector, chain_type).insert(chain_id, amm_pool_ids.clone());
 
     let mut tvls = resolver
         .resolve_amm_pool_tvls(selector)
@@ -159,18 +182,15 @@ async fn process_liquity_v2_measurements(
     db: Arc<Db>,
     chain_type: ChainType,
     chain_id: i32,
-    liquity_v2_brands_and_collaterals: HashMap<String, HashSet<Address>>,
+    liquity_v2_collaterals: HashMap<String, HashSet<Address>>,
     time: NaiveDateTime,
 ) -> anyhow::Result<()> {
-    if liquity_v2_brands_and_collaterals.is_empty() {
+    if liquity_v2_collaterals.is_empty() {
         return Ok(());
     }
 
     let mut selector: ByChainTypeAndId<HashMap<String, HashSet<Address>>> = HashMap::new();
-    selector
-        .entry(chain_type)
-        .or_default()
-        .insert(chain_id, liquity_v2_brands_and_collaterals.clone());
+    nested_entry_or_default!(selector, chain_type).insert(chain_id, liquity_v2_collaterals.clone());
 
     let mut resolved_collaterals = resolver
         .resolve_liquity_v2_collaterals(selector)
@@ -191,7 +211,7 @@ async fn process_liquity_v2_measurements(
 
     let mut measurements = vec![];
 
-    for (brand, collaterals) in liquity_v2_brands_and_collaterals.into_iter() {
+    for (brand, collaterals) in liquity_v2_collaterals {
         if let Some(mut resolved_collaterals_by_brand) = resolved_collaterals.remove(&brand) {
             for collateral in collaterals.into_iter() {
                 if let Some(resolved_collateral) = resolved_collaterals_by_brand.remove(&collateral)
@@ -223,45 +243,41 @@ async fn process_liquity_v2_measurements(
         .await
 }
 
-async fn process_aave_v3_measurements(
+async fn process_aave_v3_collateral_measurements(
     resolver: Arc<ResolverClient>,
     db: Arc<Db>,
     chain_type: ChainType,
     chain_id: i32,
-    aave_v3_brands_markets_and_collaterals: HashMap<String, HashMap<Address, HashSet<Address>>>,
+    aave_v3_collaterals: HashMap<String, HashMap<Address, HashSet<Address>>>,
     time: NaiveDateTime,
 ) -> anyhow::Result<()> {
-    if aave_v3_brands_markets_and_collaterals.is_empty() {
+    if aave_v3_collaterals.is_empty() {
         return Ok(());
     }
 
     let mut selector: ByChainTypeAndId<HashMap<String, HashMap<Address, HashSet<Address>>>> =
         HashMap::new();
-    selector
-        .entry(chain_type)
-        .or_default()
-        .insert(chain_id, aave_v3_brands_markets_and_collaterals.clone());
+
+    nested_entry_or_default!(selector, chain_type).insert(chain_id, aave_v3_collaterals.clone());
 
     let mut resolved_collaterals = resolver
         .resolve_aave_v3_collaterals(selector)
         .await
-        .context("Could not fetch Aave v3 collaterals")?
-        .remove(&chain_type)
-        .with_context(|| {
-            format!(
-                "Could not resolved Aave v3 collaterals in chain with type {chain_type}",
-            )
-        })?
-        .remove(&chain_id)
-        .with_context(|| {
-            format!(
-                "Could not resolved Aave v3 collaterals in chain with type {chain_type} and id {chain_id}"
-            )
-        })?;
+        .context("Could not resolve collaterals")?;
+
+    let mut resolved_collaterals = remove_nested!(
+        resolved_collaterals,
+        chain_type,
+        chain_id
+    ).with_context(|| {
+        format!(
+            "Could not find resolved Aave v3 collaterals in chain with type {chain_type} and id {chain_id}"
+        )
+    })?;
 
     let mut measurements = vec![];
 
-    for (brand, markets) in aave_v3_brands_markets_and_collaterals.into_iter() {
+    for (brand, markets) in aave_v3_collaterals {
         let mut resolved_by_brand = match resolved_collaterals.remove(&brand) {
             Some(item) => item,
             None => {
@@ -272,7 +288,7 @@ async fn process_aave_v3_measurements(
             }
         };
 
-        for (market, collaterals) in markets.into_iter() {
+        for (market, collaterals) in markets {
             let mut resolved_by_market = match resolved_by_brand.remove(&market) {
                 Some(item) => item,
                 None => {
@@ -283,14 +299,13 @@ async fn process_aave_v3_measurements(
                 }
             };
 
-            for collateral in collaterals.into_iter() {
+            for collateral in collaterals {
                 if let Some(resolved_collateral) = resolved_by_market.remove(&collateral) {
                     measurements.push(InsertableAaveV3CollateralMeasurement {
                         brand: brand.clone(),
                         market,
                         collateral,
                         supply: resolved_collateral.usd_supply,
-                        net_supply: resolved_collateral.usd_net_supply,
                         debt: resolved_collateral.usd_debt,
                     });
                     continue;
@@ -305,5 +320,88 @@ async fn process_aave_v3_measurements(
     }
 
     db.insert_aave_v3_collateral_measurements(chain_type, chain_id, time, measurements)
+        .await
+}
+
+async fn process_aave_v3_usd_net_supply_measurements(
+    resolver: Arc<ResolverClient>,
+    db: Arc<Db>,
+    chain_type: ChainType,
+    chain_id: i32,
+    aave_v3_usd_net_supplies: HashMap<
+        String,
+        HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>,
+    >,
+    time: NaiveDateTime,
+) -> anyhow::Result<()> {
+    if aave_v3_usd_net_supplies.is_empty() {
+        return Ok(());
+    }
+
+    let mut selector: ByChainTypeAndId<
+        HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>>,
+    > = HashMap::new();
+    nested_entry_or_default!(selector, chain_type)
+        .insert(chain_id, aave_v3_usd_net_supplies.clone());
+    let mut resolved_usd_net_supplies = resolver
+        .resolve_all_aave_v3_usd_net_supplies(selector)
+        .await
+        .context("Could not resolve USD net supply")?;
+
+    let mut resolved_usd_net_supplies = remove_nested!(
+        resolved_usd_net_supplies,
+        chain_type,
+        chain_id
+    ).with_context(|| format!(
+        "Could not find resolved Aave v3 USD net supplies in chain with type {chain_type} and id {chain_id}"
+    ))?;
+
+    let mut measurements = vec![];
+
+    for (brand, markets) in aave_v3_usd_net_supplies {
+        let mut resolved_by_brand = match resolved_usd_net_supplies.remove(&brand) {
+            Some(item) => item,
+            None => {
+                tracing::warn!(
+                    "Could not measure Aave v3 USD net supply in chain with type {chain_type} and id {chain_id} for brand {brand}"
+                );
+                continue;
+            }
+        };
+
+        for (market, selectors) in markets {
+            let mut resolved_by_market = match resolved_by_brand.remove(&market) {
+                Some(item) => item,
+                None => {
+                    tracing::warn!(
+                        "Could not measure Aave v3 USD net supply in chain with type {chain_type} and id {chain_id} for brand {brand} and market {market}"
+                    );
+                    continue;
+                }
+            };
+
+            for selector in selectors {
+                let collateral = selector.address;
+                if let Some(resolved_usd_net_supply) = resolved_by_market.remove(&selector) {
+                    measurements.push(InsertableAaveV3UsdNetSupplyMeasurement {
+                        brand: brand.clone(),
+                        market,
+                        collateral,
+                        blacklisted_cross_borrow_collaterals: selector
+                            .blacklisted_cross_borrow_collaterals,
+                        usd_net_supply: resolved_usd_net_supply,
+                    });
+                    continue;
+                } else {
+                    tracing::warn!(
+                        "Could not measure Aave v3 USD net supply in chain with type {chain_type} and id {chain_id} for brand {brand} and market {market} and collateral {collateral}"
+                    );
+                    continue;
+                }
+            }
+        }
+    }
+
+    db.insert_aave_v3_usd_net_supply_measurements(chain_type, chain_id, time, measurements)
         .await
 }

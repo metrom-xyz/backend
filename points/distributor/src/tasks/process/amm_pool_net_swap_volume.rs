@@ -5,7 +5,6 @@ use chrono::NaiveDateTime;
 use metrom_commons::types::{address::Address, amm_pool_id::AmmPoolId};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
-use tracing::Instrument;
 
 use crate::{
     db::Queryable,
@@ -73,7 +72,6 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     let mut distributor = Distributor::from_base_positions(
         campaign,
         db.get_campaign_base_positions(campaign.chain_type, campaign.chain_id, campaign.id)
-            .in_current_span()
             .await?,
         None,
         true,
@@ -81,7 +79,6 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
 
     let swaps = data_source
         .fetch_swaps_in_range(from, to, target_token_decimals)
-        .in_current_span()
         .await?;
 
     for swap in swaps.into_iter() {
@@ -285,7 +282,6 @@ mod test {
                 $campaign_target_token_address,
                 18
             )
-            .in_current_span()
             .await
             .unwrap();
 

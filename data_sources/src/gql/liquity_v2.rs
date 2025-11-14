@@ -14,7 +14,6 @@ use metrom_commons::{
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
-use tracing::Instrument;
 
 use crate::{
     clients::gql::{GqlClient, GqlClientError},
@@ -292,7 +291,6 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
                         collateral: Some(collateral.encode_hex_with_prefix()),
                     },
                 ))
-                .in_current_span()
                 .await?
                 .troves;
 
@@ -352,7 +350,6 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
                         collateral: Some(collateral.encode_hex_with_prefix()),
                     },
                 ))
-                .in_current_span()
                 .await?;
 
             let minted_debt_changes = response.minted_debt_changes;
@@ -419,7 +416,6 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
                         collateral: Some(collateral.encode_hex_with_prefix()),
                     },
                 ))
-                .in_current_span()
                 .await?
                 .stability_pool_positions;
 
@@ -476,7 +472,6 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
                         collateral: Some(collateral.encode_hex_with_prefix()),
                     },
                 ))
-                .in_current_span()
                 .await?
                 .stability_pool_debt_changes;
 

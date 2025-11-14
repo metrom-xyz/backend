@@ -9,7 +9,6 @@ use metrom_commons::{
     types::{BlockNumberAndTimestamp, address::Address, distributable::Distributable},
 };
 use tokio_postgres::types::Type;
-use tracing::Instrument;
 
 use crate::{
     aptos_indexer::utils::{check_indexer_ready, wrapped_u64_to_native},
@@ -53,7 +52,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
         let row = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_one(
                 "SELECT
@@ -65,7 +63,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 WHERE m.chain_id = $1",
                 &[&self.chain_id],
             )
-            .in_current_span()
             .await
             .with_context(|| format!("No Metrom instance for chain with id {}", self.chain_id))?;
 
@@ -83,7 +80,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -108,7 +104,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
                     (&to_block, Type::INT8),
                 ],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -165,7 +160,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -187,7 +181,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
                     (&to_block, Type::INT8),
                 ],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -222,13 +215,11 @@ impl MetromDataSource for MetromAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT \"address\", minimum_rate FROM whitelisted_reward_tokens WHERE chain_id = $1",
                 &[(&self.chain_id, Type::INT4)],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -252,13 +243,11 @@ impl MetromDataSource for MetromAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT \"address\", minimum_rate FROM whitelisted_feetokens WHERE chain_id = $1",
                 &[(&self.chain_id, Type::INT4)],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -289,7 +278,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -311,7 +299,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
                     (&to, Type::TIMESTAMP),
                 ],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -335,7 +322,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -357,7 +343,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
                     (&to, Type::TIMESTAMP),
                 ],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -381,7 +366,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -405,7 +389,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
                     (&to, Type::TIMESTAMP),
                 ],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -439,13 +422,11 @@ impl MetromDataSource for MetromAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT campaign_id FROM create_rewards_campaign_events WHERE chain_id = $1 AND \"owner\" = $2",
                 &[(&self.chain_id, Type::INT4), (&address, Type::BYTEA)],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -461,13 +442,11 @@ impl MetromDataSource for MetromAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT campaign_id FROM create_points_campaign_events WHERE chain_id = $1 AND \"owner\" = $2",
                 &[(&self.chain_id, Type::INT4), (&address, Type::BYTEA)],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -494,7 +473,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT t.\"timestamp\", e.data_hash
@@ -512,7 +490,6 @@ impl MetromDataSource for MetromAptosIndexerClient {
                     (&to, Type::TIMESTAMP),
                 ],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -537,13 +514,11 @@ impl MetromDataSource for MetromAptosIndexerClient {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT DISTINCT(receiver) FROM claim_events WHERE chain_id = $1",
                 &[(&self.chain_id, Type::INT4)],
             )
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(

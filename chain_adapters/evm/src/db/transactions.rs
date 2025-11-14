@@ -1,7 +1,6 @@
 use alloy::primitives::B256;
 use anyhow::Context;
 use tokio_postgres::types::Type;
-use tracing::Instrument;
 
 use crate::{
     db::Db,
@@ -17,7 +16,6 @@ impl Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -30,7 +28,6 @@ impl Db {
                 ORDER BY nonce ASC",
                 &[(&chain_id, Type::INT4)],
             )
-            .in_current_span()
             .await?;
 
         let mut transactions = vec![];
@@ -51,13 +48,11 @@ impl Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT MAX(nonce) AS nonce FROM transactions WHERE chain_type = 'evm' AND chain_id = $1",
                 &[(&chain_id, Type::INT4)],
             )
-            .in_current_span()
             .await?;
 
         Ok(if let Some(row) = rows.first() {
@@ -71,14 +66,12 @@ impl Db {
     pub async fn insert_transaction(&self, chain_id: i32, tx: Transaction) -> anyhow::Result<()> {
         self.0
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO transactions(chain_type, chain_id, hash, nonce, body, broadcasted_at)
                 VALUES ('evm', $1, $2, $3, $4, $5)",
                 &[&chain_id, &tx.hash, &tx.nonce, &tx.body, &tx.broadcasted_at],
             )
-            .in_current_span()
             .await?;
 
         Ok(())
@@ -91,8 +84,8 @@ impl Db {
         deletable_transaction_hashes: Vec<B256>,
         updated_transaction: Option<UpdatedTransaction>,
     ) -> anyhow::Result<()> {
-        let mut client = self.0.get().in_current_span().await?;
-        let transaction = client.transaction().in_current_span().await?;
+        let mut client = self.0.get().await?;
+        let transaction = client.transaction().await?;
 
         transaction
             .execute(
@@ -101,8 +94,7 @@ impl Db {
                     &chain_id,
                     &deletable_transaction_hashes
                 ],
-            )
-            .in_current_span().await
+            ).await
             .context("Could not delete confirmed transactions")?;
 
         if let Some(updated_transaction) = updated_transaction {
@@ -119,12 +111,11 @@ impl Db {
                         &updated_transaction.old_hash,
                     ],
                 )
-                .in_current_span()
                 .await
                 .context("Could not update transactions")?;
         }
 
-        transaction.commit().in_current_span().await?;
+        transaction.commit().await?;
 
         Ok(())
     }

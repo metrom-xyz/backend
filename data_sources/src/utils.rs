@@ -1,7 +1,7 @@
 use alloy::primitives::{
     Bytes, I256, U256,
     bytes::{BufMut, BytesMut},
-    utils::format_units,
+    utils::{format_units, parse_units},
 };
 
 use crate::traits::Update;
@@ -16,6 +16,10 @@ macro_rules! impl_humanize_amount {
 
 impl_humanize_amount!(humanize_u256, U256);
 impl_humanize_amount!(humanize_i256, I256);
+
+pub fn dehumanize_i256(amount: f64, decimals: u8) -> anyhow::Result<I256> {
+    Ok(parse_units(&amount.to_string(), decimals)?.into())
+}
 
 pub fn sort_updates_by_id_asc<U>(mut updates: Vec<Update<U>>) -> Vec<Update<U>> {
     updates.sort_by(|a, b| a.id.cmp(&b.id));

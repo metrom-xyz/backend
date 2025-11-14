@@ -182,6 +182,14 @@ pub fn get_routes(
         ))
         .and_then(aave_v3::get_collaterals);
 
+    let get_aave_usd_net_supply = v2_filter
+        .clone()
+        .and(warp::path!(
+            "aave-v3" / ChainType / i32 / String / Address / "usd-net-supplies"
+        ))
+        .and(warp::query::<aave_v3::UsdNetSupplyQuery>())
+        .and_then(aave_v3::get_usd_net_supply);
+
     let get_fungible_assets_data = v2_filter
         .clone()
         .and(warp::path!("fungible-assets" / ChainType / i32 / Address))
@@ -207,5 +215,6 @@ pub fn get_routes(
         .or(get_data_hashes)
         .or(get_gmx_v1_collaterals)
         .or(get_aave_v3_collaterals)
+        .or(get_aave_usd_net_supply)
         .or(get_fungible_assets_data)
 }

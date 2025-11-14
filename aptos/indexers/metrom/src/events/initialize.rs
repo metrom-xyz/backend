@@ -1,6 +1,5 @@
 use anyhow::Context;
 use metrom_aptos_indexer_sdk::utils::get_event_address;
-use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
 
@@ -12,7 +11,6 @@ pub async fn handle_initialize<'a>(context: EventHandlerContext<'a>) -> anyhow::
     context
         .db
         .insert_metrom(context.chain_id, context.transaction, metrom_address)
-        .in_current_span()
         .await
         .context("Could not insert transaction entity in the database")?;
 

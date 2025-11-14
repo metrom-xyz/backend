@@ -2,7 +2,6 @@ use anyhow::Context;
 use metrom_aptos_indexer_sdk::utils::get_event_address;
 use metrom_commons::types::serde::{SerdeAddress, SerdeU64};
 use serde::Deserialize;
-use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
 
@@ -33,7 +32,6 @@ pub async fn handle_set_minimum_token_rate<'a>(
             event_data.minimum_rate.0,
             reward,
         )
-        .in_current_span()
         .await
         .context("Could not upsert whitelisted token entity in the database")?;
 

@@ -4,7 +4,6 @@ use anyhow::Context;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 use tokio_postgres::types::Type;
-use tracing::Instrument;
 
 use super::Db;
 
@@ -18,7 +17,6 @@ impl Db {
         let rows = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT UNNEST($2::BYTEA[]) AS \"address\"
@@ -26,7 +24,6 @@ impl Db {
                 SELECT \"address\" FROM tokens WHERE chain_id = $1",
                 &[(&chain_id, Type::INT4), (&addresses, Type::BYTEA_ARRAY)],
             )
-            .in_current_span()
             .await?;
 
         let mut non_existing_addresses = HashSet::new();
@@ -40,7 +37,6 @@ impl Db {
 
         let tokens = chain_adapter_client
             .fetch_tokens_metadata(non_existing_addresses.clone())
-            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -78,7 +74,6 @@ impl Db {
 
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO tokens(
@@ -107,7 +102,6 @@ impl Db {
                 ) ON CONFLICT DO NOTHING",
                 &[&chain_id, &ids, &symbols, &names, &decimals],
             )
-            .in_current_span()
             .await
             .context("Could not insert tokens in the datdabase")?;
 

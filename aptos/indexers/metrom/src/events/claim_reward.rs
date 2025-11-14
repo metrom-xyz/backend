@@ -2,7 +2,6 @@ use anyhow::Context;
 use metrom_aptos_indexer_sdk::utils::get_event_address;
 use metrom_commons::types::serde::{SerdeAddress, SerdeB256, SerdeU64};
 use serde::Deserialize;
-use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
 
@@ -35,7 +34,6 @@ pub async fn handle_claim_reward<'a>(context: EventHandlerContext<'a>) -> anyhow
             event_data.amount.0,
             event_data.receiver.0,
         )
-        .in_current_span()
         .await
         .context("Could not insert claim event entity in the database")?;
 

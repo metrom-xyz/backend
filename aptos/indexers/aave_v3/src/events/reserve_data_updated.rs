@@ -3,7 +3,6 @@ use anyhow::Context;
 use metrom_aptos_indexer_sdk::utils::get_event_address;
 use metrom_commons::types::serde::{SerdeAddress, SerdeU256};
 use serde::Deserialize;
-use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
 
@@ -36,7 +35,6 @@ pub async fn handle_reserve_data_updated<'a>(
             I256::ZERO,
             I256::ZERO,
         )
-        .in_current_span()
         .await
         .context("Could not update reserve entity in the database")?;
 

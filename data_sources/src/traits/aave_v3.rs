@@ -16,13 +16,18 @@ pub enum AaveV3UpdateEvent {
     },
 }
 
+#[derive(Debug, Default)]
+pub struct AaaveV3NetPosition {
+    pub supply: f64,
+    pub debts: HashMap<Address, f64>,
+}
+
 #[derive(Debug)]
 pub struct AaveV3Collateral {
     pub name: String,
     pub symbol: String,
     pub decimals: i32,
     pub supply: U256,
-    pub net_supply: U256,
     pub debt: U256,
 }
 
@@ -63,7 +68,8 @@ pub trait AaveV3DataSource: DataSource {
         block_number: i64,
         market: Address,
         collateral: Address,
-    ) -> anyhow::Result<BaseWeightedPositions>;
+        blacklisted_cross_borrow_collaterals: HashSet<Address>,
+    ) -> anyhow::Result<HashMap<Address, AaaveV3NetPosition>>;
 
     async fn fetch_updates_in_range(
         &self,
@@ -78,6 +84,13 @@ pub trait AaveV3DataSource: DataSource {
         market: Address,
         addresses: HashSet<Address>,
     ) -> anyhow::Result<HashMap<Address, AaveV3Collateral>>;
+
+    async fn fetch_net_positions(
+        &self,
+        market: Address,
+        collateral: Address,
+        blacklisted_cross_borrow_collaterals: HashSet<Address>,
+    ) -> anyhow::Result<HashMap<Address, AaaveV3NetPosition>>;
 }
 
 mockall::mock! {
@@ -120,7 +133,8 @@ mockall::mock! {
             block_number: i64,
             market: Address,
             collateral: Address,
-        ) -> anyhow::Result<BaseWeightedPositions>;
+            blacklisted_cross_borrow_collaterals: HashSet<Address>,
+        ) -> anyhow::Result<HashMap<Address, AaaveV3NetPosition>>;
 
         async fn fetch_updates_in_range(
             &self,
@@ -135,6 +149,13 @@ mockall::mock! {
             market: Address,
             addresses: HashSet<Address>,
         ) -> anyhow::Result<HashMap<Address, AaveV3Collateral>>;
+
+        async fn fetch_net_positions(
+            &self,
+            market: Address,
+            collateral: Address,
+            blacklisted_cross_borrow_collaterals: HashSet<Address>,
+        ) -> anyhow::Result<HashMap<Address, AaaveV3NetPosition>>;
     }
 
     #[async_trait::async_trait]

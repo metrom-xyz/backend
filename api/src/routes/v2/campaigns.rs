@@ -28,7 +28,7 @@ use warp::{Rejection, Reply};
 
 use crate::{
     db::campaigns::{
-        Campaign, Distributables, ExtendedCampaignTarget, SpecificationWithKpiMeasurement
+        Campaign, Distributables, ExtendedCampaignTarget, SpecificationWithKpiMeasurement,
     },
     types::{call_context::CallContext, utoipa::AmmPoolWithId},
 };
@@ -56,6 +56,22 @@ pub struct AaveV3Target {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AaveV3NetSupplyTarget {
+    /// The targeted Aave v3 brand
+    pub brand: String,
+    /// The targeted Aave v3 market
+    pub market: Address,
+    /// The targeted collateral token.
+    pub collateral: TokenWithAddress,
+    /// A list of assets the cross borrow of which is disallowed.
+    /// Each borrow of this asset will be deducted from the
+    /// supply of the targeted asset, in addition to the borrowed
+    /// targeted asset itself, in order to calculate the net supply.
+    pub blacklisted_cross_borrow_collaterals: Vec<TokenWithAddress>,
+}
+
+#[derive(Serialize, ToSchema)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum ProcessedCampaignTargetPayload {
     Empty,
@@ -75,7 +91,7 @@ pub enum ProcessedCampaignTargetPayload {
     #[serde(rename_all = "camelCase")]
     AaveV3Borrow(AaveV3Target),
     #[serde(rename_all = "camelCase")]
-    AaveV3NetSupply(AaveV3Target),
+    AaveV3NetSupply(AaveV3NetSupplyTarget),
     #[serde(rename_all = "camelCase")]
     AaveV3BridgeAndSupply {
         /// The targeted bridge brand
@@ -217,7 +233,6 @@ pub struct ProcessedCampaign {
     usd_tvl: Option<f64>,
 }
 
-
 #[derive(Deserialize, IntoParams, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[into_params(parameter_in = Query)]
@@ -286,12 +301,12 @@ pub async fn get_campaign(
             "Could not find Turtle Club campaign by id {}",
             id.clone()
         )
-    } else  {
+    } else {
         unwrap_or_api_error!(
             call_context
-            .db
-            .get_campaign_by_id(chain_type, chain_id, id.clone())
-            .await,
+                .db
+                .get_campaign_by_id(chain_type, chain_id, id.clone())
+                .await,
             StatusCode::INTERNAL_SERVER_ERROR,
             "Could not read campaign with id {} in chain with type {} and id {} from the database",
             id.clone(),
@@ -359,11 +374,15 @@ pub async fn process_campaigns(
                 CampaignTarget::GmxV1Liquidity(_) | CampaignTarget::Empty(_) => {
                     // do nothing
                 }
-                CampaignTarget::AaveV3Supply(target)
-                | CampaignTarget::AaveV3Borrow(target)
-                | CampaignTarget::AaveV3NetSupply(target) => {
+                CampaignTarget::AaveV3Supply(target) | CampaignTarget::AaveV3Borrow(target) => {
                     nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
                         .insert(target.collateral);
+                }
+                CampaignTarget::AaveV3NetSupply(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.collateral);
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .extend(target.blacklisted_cross_borrow_collaterals.iter().copied());
                 }
                 CampaignTarget::AaveV3BridgeAndSupply(target) => {
                     nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
@@ -378,7 +397,8 @@ pub async fn process_campaigns(
                 ref pool_id,
                 ref token_address,
             } => {
-                nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id).insert(*pool_id);
+                nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id)
+                    .insert(*pool_id);
                 nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
                     .insert(*token_address);
             }
@@ -501,7 +521,18 @@ fn process_target(
                 })
             }
             CampaignTarget::AaveV3NetSupply(target) => {
-                ProcessedCampaignTargetPayload::AaveV3NetSupply(AaveV3Target {
+                let mut resolved_blacklisted_cross_borrow_collaterals = vec![];
+                for address in target.blacklisted_cross_borrow_collaterals {
+                    resolved_blacklisted_cross_borrow_collaterals.push(resolve_token_with_address(
+                        tokens,
+                        chain_type,
+                        chain_id,
+                        address,
+                    )?)
+                }
+
+
+                ProcessedCampaignTargetPayload::AaveV3NetSupply(AaveV3NetSupplyTarget {
                     brand: target.brand,
                     market: target.market,
                     collateral: resolve_token_with_address(
@@ -510,6 +541,7 @@ fn process_target(
                         chain_id,
                         target.collateral,
                     )?,
+                    blacklisted_cross_borrow_collaterals: resolved_blacklisted_cross_borrow_collaterals
                 })
             }
             CampaignTarget::AaveV3BridgeAndSupply(target) => {
@@ -537,7 +569,7 @@ fn process_target(
             token_address,
         } => {
             ProcessedCampaignTargetPayload::AmmPoolNetSwapVolume {
-                amm_pool: AmmPoolWithId { 
+                amm_pool: AmmPoolWithId {
                     id: pool_id,
                     base: get_nested!(
                         amm_pools,

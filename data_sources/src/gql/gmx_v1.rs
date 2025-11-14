@@ -11,7 +11,6 @@ use metrom_commons::{
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
-use tracing::Instrument;
 
 use crate::{
     clients::gql::{GqlClient, GqlClientError},
@@ -290,7 +289,6 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
                         last_id: Some(SerdeBytes(last_id.into())),
                     },
                 ))
-                .in_current_span()
                 .await?
                 .positions;
 
@@ -329,7 +327,6 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
                         last_id: Some(last_id.into()),
                     },
                 ))
-                .in_current_span()
                 .await?
                 .tokenized_vault_positions;
 
@@ -393,7 +390,6 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
                         last_tokenized_vault_position_transfer_id.clone().into(),
                     ),
                 }))
-                .in_current_span()
                 .await?;
 
             if let Some(last) = response.liquidity_changes.last() {

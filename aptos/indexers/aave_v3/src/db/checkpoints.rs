@@ -1,7 +1,6 @@
 use alloy::primitives::U64;
 use chrono::{NaiveDateTime, Utc};
 use metrom_aptos_indexer_sdk::{types::AptosIndexerDb, utils::native_u64_to_wrapped_u64};
-use tracing::Instrument;
 
 use super::Db;
 
@@ -11,13 +10,11 @@ impl AptosIndexerDb for Db {
         let maybe_row = self
             .pool
             .get()
-            .in_current_span()
             .await?
             .query_opt(
                 "SELECT last_success_version FROM checkpoints WHERE chain_id = $1",
                 &[&chain_id],
             )
-            .in_current_span()
             .await?;
         if let Some(row) = maybe_row {
             let version: U64 = row.try_get("last_success_version")?;
@@ -36,7 +33,6 @@ impl AptosIndexerDb for Db {
     ) -> anyhow::Result<()> {
         self.pool
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO checkpoints(
@@ -63,7 +59,6 @@ impl AptosIndexerDb for Db {
                     &last_success_timestamp,
                 ],
             )
-            .in_current_span()
             .await?;
         Ok(())
     }

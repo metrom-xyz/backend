@@ -5,7 +5,6 @@ use metrom_commons::{
     utils::u256_to_naive_date_time,
 };
 use serde::Deserialize;
-use tracing::Instrument;
 
 use crate::{db::campaigns::PointsCampaign, events::EventHandlerContext};
 
@@ -54,7 +53,6 @@ pub async fn handle_create_points_campaign<'a>(
             context.event_index,
             campaign,
         )
-        .in_current_span()
         .await
         .context("Could not insert points campaign entity in the database")?;
 

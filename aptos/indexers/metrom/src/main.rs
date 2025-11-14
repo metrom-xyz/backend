@@ -3,7 +3,6 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use anyhow::{Context, Result};
 use metrom_aptos_indexer_sdk::{process, types::IndexerConfig};
 use metrom_chain_adapter_client::ChainAdapterClient;
-use tracing::Instrument;
 
 use crate::{
     db::Db,
@@ -80,21 +79,18 @@ async fn main() -> Result<()> {
 
                     if event_type == context.data.metrom_event("metrom::Initialize") {
                         handle_initialize(handler_context)
-                            .in_current_span()
                             .await
                             .context("Could not process initialize event")?;
                     } else if event_type
                         == context.data.metrom_event("metrom::CreateRewardsCampaign")
                     {
                         handle_create_rewards_campaign(handler_context)
-                            .in_current_span()
                             .await
                             .context("Could not process create rewards campaign event")?;
                     } else if event_type
                         == context.data.metrom_event("metrom::CreatePointsCampaign")
                     {
                         handle_create_points_campaign(handler_context)
-                            .in_current_span()
                             .await
                             .context("Could not process create points campaign event")?;
                     } else if event_type
@@ -103,31 +99,26 @@ async fn main() -> Result<()> {
                             .metrom_event("metrom::SetMinimumRewardTokenRate")
                     {
                         handle_set_minimum_token_rate(handler_context, true)
-                            .in_current_span()
                             .await
                             .context("Could not process set minimum reward token rate event")?;
                     } else if event_type
                         == context.data.metrom_event("metrom::SetMinimumFeeTokenRate")
                     {
                         handle_set_minimum_token_rate(handler_context, false)
-                            .in_current_span()
                             .await
                             .context("Could not process set minimum fee token rate event")?;
                     } else if event_type
                         == context.data.metrom_event("metrom::AcceptCampaignOwnership")
                     {
                         handle_accept_campaign_ownership(handler_context)
-                            .in_current_span()
                             .await
                             .context("Could not process accept campaign ownership event")?;
                     } else if event_type == context.data.metrom_event("metrom::ClaimReward") {
                         handle_claim_reward(handler_context)
-                            .in_current_span()
                             .await
                             .context("Could not process claim reward event")?;
                     } else if event_type == context.data.metrom_event("metrom::DistributeReward") {
                         handle_distribute_reward(handler_context)
-                            .in_current_span()
                             .await
                             .context("Could not process distribute reward event")?;
                     }
@@ -137,7 +128,6 @@ async fn main() -> Result<()> {
             Ok(())
         },
     )
-    .in_current_span()
     .await?;
 
     Ok(())

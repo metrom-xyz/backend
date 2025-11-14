@@ -3,7 +3,6 @@ use std::{collections::HashMap, sync::Arc};
 use anyhow::{Context, Result};
 use metrom_aptos_indexer_sdk::{process, types::IndexerConfig};
 use metrom_commons::types::address::Address;
-use tracing::Instrument;
 
 use crate::{
     db::Db,
@@ -76,7 +75,6 @@ async fn main() -> Result<()> {
 
                     if event_type == context.data.oft_event_signature("coin_bridge::SendEvent") {
                         handle_standard_send(&context.data.tracked_assets, handler_context)
-                            .in_current_span()
                             .await
                             .context("Could not process standard send event")?;
                     } else if event_type
@@ -85,7 +83,6 @@ async fn main() -> Result<()> {
                             .oft_event_signature("coin_bridge::ReceiveEvent")
                     {
                         handle_standard_receive(&context.data.tracked_assets, handler_context)
-                            .in_current_span()
                             .await
                             .context("Could not process standard receive event")?;
                     } else if event_type
@@ -94,7 +91,6 @@ async fn main() -> Result<()> {
                             .usdc_cctp_event_signature("token_messenger::DepositForBurn")
                     {
                         handle_usdc_cctp_send(handler_context)
-                            .in_current_span()
                             .await
                             .context("Could not process USDC CCTP send event")?;
                     } else if event_type
@@ -103,7 +99,6 @@ async fn main() -> Result<()> {
                             .usdc_cctp_event_signature("token_messenger::MintAndWithdraw")
                     {
                         handle_usdc_cctp_receive(handler_context)
-                            .in_current_span()
                             .await
                             .context("Could not process USDC CCTP receive event")?;
                     }
@@ -113,7 +108,6 @@ async fn main() -> Result<()> {
             Ok(())
         },
     )
-    .in_current_span()
     .await?;
 
     Ok(())

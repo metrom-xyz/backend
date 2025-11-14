@@ -13,7 +13,6 @@ use metrom_data_sources::traits::{
 use metrom_points_commons::SupportedAmm;
 use metrom_resolver_client::ResolverClient;
 use tokio::try_join;
-use tracing::Instrument;
 
 use crate::{
     db::Queryable,
@@ -125,7 +124,6 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             campaign.chain_id,
             campaign.id,
         )
-        .in_current_span()
         .await?
         .with_context(|| {
             format!(
@@ -156,7 +154,6 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         data,
         positions,
     )
-    .in_current_span()
     .await
 }
 
@@ -191,7 +188,6 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
 
     let updates = data_source
         .fetch_concentrated_updates_in_range(pool_id, from, to)
-        .in_current_span()
         .await?;
 
     for update in updates.into_iter() {

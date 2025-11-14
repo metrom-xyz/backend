@@ -16,7 +16,6 @@ use metrom_commons::{
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
-use tracing::Instrument;
 
 use crate::{
     gql::{
@@ -68,7 +67,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
                     block: block_number as i32,
                 },
             ))
-            .in_current_span()
             .await?
             .concentrated_pool
             .with_context(|| {
@@ -110,7 +108,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
                         liquidity_gt: Some(U256::ZERO.into()),
                     },
                 ))
-                .in_current_span()
                 .await?
                 .concentrated_positions;
 
@@ -150,7 +147,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
                         liquidity_gt: Some(U256::ZERO.into()),
                     },
                 ))
-                .in_current_span()
                 .await?
                 .alm_strategy_positions;
 
@@ -218,7 +214,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
                         last_swap_change_id: Some(last_swap_change_id.clone().into()),
                     },
                 ))
-                .in_current_span()
                 .await?;
 
             if let Some(last) = response.concentrated_liquidity_changes.last() {

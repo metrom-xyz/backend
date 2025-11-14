@@ -1,7 +1,6 @@
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
-use tracing::Instrument;
 
 use crate::{clients::gql::GqlClient, gql::aptos_indexer_api_schema as schema};
 
@@ -44,7 +43,6 @@ pub async fn check_processor_ready(
                     .collect(),
             ),
         }))
-        .in_current_span()
         .await?
         .processor_status;
 

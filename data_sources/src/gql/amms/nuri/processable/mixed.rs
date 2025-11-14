@@ -10,7 +10,6 @@ use metrom_commons::types::{
         ConcentratedAmmPoolLiquidityPositions, MixedAmmPoolLiquidityPositions,
     },
 };
-use tracing::Instrument;
 
 use crate::{
     gql::{
@@ -87,7 +86,6 @@ impl NuriSubgraphClient {
                         last_id: Some(last_id.into()),
                     },
                 ))
-                .in_current_span()
                 .await?
                 .concentrated_positions;
 
@@ -136,7 +134,6 @@ impl NuriSubgraphClient {
                         last_id: Some(last_id.into()),
                     },
                 ))
-                .in_current_span()
                 .await?
                 .full_range_positions;
 
@@ -174,7 +171,6 @@ impl MixedLiquidityProcessableAmmDataSource for NuriSubgraphClient {
                     block: block_number as i32,
                 },
             ))
-            .in_current_span()
             .await?;
 
         if let Some(pool) = response.concentrated_pool {
@@ -230,7 +226,6 @@ impl MixedLiquidityProcessableAmmDataSource for NuriSubgraphClient {
                     liquidity_gt: Some(U256::ZERO.into()),
                 },
             ))
-            .in_current_span()
             .await?;
 
         if !response.concentrated_positions.is_empty() {

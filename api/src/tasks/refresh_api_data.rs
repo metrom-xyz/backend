@@ -15,7 +15,7 @@ use metrom_commons::{
     },
 };
 use metrom_data_sources::humanize_u256;
-use metrom_resolver_client::{ResolverClient, TickRange};
+use metrom_resolver_client::{AaveV3UsdNetSupplySelector, ResolverClient, TickRange};
 
 use crate::{
     constants::{F64_100, F64_SECONDS_IN_DAY, F64_SECONDS_IN_YEAR, MAX_APR},
@@ -49,6 +49,9 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
         amm_pool_liquidities_by_addresses: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<Address>>>,
         amm_pool_liquidities_in_ranges: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<TickRange>>>,
         aave_v3_collaterals: ByChainTypeAndId<HashMap<String, HashMap<Address, HashSet<Address>>>>,
+        aave_v3_usd_net_supplies: ByChainTypeAndId<
+            HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>>,
+        >,
     }
 
     let mut selectors = ResolverSelectors::default();
@@ -117,9 +120,7 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
             CampaignTarget::Empty(_) => {
                 // do nothing
             }
-            CampaignTarget::AaveV3Supply(ref target)
-            | CampaignTarget::AaveV3Borrow(ref target)
-            | CampaignTarget::AaveV3NetSupply(ref target) => {
+            CampaignTarget::AaveV3Supply(ref target) | CampaignTarget::AaveV3Borrow(ref target) => {
                 nested_entry_or_default!(
                     selectors.aave_v3_collaterals,
                     chain_type,
@@ -128,6 +129,29 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                     target.market
                 )
                 .insert(target.collateral);
+            }
+            CampaignTarget::AaveV3NetSupply(ref target) => {
+                nested_entry_or_default!(
+                    selectors.aave_v3_collaterals,
+                    chain_type,
+                    chain_id,
+                    target.brand.clone(),
+                    target.market
+                )
+                .insert(target.collateral);
+                nested_entry_or_default!(
+                    selectors.aave_v3_usd_net_supplies,
+                    chain_type,
+                    chain_id,
+                    target.brand.clone(),
+                    target.market
+                )
+                .insert(AaveV3UsdNetSupplySelector {
+                    address: target.collateral,
+                    blacklisted_cross_borrow_collaterals: target
+                        .blacklisted_cross_borrow_collaterals
+                        .clone(),
+                });
             }
             CampaignTarget::AaveV3BridgeAndSupply(ref target) => {
                 nested_entry_or_default!(
@@ -159,6 +183,7 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
         gmx_v1_collaterals,
         liquidities_by_addresses,
         aave_v3_collaterals,
+        aave_v3_net_supplies,
     ) = try_join!(
         params
             .resolver
@@ -198,6 +223,10 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
             .resolver
             .resolve_all_aave_v3_collaterals(selectors.aave_v3_collaterals)
             .map_err(|err| anyhow::anyhow!("Could not resolve Aave v3 collaterals: {err:?}")),
+        params
+            .resolver
+            .resolve_all_aave_v3_usd_net_supplies(selectors.aave_v3_usd_net_supplies)
+            .map_err(|err| anyhow::anyhow!("Could not resolve Aave v3 USD net supplies: {err:?}")),
     )?;
 
     let mut bundles = vec![];
@@ -373,20 +402,32 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                 (collateral.usd_debt, collateral.usd_debt)
             }
             CampaignTarget::AaveV3NetSupply(ref target) => {
-                let collateral = get_nested!(
-                    aave_v3_collaterals,
+                let usd_net_supply = *get_nested!(
+                    aave_v3_net_supplies,
                     chain_type,
                     chain_id,
                     target.brand,
                     target.market,
-                    target.collateral
+                    AaveV3UsdNetSupplySelector {
+                        address: target.collateral,
+                        blacklisted_cross_borrow_collaterals: target.blacklisted_cross_borrow_collaterals.clone()
+                    }
                 )
                 .with_context(|| format!(
-                    "Missing resolved Aave v3 collateral for brand {}, market {} and address {} in chain with type {} and id {}",
-                    target.brand, target.market, target.collateral, chain_type, chain_id
+                    "Missing resolved Aave v3 USD net supply for brand {}, market {} and collateral {} with cross borrow assets blacklist {} in chain with type {} and id {}, with",
+                    target.brand,
+                    target.market,
+                    target.collateral,
+                    chain_type,
+                    chain_id,
+                    target.blacklisted_cross_borrow_collaterals
+                        .iter()
+                        .copied()
+                        .map(|address| address.to_string())
+                        .collect::<Vec<String>>().join(", ")
                 ))?;
 
-                (collateral.usd_net_supply, collateral.usd_net_supply)
+                (usd_net_supply, usd_net_supply)
             }
             CampaignTarget::AaveV3BridgeAndSupply(ref target) => {
                 let collateral = get_nested!(

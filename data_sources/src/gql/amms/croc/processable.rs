@@ -13,7 +13,6 @@ use metrom_commons::{
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
-use tracing::Instrument;
 
 use crate::{
     gql::{
@@ -195,7 +194,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
                     block: block_number as i32,
                 },
             ))
-            .in_current_span()
             .await?
             .pool
             .with_context(|| {
@@ -236,7 +234,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
                         last_id: Some(last_id.into()),
                     },
                 ))
-                .in_current_span()
                 .await?
                 .positions;
 
@@ -296,7 +293,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                     last_swap_change_id: Some(last_swap_change_id.clone().into()),
                 }))
-                .in_current_span()
                 .await?;
 
             if let Some(last) = response.liquidity_changes.last() {

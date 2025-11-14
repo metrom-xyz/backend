@@ -98,9 +98,7 @@ where
             .next()
             .ok_or(RunIfAllowedError::NextTime(self.last_executed))?;
         if execution_time <= now {
-            (self.task)(execution_time, self.params.clone())
-                .in_current_span()
-                .await;
+            (self.task)(execution_time, self.params.clone()).await;
             self.last_executed = execution_time;
         }
 

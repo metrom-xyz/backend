@@ -19,7 +19,6 @@ use metrom_commons::{
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
-use tracing::Instrument;
 
 use crate::{
     gql::{PAGE_SIZE, uniswap_v3_amm_subgraph_schema as schema},
@@ -223,7 +222,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
                     block: block_number as i32,
                 },
             ))
-            .in_current_span()
             .await?
             .pool
             .with_context(|| {
@@ -274,7 +272,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
                     last_id: Some(last_id.into()),
                     liquidity_gt: Some(U256::ZERO.into()),
                 }))
-                .in_current_span()
                 .await?
                 .positions;
 
@@ -370,7 +367,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
                     last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
                     last_swap_change_id: Some(last_swap_change_id.clone().into()),
                 }))
-                .in_current_span()
                 .await?;
 
             if let Some(last) = response.liquidity_changes.last() {

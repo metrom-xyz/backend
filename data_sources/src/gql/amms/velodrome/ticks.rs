@@ -11,7 +11,6 @@ use metrom_commons::{
         serde::{SerdeI256, SerdeU256},
     },
 };
-use tracing::Instrument;
 
 use crate::{
     gql::velodrome_amm_subgraph_schema as schema,
@@ -127,7 +126,6 @@ impl TicksAmmDataSource for VelodromeSubgraphClient {
                 block: block_number as i32,
                 pool: pool.clone().into(),
             }))
-            .in_current_span()
             .await?
             .concentrated_pool
             .with_context(|| format!("No pool {pool}"))?;

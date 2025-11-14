@@ -14,7 +14,6 @@ use metrom_data_sources::traits::amm::full_range_liquidity::{
 };
 use metrom_points_commons::SupportedAmm;
 use tokio_postgres::types::Type;
-use tracing::Instrument;
 
 use crate::types::positions::{
     BasePositions, ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPoolPositions,
@@ -98,9 +97,7 @@ impl Db {
         ca_certificate_path: Option<String>,
     ) -> Result<Self, DbConnectError> {
         Ok(Self(
-            metrom_commons::db::connect(connection_string, ca_certificate_path, 5)
-                .in_current_span()
-                .await?,
+            metrom_commons::db::connect(connection_string, ca_certificate_path, 5).await?,
         ))
     }
 }
@@ -322,12 +319,10 @@ impl Queryable for Db {
         let mut client = self
             .0
             .get()
-            .in_current_span()
             .await
             .context("Could not connect to the database")?;
         let transaction = client
             .transaction()
-            .in_current_span()
             .await
             .context("Could not initialize transaction")?;
 
@@ -348,7 +343,6 @@ impl Queryable for Db {
                 &params.campaigns.multipliers,
             ],
         )
-        .in_current_span()
         .await.context("Could not store campaigns")?;
 
         transaction
@@ -365,7 +359,6 @@ impl Queryable for Db {
                     &params.liquity_v2_debt_targets.addresses,
                 ],
             )
-            .in_current_span()
             .await
             .context("Could not store debt targets")?;
 
@@ -382,7 +375,7 @@ impl Queryable for Db {
                     &params.liquity_v2_stability_pool_targets.campaign_ids,
                     &params.liquity_v2_stability_pool_targets.addresses,
                 ],
-            ).in_current_span()
+            )
             .await
             .context("Could not store stability pool targets")?;
 
@@ -450,7 +443,6 @@ impl Queryable for Db {
                     &params.amm_pool_liquidity_targets.price_range_to,
                 ],
             )
-            .in_current_span()
             .await
             .context("Could not store AMM pool liquidity targets")?;
 
@@ -469,7 +461,7 @@ impl Queryable for Db {
                     &params.amm_pool_net_swap_volume_targets.token_addresses,
                     &params.amm_pool_net_swap_volume_targets.token_decimals,
                 ],
-            ).in_current_span()
+            )
             .await
             .context("Could not store AMM pool net swap volume targets")?;
 
@@ -487,7 +479,6 @@ impl Queryable for Db {
                     &params.gmx_v1_targets.brands,
                 ],
             )
-            .in_current_span()
             .await
             .context("Could not store GMX v1 liquidity targets")?;
 
@@ -504,14 +495,12 @@ impl Queryable for Db {
                         &blacklist.items,
                     ],
                 )
-                .in_current_span()
                 .await
                 .context("Could not store blacklist")?;
         }
 
         transaction
             .commit()
-            .in_current_span()
             .await
             .context("Could not commit transaction")?;
 
@@ -527,7 +516,6 @@ impl Queryable for Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await
             .context("Could not connect to the database")?
             .query_typed(
@@ -580,7 +568,6 @@ impl Queryable for Db {
                     (&update_time, Type::TIMESTAMP),
                 ],
             )
-            .in_current_span()
             .await
             .context("Could not fetch processable campaigns from the database")?;
 
@@ -669,7 +656,6 @@ impl Queryable for Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await
             .context("Could not connect to the database")?
             .query_typed(
@@ -690,7 +676,6 @@ impl Queryable for Db {
                     (&campaign_id, Type::INT4),
                 ],
             )
-            .in_current_span()
             .await
             .context("Could not fetch base position campaigns from the database")?;
 
@@ -717,7 +702,6 @@ impl Queryable for Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -739,7 +723,6 @@ impl Queryable for Db {
                     (&tokenized_vault_ids, Type::BYTEA_ARRAY),
                 ],
             )
-            .in_current_span()
             .await?;
 
         for row in rows.into_iter() {
@@ -772,7 +755,6 @@ impl Queryable for Db {
         let row = self
             .0
             .get()
-            .in_current_span()
             .await
             .context("Could not connect to the database")?
             .query_opt(
@@ -787,7 +769,6 @@ impl Queryable for Db {
                 WHERE chain_type = $1 AND chain_id = $2 AND campaign_id = $3",
                 &[&chain_type, &chain_id, &campaign_id],
             )
-            .in_current_span()
             .await
             .context("Could not fetch concentrated liquidity AMM pool from the database")?;
 
@@ -811,7 +792,7 @@ impl Queryable for Db {
 
         let rows = self
             .0
-            .get().in_current_span()
+            .get()
             .await
             .context("Could not connect to the database")?
             .query_typed(
@@ -830,7 +811,7 @@ impl Queryable for Db {
                     AND chain_id = $2
                     AND campaign_id = $3",
                 &[(&chain_type, Type::VARCHAR), (&chain_id, Type::INT4), (&campaign_id, Type::INT4)],
-            ).in_current_span()
+            )
             .await
             .context("Could not fetch campaign concentrated liquidity AMM pool positions from the database")?;
 
@@ -869,7 +850,6 @@ impl Queryable for Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -891,7 +871,6 @@ impl Queryable for Db {
                     (&tokenized_vault_ids, Type::BYTEA_ARRAY),
                 ],
             )
-            .in_current_span()
             .await?;
 
         for row in rows.into_iter() {
@@ -924,7 +903,6 @@ impl Queryable for Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await
             .context("Could not connect to the database")?
             .query(
@@ -939,7 +917,6 @@ impl Queryable for Db {
                 WHERE p.chain_type = $1 AND p.chain_id = $2 AND p.campaign_id = $3",
                 &[&chain_type, &chain_id, &campaign_id],
             )
-            .in_current_span()
             .await
             .context("Could not fetch full range liquidity AMM pool")?;
 
@@ -962,7 +939,6 @@ impl Queryable for Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await
             .context("Could not connect to the database")?
             .query_typed(
@@ -984,7 +960,6 @@ impl Queryable for Db {
                     (&campaign_id, Type::INT4),
                 ],
             )
-            .in_current_span()
             .await
             .context("Could not fetch full range liquidity AMM pool positions")?;
 
@@ -1023,12 +998,10 @@ impl Queryable for Db {
         let mut client = self
             .0
             .get()
-            .in_current_span()
             .await
             .context("Could not connect to the database")?;
         let transaction = client
             .transaction()
-            .in_current_span()
             .await
             .context("Could not initialize transaction")?;
 
@@ -1069,7 +1042,6 @@ impl Queryable for Db {
                         &params.amounts,
                     ],
                 )
-                .in_current_span()
                 .await
                 .context("Could not store updated distributions")?;
         }
@@ -1136,7 +1108,6 @@ impl Queryable for Db {
                         &params.amounts,
                     ],
                 )
-                .in_current_span()
                 .await
                 .context("Could not store distribution snapshots")?;
         }
@@ -1360,7 +1331,6 @@ impl Queryable for Db {
                         &params.tokenized_vault_ids,
                     ],
                 )
-                .in_current_span()
                 .await
                 .context("Could not store updated concentrated liquidity AMM pool positions")?;
         }
@@ -1460,7 +1430,6 @@ impl Queryable for Db {
                         &params.liquidities,
                     ],
                 )
-                .in_current_span()
                 .await
                 .context("Could not store updated full range liquidity AMM pool positions")?;
         }
@@ -1560,7 +1529,6 @@ impl Queryable for Db {
                         &params.vault_ids,
                     ],
                 )
-                .in_current_span()
                 .await?;
         }
 
@@ -1593,7 +1561,6 @@ impl Queryable for Db {
                         &amm_pool.sqrt_price_x96,
                     ],
                 )
-                .in_current_span()
                 .await
                 .context("Could not store updated concentrated liquidity AMM pools")?;
         }
@@ -1610,7 +1577,7 @@ impl Queryable for Db {
                         &updated_campaign.id,
                         &amm_pool.liquidity
                     ],
-                ).in_current_span()
+                )
                 .await
                 .context("Could not store updated full range liquidity AMM pools")?;
 
@@ -1636,7 +1603,7 @@ impl Queryable for Db {
                         &addresses,
                         &tvls,
                     ],
-                ).in_current_span()
+                )
                 .await
                 .context("Could not store full range liquidity AMM pool tokens")?;
         }
@@ -1651,7 +1618,6 @@ impl Queryable for Db {
                     &processed_campaign.usd_tvl,
                 ],
             )
-            .in_current_span()
             .await
             .context("Could not insert new API data")?;
 
@@ -1665,13 +1631,11 @@ impl Queryable for Db {
                     &updated_campaign.id,
                 ],
             )
-            .in_current_span()
             .await
             .context("Could not store updated campaigns")?;
 
         transaction
             .commit()
-            .in_current_span()
             .await
             .context("Could not commit transaction")?;
 
