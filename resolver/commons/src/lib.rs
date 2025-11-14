@@ -124,11 +124,59 @@ pub struct AaveV3Collateral {
     pub usd_price: f64,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AaveV3UsdNetSupplySelector {
     pub address: Address,
     pub blacklisted_cross_borrow_collaterals: Vec<Address>,
+}
+
+impl Serialize for AaveV3UsdNetSupplySelector {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&format!(
+            "{}:{}",
+            self.address,
+            self.blacklisted_cross_borrow_collaterals
+                .iter()
+                .copied()
+                .map(|address| address.to_string())
+                .collect::<Vec<String>>()
+                .join(",")
+        ))
+    }
+}
+
+impl<'de> Deserialize<'de> for AaveV3UsdNetSupplySelector {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let s = String::deserialize(deserializer)?;
+        let parts: Vec<&str> = s.split(':').collect();
+        if parts.len() != 2 {
+            return Err(serde::de::Error::custom(
+                "invalid aave v3 usd net supply selector format",
+            ));
+        }
+        let address = parts[0]
+            .parse::<Address>()
+            .map_err(serde::de::Error::custom)?;
+        let mut blacklisted_cross_borrow_collaterals: Vec<Address> = vec![];
+        for part in parts[1]
+            .parse::<String>()
+            .map_err(serde::de::Error::custom)?
+            .split(",")
+        {
+            blacklisted_cross_borrow_collaterals
+                .push(part.parse().map_err(serde::de::Error::custom)?);
+        }
+        Ok(Self {
+            address,
+            blacklisted_cross_borrow_collaterals,
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug)]
