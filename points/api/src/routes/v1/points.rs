@@ -1,14 +1,12 @@
 use std::{collections::HashMap, sync::Arc};
 
-use metrom_commons::{api_error, types::address::Address, unwrap_or_api_error};
+use metrom_commons::{types::address::Address, unwrap_or_api_error};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
 use crate::db::{Db, Leaderboard, PointsBreakdown};
-
-const MAX_PAGE_SIZE: usize = 10_000;
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -131,15 +129,6 @@ pub async fn get_leaderboard(
     brand: String,
     query: GetLeaderboardQuery,
 ) -> Result<impl Reply, Rejection> {
-    if query.page_size > MAX_PAGE_SIZE {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "{} exceeds the maximum allowed page size ({})",
-            query.page_size,
-            MAX_PAGE_SIZE
-        );
-    }
-
     let response = unwrap_or_api_error!(
         db.get_points_leaderboard(brand.clone(), query.page, query.page_size, query.account)
             .await,
