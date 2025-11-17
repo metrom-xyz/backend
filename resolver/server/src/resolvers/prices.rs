@@ -65,6 +65,7 @@ impl PricesResolver {
                 "Could not find resolved USD price for base token with Coingecko id {coingecko_id} and address {address}"
             );
             resolved.insert(*address, *usd_price);
+            self.cache.insert(*address, *usd_price).await;
         }
 
         Ok(resolved)
@@ -101,19 +102,17 @@ impl PricesResolver {
 
         // in case some of the unpriced tokens are base tokens let's directly
         // set their price without fetching info from the data source
-        let unresolved_addresses: HashSet<Address> = unresolved_addresses
-            .into_iter()
-            .filter(|address| {
-                if let Some(usd_price) = base_token_usd_prices.get(address) {
-                    resolved.insert(*address, *usd_price);
-                    false
-                } else {
-                    true
-                }
-            })
-            .collect();
+        let mut new_unresolved_addresses_v1: HashSet<Address> = HashSet::new();
+        for address in unresolved_addresses {
+            if let Some(usd_price) = base_token_usd_prices.get(&address) {
+                resolved.insert(address, *usd_price);
+                self.cache.insert(address, *usd_price).await;
+            } else {
+                new_unresolved_addresses_v1.insert(address);
+            }
+        }
 
-        if unresolved_addresses.is_empty() {
+        if new_unresolved_addresses_v1.is_empty() {
             return Ok(resolved);
         }
 
@@ -123,22 +122,24 @@ impl PricesResolver {
                 .resolve(
                     self.chain_type,
                     self.chain_id,
-                    unresolved_addresses.iter().copied().collect(),
+                    new_unresolved_addresses_v1.clone()
                 )
                 .await,
             StatusCode::INTERNAL_SERVER_ERROR,
             "Could not resolve token prices on DefiLlama"
         );
 
-        let mut new_unresolved_addresses = vec![];
-        for address in unresolved_addresses {
+        let mut new_unresolved_addresses_v2: HashSet<Address> = HashSet::new();
+        for address in new_unresolved_addresses_v1 {
             if let Some(usd_price) = defillama_resolved_prices.get(&address) {
                 resolved.insert(address, *usd_price);
                 self.cache.insert(address, *usd_price).await;
             } else {
-                new_unresolved_addresses.push(address);
+                new_unresolved_addresses_v2.insert(address);
             }
         }
+        let new_unresolved_addresses_v2: Vec<Address> =
+            new_unresolved_addresses_v2.into_iter().collect();
 
         let base_token_addresses: Vec<Address> = self.base_tokens.keys().copied().collect();
         let mut futures: FuturesUnordered<_> = self
@@ -147,7 +148,7 @@ impl PricesResolver {
             .map(|(_, data_source)| {
                 data_source.fetch_priceable_pools_by_tokens(
                     base_token_addresses.clone(),
-                    new_unresolved_addresses.clone(),
+                    new_unresolved_addresses_v2.clone(),
                 )
             })
             .collect();
@@ -166,11 +167,17 @@ impl PricesResolver {
         let resolved_prices =
             resolve_priceable_pool_token_prices(&priceable_pools, None, &base_token_usd_prices);
 
-        for address in new_unresolved_addresses {
-            if let Some(usd_price) = resolved_prices.get(&address) {
-                resolved.insert(address, *usd_price);
-                self.cache.insert(address, *usd_price).await;
-            }
+        for address in new_unresolved_addresses_v2 {
+            let usd_price = unwrap_or_api_error!(
+                resolved_prices.get(&address),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "No resolved USD price for token with address {} in chain with type {} and id {}",
+                address,
+                self.chain_type,
+                self.chain_id
+            );
+            resolved.insert(address, *usd_price);
+            self.cache.insert(address, *usd_price).await;
         }
 
         Ok(resolved)
