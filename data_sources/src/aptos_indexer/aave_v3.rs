@@ -197,7 +197,7 @@ impl AaveV3AptosIndexerClient {
             WHERE pv.chain_id = $1
                 AND p.reserve_pool = $2{}
             ORDER BY pv.position_id, pv.block_number DESC",
-            if block_number.is_some() {
+            if let Some(block_number) = block_number {
                 params.push((&block_number, Type::INT4));
                 " AND p.block_number <= $5"
             } else {
