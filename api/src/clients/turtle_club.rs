@@ -329,7 +329,7 @@ impl TurtleClubApiClient {
             created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
             updated_at: None,
             snapshotted_at: None,
-            target: ExtendedCampaignTarget::TurtleClubVault {
+            target: ExtendedCampaignTarget::TurtleClub {
                 id: vault.id,
                 name: vault.name,
                 description: vault.description,
