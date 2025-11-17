@@ -88,7 +88,7 @@ impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
         entry.insert(self.collateral);
         entry.extend(self.blacklisted_cross_borrow_collaterals.clone());
         let mut resolved_collateral_prices = resolver_client
-            .resolve_prices(collateral_addresses)
+            .resolve_priced_tokens(collateral_addresses)
             .await
             .context("Could not resolve collateral USD prices")?;
         let mut resolved_collateral_prices = remove_nested!(
@@ -105,10 +105,11 @@ impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
         let collateral_usd_price = remove_nested!(resolved_collateral_prices, self.collateral)
             .with_context(|| {
                 format!(
-                    "No resolved USD price found for address {}",
+                    "No resolved USD price found for collateral {}",
                     self.collateral
                 )
-            })?;
+            })?
+            .usd_price;
 
         if distribution_period.needs_initialization {
             campaign.updated_at = Some(campaign.from);
@@ -135,7 +136,8 @@ impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
             let mut usd_net_supply = net_position.supply * collateral_usd_price;
             for (token, debt) in net_position.debts {
                 let usd_price = remove_nested!(resolved_collateral_prices, token)
-                    .with_context(|| format!("No resolved USD price found for address {token}"))?;
+                    .with_context(|| format!("No resolved USD price found for address {token}"))?
+                    .usd_price;
                 usd_net_supply -= debt * usd_price;
             }
             positions.push(BaseWeightedPosition::new_maybe_negative(
