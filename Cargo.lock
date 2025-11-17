@@ -4827,7 +4827,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-points-api"
-version = "2.4.2"
+version = "2.4.3"
 dependencies = [
  "alloy",
  "anyhow",
