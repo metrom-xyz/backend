@@ -94,9 +94,9 @@ impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
 
         let collateral_usd_price = remove_nested!(
             resolved_collateral_prices,
-            self.collateral,
             chain_type,
-            chain_id
+            chain_id,
+            self.collateral
         )
         .with_context(|| {
             format!(
