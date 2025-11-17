@@ -159,14 +159,16 @@ impl Db {
             .get()
             .await?
             .query_typed(
-                "SELECT AVG(usd_net_supply) AS average_usd_net_supply
+                "SELECT
+                    AVG(usd_net_supply) AS average_usd_net_supply
                 FROM aave_v3_usd_net_supply_measurements
                 WHERE chain_type = $1
                     AND chain_id = $2
                     AND brand = $3
                     AND market = $4
                     AND collateral = $5
-                    AND blacklisted_cross_borrow_collaterals = $6
+                    AND blacklisted_cross_borrow_collaterals @> $6::BYTEA[]
+                    AND blacklisted_cross_borrow_collaterals <@ $6::BYTEA[]
                     AND measured_at BETWEEN $7 AND $8",
                 &[
                     (&chain_type, Type::VARCHAR),
@@ -182,7 +184,7 @@ impl Db {
             .await?;
 
         Ok(if let Some(row) = rows.first() {
-            Some(row.try_get("average_usd_net_supply")?)
+            row.try_get("average_usd_net_supply")?
         } else {
             None
         })
