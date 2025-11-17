@@ -91,25 +91,20 @@ impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
             .resolve_priced_tokens(collateral_addresses)
             .await
             .context("Could not resolve collateral USD prices")?;
-        let mut resolved_collateral_prices = remove_nested!(
+
+        let collateral_usd_price = remove_nested!(
             resolved_collateral_prices,
+            self.collateral,
             chain_type,
             chain_id
         )
         .with_context(|| {
             format!(
-                "Could not find resolved collateral token prices in chain with type {chain_type} and id {chain_id}"
+                "No resolved USD price found for collateral {} in chain with type {} and id {}",
+                self.collateral, chain_type, chain_id
             )
-        })?;
-
-        let collateral_usd_price = remove_nested!(resolved_collateral_prices, self.collateral)
-            .with_context(|| {
-                format!(
-                    "No resolved USD price found for collateral {}",
-                    self.collateral
-                )
-            })?
-            .usd_price;
+        })?
+        .usd_price;
 
         if distribution_period.needs_initialization {
             campaign.updated_at = Some(campaign.from);
@@ -135,8 +130,10 @@ impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
         for (account, net_position) in net_positions {
             let mut usd_net_supply = net_position.supply * collateral_usd_price;
             for (token, debt) in net_position.debts {
-                let usd_price = remove_nested!(resolved_collateral_prices, token)
-                    .with_context(|| format!("No resolved USD price found for address {token}"))?
+                let usd_price = remove_nested!(resolved_collateral_prices, chain_type, chain_id, token)
+                    .with_context(|| 
+                        format!("No resolved USD price found for blacklisted cross borrow collateral with address {token} in chain with type {chain_type} and id {chain_id}")
+                    )?
                     .usd_price;
                 usd_net_supply -= debt * usd_price;
             }
