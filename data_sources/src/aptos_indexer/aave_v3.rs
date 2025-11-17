@@ -184,6 +184,7 @@ impl AaveV3AptosIndexerClient {
             (&blacklisted_cross_borrow_collaterals, Type::BYTEA_ARRAY),
         ];
 
+        let block_number = block_number.map(|block_number| block_number as i32);
         let snapshotted_positions_query = format!(
             "SELECT DISTINCT ON (pv.position_id)
                 pv.position_id,
