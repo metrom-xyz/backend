@@ -6,16 +6,14 @@ use std::{
 use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::{
-    constants::U256_1_000_000,
-    nested_entry_or_default, remove_nested,
-    types::{
+    constants::U256_1_000_000, get_nested, nested_entry_or_default, remove_nested, types::{
         ByChainTypeAndId,
         address::Address,
         campaign_target::{AaveV3NetSupplyTarget, CampaignTarget},
         chain_type::ChainType,
         positions::{BaseWeightedPosition, BaseWeightedPositions},
         specification::{KpiGoal, Specification},
-    },
+    }
 };
 use metrom_data_sources::dehumanize_i256;
 
@@ -91,20 +89,20 @@ impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
             .resolve_priced_tokens(collateral_addresses)
             .await
             .context("Could not resolve collateral USD prices")?;
-
-        let collateral_usd_price = remove_nested!(
+        let resolved_collateral_prices = remove_nested!(
             resolved_collateral_prices,
             chain_type,
-            chain_id,
-            self.collateral
-        )
-        .with_context(|| {
-            format!(
-                "No resolved USD price found for collateral {} in chain with type {} and id {}",
-                self.collateral, chain_type, chain_id
-            )
-        })?
-        .usd_price;
+            chain_id
+        ).with_context(|| format!("No resolved USD prices found for chain with type {chain_type} and id {chain_id}"))?;
+
+        let collateral_usd_price = get_nested!(resolved_collateral_prices, self.collateral)
+            .with_context(|| {
+                format!(
+                    "No resolved USD price found for collateral {} in chain with type {} and id {}",
+                    self.collateral, chain_type, chain_id
+                )
+            })?
+            .usd_price;
 
         if distribution_period.needs_initialization {
             campaign.updated_at = Some(campaign.from);
@@ -130,8 +128,8 @@ impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
         for (account, net_position) in net_positions {
             let mut usd_net_supply = net_position.supply * collateral_usd_price;
             for (token, debt) in net_position.debts {
-                let usd_price = remove_nested!(resolved_collateral_prices, chain_type, chain_id, token)
-                    .with_context(|| 
+                let usd_price = get_nested!(resolved_collateral_prices, token)
+                    .with_context(||
                         format!("No resolved USD price found for blacklisted cross borrow collateral with address {token} in chain with type {chain_type} and id {chain_id}")
                     )?
                     .usd_price;
