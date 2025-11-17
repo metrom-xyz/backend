@@ -113,6 +113,7 @@ pub enum ExtendedCampaignTarget {
     },
     TurtleClub {
         id: String,
+        campaign_id: String,
         name: String,
         description: String,
         campaign_icon_url: String,

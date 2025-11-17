@@ -122,6 +122,8 @@ pub enum ProcessedCampaignTargetPayload {
     TurtleClub {
         /// The vault's id
         id: String,
+        /// The campaign's id
+        campaign_id: String,
         /// The vault's name
         name: String,
         /// The vault's description
@@ -585,6 +587,7 @@ fn process_target(
         }
         ExtendedCampaignTarget::TurtleClub {
             id,
+            campaign_id,
             name,
             description,
             campaign_icon_url,
@@ -592,6 +595,7 @@ fn process_target(
         } => {
             ProcessedCampaignTargetPayload::TurtleClub {
                 id,
+                campaign_id,
                 name,
                 description,
                 campaign_icon_url,

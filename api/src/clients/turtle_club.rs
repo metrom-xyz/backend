@@ -63,6 +63,7 @@ struct TurtleClubVault {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TurtleClubCampaignAndVaults {
+    id: String,
     name: String,
     icon_url: String,
 }
@@ -331,6 +332,7 @@ impl TurtleClubApiClient {
             snapshotted_at: None,
             target: ExtendedCampaignTarget::TurtleClub {
                 id: vault.id,
+                campaign_id: campaign.id.clone(),
                 name: vault.name,
                 description: vault.description,
                 campaign_icon_url: campaign.icon_url.clone(),
