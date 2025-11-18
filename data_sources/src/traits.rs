@@ -12,6 +12,7 @@ pub mod fungible_assets;
 pub mod gmx_v1;
 pub mod liquity_v2;
 pub mod metrom;
+pub mod multisigs;
 
 #[async_trait::async_trait]
 pub trait DataSource: Send + Sync + 'static {

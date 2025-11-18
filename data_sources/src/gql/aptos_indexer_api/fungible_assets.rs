@@ -7,10 +7,7 @@ use alloy::{
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
-use metrom_commons::types::{
-    address::{Address, B256Address},
-    positions::BaseWeightedPosition,
-};
+use metrom_commons::types::address::{Address, B256Address};
 
 use crate::{
     gql::{
@@ -18,7 +15,10 @@ use crate::{
         aptos_indexer_api::{AptosIndexerApiClient, utils::check_processor_ready},
         aptos_indexer_api_schema as schema,
     },
-    traits::{DataSource, fungible_assets::FungibleAssetsDataSource},
+    traits::{
+        DataSource,
+        fungible_assets::{FungibleAssetsDataSource, FungibleAssetsPosition},
+    },
 };
 
 pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
@@ -147,10 +147,10 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
     async fn fetch_current_positions(
         &self,
         asset: Address,
-    ) -> anyhow::Result<Vec<BaseWeightedPosition>> {
+    ) -> anyhow::Result<HashMap<Address, FungibleAssetsPosition>> {
         let asset_type_v2: String = asset.encode_hex_with_prefix();
 
-        let mut balances: HashMap<Address, U256> = HashMap::new();
+        let mut positions: HashMap<Address, FungibleAssetsPosition> = HashMap::new();
 
         let mut page_index = 0;
         loop {
@@ -185,7 +185,13 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
                     .try_into()
                     .context("Could not convert balance's amount to U256")?;
 
-                *balances.entry(owner_address).or_default() += amount;
+                positions
+                    .entry(owner_address)
+                    .or_insert_with(|| FungibleAssetsPosition {
+                        is_contract: false,
+                        balance: U256::ZERO,
+                    })
+                    .balance += amount;
             }
 
             if should_break {
@@ -193,16 +199,6 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
             }
 
             page_index += 1;
-        }
-
-        let mut positions = vec![];
-        for (address, balance) in balances {
-            positions.push(BaseWeightedPosition::new_non_negative(
-                address.into(),
-                address,
-                balance,
-                None,
-            ));
         }
 
         Ok(positions)

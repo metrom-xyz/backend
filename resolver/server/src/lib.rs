@@ -24,7 +24,8 @@ use crate::{
     db::Db,
     resolvers::{
         aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
-        defillama::DefiLlamaResolver, prices::PricesResolver, tokens::TokensResolver,
+        defillama::DefiLlamaResolver, multisigs::MultisigsResolver, prices::PricesResolver,
+        tokens::TokensResolver,
     },
     types::{CallContext, ChainCallContext, Config, Resolvers},
 };
@@ -111,6 +112,15 @@ pub async fn start() {
                     .expect("Could not add fungible assets data source");
             }
 
+            if let Some(sources) = chain_config.data_sources.multisigs {
+                for source in sources {
+                    data_sources_builder
+                        .with_multisigs(chain_type, chain_id, source)
+                        .await
+                        .expect("Could not add multisigs data source");
+                }
+            }
+
             let data_sources = Arc::new(data_sources_builder.build());
 
             let amm_resolver = AmmResolver::new(
@@ -162,6 +172,9 @@ pub async fn start() {
                 data_sources.clone(),
             );
 
+            let multisigs_resolver =
+                MultisigsResolver::new(chain_type, chain_id, db.clone(), data_sources.clone());
+
             call_context.entry(chain_type).or_default().insert(
                 chain_id,
                 ChainCallContext {
@@ -182,6 +195,7 @@ pub async fn start() {
                         gmx_v1: gmx_v1_resolver,
                         aave_v3: aave_v3_resolver,
                         tokens: tokens_resolver,
+                        multisigs: multisigs_resolver,
                     },
                 },
             );
@@ -331,6 +345,14 @@ pub async fn start() {
         .and(warp::path!("blocks" / ChainType / i32 / i64))
         .and_then(routes::blocks::resolve_at);
 
+    let multisigs_resolver = v1_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("multisigs"))
+        .and(warp::body::json())
+        .and_then(routes::multisigs::resolve);
+
     warp::serve(
         tokens_resolver
             .or(prices_resolver)
@@ -347,6 +369,7 @@ pub async fn start() {
             .or(aave_v3_usd_net_supplies_resolver)
             .or(latest_safe_blocks_resolver)
             .or(blocks_at_timestamp_resolver)
+            .or(multisigs_resolver)
             .recover(handle_rejection)
             .with(trace_route()),
     )

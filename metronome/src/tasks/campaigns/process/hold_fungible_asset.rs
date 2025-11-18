@@ -1,8 +1,11 @@
+use std::collections::HashSet;
+
 use alloy::{hex::ToHexExt, primitives::U256};
 use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
+        address::Address,
         campaign_target::{CampaignTarget, HoldFungibleAssetTarget},
         positions::{BaseWeightedPosition, BaseWeightedPositions},
     },
@@ -19,6 +22,8 @@ use crate::{
 };
 
 use super::distributor::Distributor;
+
+const ACCOUNTS_CHUNK_SIZE: usize = 200;
 
 impl DistributablePosition<HoldFungibleAssetTarget, 1> for BaseWeightedPosition {
     fn weights(
@@ -50,6 +55,7 @@ impl CampaignProcessor<()> for HoldFungibleAssetTarget {
             distribution_period,
             data_sources_registry,
             mut campaign,
+            resolver_client,
             ..
         } = context;
 
@@ -74,9 +80,44 @@ impl CampaignProcessor<()> for HoldFungibleAssetTarget {
             campaign.updated_at = Some(campaign.from);
         };
 
-        let positions: BaseWeightedPositions = data_source
-            .fetch_current_positions(self.asset)
-            .await?
+        let mut holders = data_source.fetch_current_positions(self.asset).await?;
+
+        let mut contracts = vec![];
+        for (account, position) in &holders {
+            if position.is_contract {
+                contracts.push(*account);
+            }
+        }
+
+        let chunks: Vec<HashSet<Address>> = contracts
+            .chunks(ACCOUNTS_CHUNK_SIZE)
+            .map(|contracts| contracts.iter().cloned().collect())
+            .collect();
+        for chunk in chunks {
+            let resolved = resolver_client
+                .resolve_multisigs_in_chain(chain_type, chain_id, chunk)
+                .await
+                .context("Could not resolve chunked multisigs status")?;
+
+            // if the contract is not a multisig, we remove it from the holders list
+            for (contract, multisig) in resolved {
+                if !multisig {
+                    holders.remove(&contract);
+                }
+            }
+        }
+
+        let positions: BaseWeightedPositions = holders
+            .into_iter()
+            .map(|(account, position)| {
+                BaseWeightedPosition::new_non_negative(
+                    account.into(),
+                    account,
+                    position.balance,
+                    None,
+                )
+            })
+            .collect::<Vec<BaseWeightedPosition>>()
             .into();
 
         let ProcessedWhitelistAndBlacklist {

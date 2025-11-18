@@ -4,6 +4,7 @@ pub mod coingecko;
 pub mod defillama;
 pub mod gmx_v1;
 pub mod liquity_v2;
+pub mod multisigs;
 pub mod prices;
 pub mod tokens;
 mod utils;

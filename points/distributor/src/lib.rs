@@ -104,7 +104,7 @@ pub async fn start() {
 
             for (slug, source) in chain_config.data_sources.curves.into_iter() {
                 curves_registry.insert(slug.clone(), match source {
-                    DataSourceConfig::Subgraph { url } => Box::new(CurveSubgraphClient::new(url).unwrap_or_else(|err| {
+                    DataSourceConfig::Api { url, .. } => Box::new(CurveSubgraphClient::new(url).unwrap_or_else(|err| {
                         panic!(
                             "Could not add Curve with slug {slug} to Curves registry: {err:?}"
                         )

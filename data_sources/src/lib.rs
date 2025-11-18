@@ -3,6 +3,7 @@ mod blockscout;
 mod clients;
 mod gql;
 pub mod registry;
+mod safe_api;
 pub mod traits;
 mod utils;
 

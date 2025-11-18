@@ -38,6 +38,7 @@ use crate::{
         liquity_v2::LiquityV2SubgraphClient,
         metrom::MetromSubgraphClient,
     },
+    safe_api::SafeApiClient,
     traits::{
         aave_v3::AaveV3DataSource,
         alm::AlmDataSource,
@@ -53,6 +54,7 @@ use crate::{
         gmx_v1::GmxV1DataSource,
         liquity_v2::LiquityV2DataSource,
         metrom::MetromDataSource,
+        multisigs::MultisigsDataSource,
     },
 };
 
@@ -60,20 +62,13 @@ use crate::{
 #[serde(tag = "type")]
 #[serde(rename_all = "kebab-case")]
 pub enum DataSourceConfig {
-    Subgraph {
+    Api {
         url: String,
+        api_key: Option<String>,
     },
-    AptosIndexer {
+    Db {
         db_connection_string: String,
         db_ca_certificate_path: Option<String>,
-    },
-    AptosIndexerApi {
-        url: String,
-        api_token: String,
-    },
-    Blockscout {
-        url: String,
-        api_token: Option<String>,
     },
 }
 
@@ -99,6 +94,8 @@ pub struct DexDataSourceConfig {
 pub enum DataSourcesRegistryBuilderError {
     #[error("Unsupported data source type")]
     Unsupported,
+    #[error("Missing API key")]
+    MissingApiKey,
     #[error("Could not build GQL client")]
     GqlClient(#[from] GqlClientError),
     #[error("Could not build Reqwest client")]
@@ -133,6 +130,7 @@ pub struct DataSourcesRegistryBuilder {
     aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
     bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
     fungible_assets: ByChainTypeAndId<Box<dyn FungibleAssetsDataSource>>,
+    multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
 }
 
 impl DataSourcesRegistryBuilder {
@@ -145,10 +143,10 @@ impl DataSourcesRegistryBuilder {
         self.metrom.entry(chain_type).or_default().insert(
             chain_id,
             match source {
-                DataSourceConfig::Subgraph { url } => {
+                DataSourceConfig::Api { url, .. } => {
                     Some(Box::new(MetromSubgraphClient::new(url)?))
                 }
-                DataSourceConfig::AptosIndexer {
+                DataSourceConfig::Db {
                     db_connection_string,
                     db_ca_certificate_path,
                 } => Some(Box::new(
@@ -159,9 +157,6 @@ impl DataSourcesRegistryBuilder {
                     )
                     .await?,
                 )),
-                DataSourceConfig::AptosIndexerApi { .. } | DataSourceConfig::Blockscout { .. } => {
-                    return Err(DataSourcesRegistryBuilderError::Unsupported);
-                }
             },
         );
         Ok(())
@@ -175,10 +170,8 @@ impl DataSourcesRegistryBuilder {
         source: DexDataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let url = match source.source {
-            DataSourceConfig::Subgraph { url } => url,
-            DataSourceConfig::AptosIndexer { .. }
-            | DataSourceConfig::AptosIndexerApi { .. }
-            | DataSourceConfig::Blockscout { .. } => {
+            DataSourceConfig::Api { url, .. } => url,
+            DataSourceConfig::Db { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
         };
@@ -194,10 +187,8 @@ impl DataSourcesRegistryBuilder {
         if let Some(sources) = source.alms {
             for (alm, source) in sources.into_iter() {
                 let url = match source {
-                    DataSourceConfig::Subgraph { url } => url,
-                    DataSourceConfig::AptosIndexer { .. }
-                    | DataSourceConfig::AptosIndexerApi { .. }
-                    | DataSourceConfig::Blockscout { .. } => {
+                    DataSourceConfig::Api { url, .. } => url,
+                    DataSourceConfig::Db { .. } => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
                 };
@@ -371,10 +362,8 @@ impl DataSourcesRegistryBuilder {
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let url = match source {
-            DataSourceConfig::Subgraph { url } => url,
-            DataSourceConfig::AptosIndexer { .. }
-            | DataSourceConfig::Blockscout { .. }
-            | DataSourceConfig::AptosIndexerApi { .. } => {
+            DataSourceConfig::Api { url, .. } => url,
+            DataSourceConfig::Db { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
         };
@@ -405,12 +394,10 @@ impl DataSourcesRegistryBuilder {
             .insert(
                 brand.clone(),
                 match source {
-                    DataSourceConfig::Subgraph { url } => {
+                    DataSourceConfig::Api { url, .. } => {
                         Box::new(LiquityV2SubgraphClient::new(url)?)
                     }
-                    DataSourceConfig::AptosIndexer { .. }
-                    | DataSourceConfig::AptosIndexerApi { .. }
-                    | DataSourceConfig::Blockscout { .. } => {
+                    DataSourceConfig::Db { .. } => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
                 },
@@ -434,10 +421,8 @@ impl DataSourcesRegistryBuilder {
             .insert(
                 brand.clone(),
                 match source {
-                    DataSourceConfig::Subgraph { url } => Box::new(GmxV1SubgraphClient::new(url)?),
-                    DataSourceConfig::AptosIndexer { .. }
-                    | DataSourceConfig::AptosIndexerApi { .. }
-                    | DataSourceConfig::Blockscout { .. } => {
+                    DataSourceConfig::Api { url, .. } => Box::new(GmxV1SubgraphClient::new(url)?),
+                    DataSourceConfig::Db { .. } => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
                 },
@@ -461,7 +446,7 @@ impl DataSourcesRegistryBuilder {
             .insert(
                 brand,
                 match source {
-                    DataSourceConfig::AptosIndexer {
+                    DataSourceConfig::Db {
                         db_connection_string,
                         db_ca_certificate_path,
                     } => Box::new(
@@ -472,9 +457,7 @@ impl DataSourcesRegistryBuilder {
                         )
                         .await?,
                     ),
-                    DataSourceConfig::Subgraph { .. }
-                    | DataSourceConfig::AptosIndexerApi { .. }
-                    | DataSourceConfig::Blockscout { .. } => {
+                    DataSourceConfig::Api { .. } => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
                 },
@@ -498,7 +481,7 @@ impl DataSourcesRegistryBuilder {
             .or_default();
 
         match source {
-            DataSourceConfig::AptosIndexer {
+            DataSourceConfig::Db {
                 db_connection_string,
                 db_ca_certificate_path,
             } => {
@@ -514,9 +497,7 @@ impl DataSourcesRegistryBuilder {
                     ),
                 );
             }
-            DataSourceConfig::Subgraph { .. }
-            | DataSourceConfig::AptosIndexerApi { .. }
-            | DataSourceConfig::Blockscout { .. } => {
+            DataSourceConfig::Api { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
         };
@@ -531,13 +512,14 @@ impl DataSourcesRegistryBuilder {
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let data_source: Box<dyn FungibleAssetsDataSource> = match source {
-            DataSourceConfig::AptosIndexerApi { url, api_token } => {
-                Box::new(AptosIndexerApiClient::new(url, api_token)?)
-            }
-            DataSourceConfig::Blockscout { url, api_token } => {
-                Box::new(BlockscoutApiClient::new(url, api_token)?)
-            }
-            DataSourceConfig::Subgraph { .. } | DataSourceConfig::AptosIndexer { .. } => {
+            DataSourceConfig::Api { url, api_key } => match chain_type {
+                ChainType::Evm => Box::new(BlockscoutApiClient::new(url, api_key)?),
+                ChainType::Aptos => Box::new(AptosIndexerApiClient::new(
+                    url,
+                    api_key.ok_or(DataSourcesRegistryBuilderError::MissingApiKey)?,
+                )?),
+            },
+            DataSourceConfig::Db { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
         };
@@ -546,6 +528,32 @@ impl DataSourcesRegistryBuilder {
             .entry(chain_type)
             .or_default()
             .insert(chain_id, data_source);
+
+        Ok(())
+    }
+
+    pub async fn with_multisigs(
+        &mut self,
+        chain_type: ChainType,
+        chain_id: i32,
+        source: DataSourceConfig,
+    ) -> Result<(), DataSourcesRegistryBuilderError> {
+        let data_source: Box<dyn MultisigsDataSource> = match source {
+            DataSourceConfig::Api { url, api_key } => Box::new(SafeApiClient::new(
+                url,
+                api_key.ok_or(DataSourcesRegistryBuilderError::MissingApiKey)?,
+            )?),
+            DataSourceConfig::Db { .. } => {
+                return Err(DataSourcesRegistryBuilderError::Unsupported);
+            }
+        };
+
+        self.multisigs
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default()
+            .push(data_source);
 
         Ok(())
     }
@@ -559,6 +567,7 @@ impl DataSourcesRegistryBuilder {
             aave_v3s: self.aave_v3s,
             bridges: self.bridges,
             fungible_assets: self.fungible_assets,
+            multisigs: self.multisigs,
         }
     }
 }
@@ -591,6 +600,7 @@ pub struct DataSourcesRegistry {
     pub aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
     pub bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
     pub fungible_assets: ByChainTypeAndId<Box<dyn FungibleAssetsDataSource>>,
+    pub multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
 }
 
 impl DataSourcesRegistry {
@@ -602,6 +612,7 @@ impl DataSourcesRegistry {
         aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
         bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
         fungible_assets: ByChainTypeAndId<Box<dyn FungibleAssetsDataSource>>,
+        multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
     ) -> Self {
         Self {
             metrom,
@@ -611,6 +622,7 @@ impl DataSourcesRegistry {
             aave_v3s,
             bridges,
             fungible_assets,
+            multisigs,
         }
     }
 
@@ -735,6 +747,20 @@ impl DataSourcesRegistry {
             LazyLock::new(HashMap::new);
 
         self.bridges
+            .get(&chain_type)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .unwrap_or(&*EMPTY)
+            .iter()
+    }
+
+    pub fn multisigs(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> impl Iterator<Item = &Box<dyn MultisigsDataSource>> {
+        static EMPTY: LazyLock<Vec<Box<dyn MultisigsDataSource>>> = LazyLock::new(Vec::new);
+
+        self.multisigs
             .get(&chain_type)
             .and_then(|by_chain_type| by_chain_type.get(&chain_id))
             .unwrap_or(&*EMPTY)

@@ -1,9 +1,8 @@
+use std::collections::HashMap;
+
 use alloy::primitives::{U256, address, b256};
 use chrono::NaiveDateTime;
-use metrom_commons::types::{
-    address::{Address, B256Address},
-    positions::BaseWeightedPosition,
-};
+use metrom_commons::types::address::{Address, B256Address};
 
 use crate::traits::DataSource;
 
@@ -18,12 +17,17 @@ pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 4] = [
     ))),
 ];
 
+pub struct FungibleAssetsPosition {
+    pub is_contract: bool,
+    pub balance: U256,
+}
+
 #[async_trait::async_trait]
 pub trait FungibleAssetsDataSource: DataSource {
     async fn fetch_current_positions(
         &self,
         asset: Address,
-    ) -> anyhow::Result<Vec<BaseWeightedPosition>>;
+    ) -> anyhow::Result<HashMap<Address, FungibleAssetsPosition>>;
 
     async fn fetch_total_supply(&self, asset: Address) -> anyhow::Result<U256>;
 }
@@ -36,7 +40,7 @@ mockall::mock! {
         async fn fetch_current_positions(
             &self,
             asset: Address,
-        ) -> anyhow::Result<Vec<BaseWeightedPosition>>;
+        ) -> anyhow::Result<HashMap<Address, FungibleAssetsPosition>>;
 
         async fn fetch_total_supply(&self, asset: Address) -> anyhow::Result<U256>;
     }

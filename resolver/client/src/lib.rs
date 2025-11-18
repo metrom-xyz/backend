@@ -1007,6 +1007,22 @@ impl ResolverClient {
             .await
     }
 
+    pub async fn resolve_multisigs_in_chain(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        addresses: HashSet<Address>,
+    ) -> Result<HashMap<Address, bool>, ResolveError> {
+        self.resolve_single::<_, HashMap<Address, bool>, ()>(
+            "multisigs",
+            chain_type,
+            chain_id,
+            addresses,
+            None::<()>,
+        )
+        .await
+    }
+
     pub async fn resolve_latest_safe_block(
         &self,
         chain_type: ChainType,

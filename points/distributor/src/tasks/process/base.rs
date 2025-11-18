@@ -471,6 +471,7 @@ mod test {
                 HashMap::new(),
                 HashMap::new(),
                 HashMap::new(),
+                HashMap::new(),
             );
 
             let mut processed = process_base_campaign(
