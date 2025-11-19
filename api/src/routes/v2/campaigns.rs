@@ -182,9 +182,9 @@ pub struct ProcessedFixedPoints {
 }
 
 #[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[serde(tag = "type")]
+#[serde(tag = "type", rename_all = "kebab-case")]
 pub enum ProcessedBoosting {
+    #[serde(rename_all = "camelCase")]
     LiquidityLand {
         /// The Liquidity Land endpoint listing the boosted accounts
         endpoint: String,
