@@ -1,6 +1,6 @@
 [package]
 name = "metrom-metronome"
-version = "1.73.8"
+version = "1.73.9"
 edition.workspace = true
 rust-version.workspace = true
 
