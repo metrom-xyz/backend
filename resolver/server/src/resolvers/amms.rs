@@ -349,7 +349,7 @@ impl AmmResolver {
 
     // TODO: this is only partially right... to do this properly, we should also fetch the currently
     // active pool's tick and check if the fetched position's are currently active, and filter out
-    //inactive positions. When this is implemented the name of the function should change too
+    // inactive positions. When this is implemented the name of the function should change too
     pub async fn resolve_liquidities_by_addresses(
         &self,
         addresses_by_pool: HashMap<AmmPoolId, HashSet<Address>>,
@@ -399,21 +399,15 @@ impl AmmResolver {
 
         let mut resolved = HashMap::new();
         while let Some(result) = futures.next().await {
-            let (pool_id, liquidities_by_owner) = unwrap_or_api_error!(
-                result,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not fetch liquidities by owners from data source on chain with type {} and id {}",
-                self.chain_type,
-                self.chain_id
-            );
+            if let Ok((pool_id, liquidities_by_owner)) = result {
+                for (address, liquidity) in &liquidities_by_owner {
+                    self.liquidities_by_addresses_cache
+                        .insert((pool_id, *address), *liquidity)
+                        .await;
+                }
 
-            for (address, liquidity) in &liquidities_by_owner {
-                self.liquidities_by_addresses_cache
-                    .insert((pool_id, *address), *liquidity)
-                    .await;
+                resolved.insert(pool_id, liquidities_by_owner);
             }
-
-            resolved.insert(pool_id, liquidities_by_owner);
         }
 
         Ok(resolved)
@@ -472,34 +466,29 @@ impl AmmResolver {
         }
 
         while let Some(result) = futures.next().await {
-            let (pool_id, active_tick_and_liquidity_in_range) = unwrap_or_api_error!(
-                result,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not fetch liquidities by ranges from data source on chain with type {} and id {}",
-                self.chain_type,
-                self.chain_id
-            );
+            if let Ok((pool_id, active_tick_and_liquidity_in_range)) = result {
+                self.active_ticks_cache
+                    .insert(pool_id, active_tick_and_liquidity_in_range.active_tick)
+                    .await;
+                self.liquidities_by_ranges_cache
+                    .insert(
+                        (
+                            pool_id,
+                            active_tick_and_liquidity_in_range.liquidity_in_range.from,
+                            active_tick_and_liquidity_in_range.liquidity_in_range.to,
+                        ),
+                        active_tick_and_liquidity_in_range,
+                    )
+                    .await;
 
-            self.active_ticks_cache
-                .insert(pool_id, active_tick_and_liquidity_in_range.active_tick)
-                .await;
-            self.liquidities_by_ranges_cache
-                .insert(
-                    (
-                        pool_id,
-                        active_tick_and_liquidity_in_range.liquidity_in_range.from,
-                        active_tick_and_liquidity_in_range.liquidity_in_range.to,
-                    ),
+                resolved.entry(pool_id).or_default().insert(
+                    TickRange {
+                        from: active_tick_and_liquidity_in_range.liquidity_in_range.from,
+                        to: active_tick_and_liquidity_in_range.liquidity_in_range.to,
+                    },
                     active_tick_and_liquidity_in_range,
-                )
-                .await;
-            resolved.entry(pool_id).or_default().insert(
-                TickRange {
-                    from: active_tick_and_liquidity_in_range.liquidity_in_range.from,
-                    to: active_tick_and_liquidity_in_range.liquidity_in_range.to,
-                },
-                active_tick_and_liquidity_in_range,
-            );
+                );
+            }
         }
 
         Ok(resolved)
@@ -599,24 +588,19 @@ impl AmmResolver {
         }
 
         while let Some(result) = futures.next().await {
-            let (pool_id, lower_tick, upper_tick, ticks) = unwrap_or_api_error!(
-                result,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not fetch ticks in ranges from data source on chain with type {} and id {}",
-                self.chain_type,
-                self.chain_id
-            );
+            if let Ok((pool_id, lower_tick, upper_tick, ticks)) = result {
+                self.ticks_in_ranges_cache
+                    .insert((pool_id, lower_tick, upper_tick), ticks.clone())
+                    .await;
 
-            self.ticks_in_ranges_cache
-                .insert((pool_id, lower_tick, upper_tick), ticks.clone())
-                .await;
-            resolved.entry(pool_id).or_default().insert(
-                TickRange {
-                    from: lower_tick,
-                    to: upper_tick,
-                },
-                ticks,
-            );
+                resolved.entry(pool_id).or_default().insert(
+                    TickRange {
+                        from: lower_tick,
+                        to: upper_tick,
+                    },
+                    ticks,
+                );
+            }
         }
 
         Ok(resolved)
