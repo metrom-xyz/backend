@@ -4962,7 +4962,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-server"
-version = "2.57.20"
+version = "2.57.21"
 dependencies = [
  "alloy",
  "anyhow",
