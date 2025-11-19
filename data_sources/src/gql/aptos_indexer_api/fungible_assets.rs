@@ -285,23 +285,12 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
 #[cfg(test)]
 mod test {
     use cynic::GraphQlResponse;
-    use serde_json::json;
 
     use super::*;
 
     #[test]
     pub fn test_deser_numeric() {
-        let json = json!({
-            "data": {
-                "fungible_asset_metadata": [
-                    {
-                        "asset_type":"0x000000000000000000000000000000000000000000000000000000000000000a",
-                        "supply_v2": 2925315509213196u128
-                    }
-                ]
-            }
-        })
-        .to_string();
+        let json = "{ \"data\": { \"fungible_asset_metadata\": [{ \"asset_type\":\"0x000000000000000000000000000000000000000000000000000000000000000a\", \"supply_v2\": 29253155092627701401 }] } }";
         let deser: GraphQlResponse<CurrentFungibleAssetSuppliesQuery> =
             serde_json::from_str(&json).unwrap();
         let data = deser.data.unwrap();
@@ -313,7 +302,7 @@ mod test {
         );
         assert_eq!(
             data.supply_v2.unwrap().0,
-            "2925315509213196".parse::<U256>().unwrap()
+            "29253155092627701401".parse::<U256>().unwrap()
         );
     }
 }

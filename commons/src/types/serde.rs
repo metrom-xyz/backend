@@ -138,11 +138,26 @@ impl<'de> serde::Deserialize<'de> for SerdeU256Native {
     where
         D: serde::Deserializer<'de>,
     {
-        match serde_json::Value::deserialize(deserializer)? {
-            serde_json::Value::Number(value) => U256::from_str_radix(&value.to_string(), 10)
-                .map(Self)
-                .map_err(serde::de::Error::custom),
-            _ => Err(serde::de::Error::custom("expected number for U256 native")),
+        struct Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = SerdeU256Native;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("an integer string")
+            }
+
+            fn visit_u128<E>(self, value: u128) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(SerdeU256Native(
+                    U256::from_str_radix(&value.to_string(), 10)
+                        .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))?,
+                ))
+            }
         }
+
+        deserializer.deserialize_u128(Visitor)
     }
 }
