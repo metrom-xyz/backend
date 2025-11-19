@@ -172,6 +172,7 @@ pub struct ProcessedRewards {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedFixedPoints {
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = String, example = "50000000")]
     /// The daily points amount distributed per 1k of capital provided
     pub daily_per_1k: Option<f64>,
@@ -196,6 +197,7 @@ pub enum ProcessedBoosting {
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedDynamicPoints {
     #[schema(value_type = String, example = "50000000")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     /// The daily points amount distributed per 1k of capital provided
     pub daily_per_1k: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
