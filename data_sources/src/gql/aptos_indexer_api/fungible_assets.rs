@@ -61,7 +61,7 @@ struct CurrentFungibleAssetBalancesQuery {
         limit: $limit,
         offset: $offset,
         order_by: { storage_id: asc },
-        where: { asset_type_v2: { _eq: $asset_type_v2 }, amount: { _gt: 0 } }
+        where: { asset_type_v2: { _eq: $asset_type_v2 }, amount: { _gt: 0u128 } }
     )]
     #[cynic(rename = "current_fungible_asset_balances")]
     current_fungible_asset_balances: Vec<CurrentFungibleAssetBalance>,
@@ -102,7 +102,7 @@ struct CurrentFungibleAssetBlacklistedBalancesQuery {
             storage_id: { _gt: $last_storage_id },
             asset_type_v2: { _eq: $asset_type_v2 },
             owner_address: { _in: $blacklisted_addresses },
-            amount: { _gt: 0 }
+            amount: { _gt: 0u128 }
         }
     )]
     #[cynic(rename = "current_fungible_asset_balances")]
@@ -115,7 +115,7 @@ struct CurrentFungibleAssetSupply {
     #[cynic(rename = "asset_type")]
     asset_type: String,
     #[cynic(rename = "supply_v2")]
-    supply_v2: Option<u64>,
+    supply_v2: Option<u128>,
 }
 
 #[derive(QueryVariables, Debug)]

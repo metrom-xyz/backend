@@ -85,5 +85,5 @@ impl_subgraph_scalars!(swaps_subgraph_schema);
 impl_subgraph_scalars!(ichi_subgraph_schema);
 
 cynic::impl_scalar!(u64, aptos_indexer_api_schema::numeric);
-cynic::impl_scalar!(u128, aptos_indexer_api_schema::bigint);
+cynic::impl_scalar!(u128, aptos_indexer_api_schema::numeric);
 cynic::impl_scalar!(NaiveDateTime, aptos_indexer_api_schema::timestamp);
