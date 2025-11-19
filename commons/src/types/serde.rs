@@ -129,3 +129,20 @@ impl_serde_type! {
     de: <f64 as FromStr>::from_str,
     derives: Debug, Clone, Copy
 }
+
+#[derive(Debug, Clone, Copy)]
+pub struct SerdeU256Native(pub U256);
+
+impl<'de> serde::Deserialize<'de> for SerdeU256Native {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        match serde_json::Value::deserialize(deserializer)? {
+            serde_json::Value::Number(value) => U256::from_str_radix(&value.to_string(), 10)
+                .map(Self)
+                .map_err(serde::de::Error::custom),
+            _ => Err(serde::de::Error::custom("expected number for U256 native")),
+        }
+    }
+}

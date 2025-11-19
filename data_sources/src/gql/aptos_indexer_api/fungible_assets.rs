@@ -7,7 +7,10 @@ use alloy::{
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
-use metrom_commons::types::address::{Address, B256Address};
+use metrom_commons::types::{
+    address::{Address, B256Address},
+    serde::SerdeU256Native,
+};
 
 use crate::{
     gql::{
@@ -40,7 +43,7 @@ pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
 struct CurrentFungibleAssetBalance {
     #[cynic(rename = "owner_address")]
     owner_address: String,
-    amount: U256,
+    amount: SerdeU256Native,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -77,7 +80,7 @@ struct CurrentFungibleAssetBalancesQuery {
 struct CurrentFungibleAssetBlacklistedBalance {
     #[cynic(rename = "storage_id")]
     storage_id: String,
-    amount: U256,
+    amount: SerdeU256Native,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -115,7 +118,7 @@ struct CurrentFungibleAssetSupply {
     #[cynic(rename = "asset_type")]
     asset_type: String,
     #[cynic(rename = "supply_v2")]
-    supply_v2: Option<U256>,
+    supply_v2: Option<SerdeU256Native>,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -182,6 +185,7 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
 
                 let amount: U256 = fetched_balance
                     .amount
+                    .0
                     .try_into()
                     .context("Could not convert balance's amount to U256")?;
 
@@ -237,6 +241,7 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
             for balance in balances.into_iter() {
                 let amount: U256 = balance
                     .amount
+                    .0
                     .try_into()
                     .context("Could not convert balance's amount to U256")?;
 
@@ -269,6 +274,7 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
         let amount: U256 = fetched_supply
             .supply_v2
             .with_context(|| format!("No supply returned for asset {asset_address}"))?
+            .0
             .try_into()
             .context("Could not convert asset's supply to U256")?;
 
@@ -278,6 +284,7 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
 
 #[cfg(test)]
 mod test {
+    use cynic::GraphQlResponse;
     use serde_json::json;
 
     use super::*;
@@ -285,15 +292,28 @@ mod test {
     #[test]
     pub fn test_deser_numeric() {
         let json = json!({
-            "asset_type": "foo",
-            "supply_v2": 100000000000u64
+            "data": {
+                "fungible_asset_metadata": [
+                    {
+                        "asset_type":"0x000000000000000000000000000000000000000000000000000000000000000a",
+                        "supply_v2": 2925315509213196u128
+                    }
+                ]
+            }
         })
         .to_string();
-        let deser: CurrentFungibleAssetSupply = serde_json::from_str(&json).unwrap();
-        assert_eq!(deser.asset_type, "foo");
+        let deser: GraphQlResponse<CurrentFungibleAssetSuppliesQuery> =
+            serde_json::from_str(&json).unwrap();
+        let data = deser.data.unwrap();
+        assert_eq!(data.fungible_asset_metadata.len(), 1);
+        let data = data.fungible_asset_metadata.first().unwrap();
         assert_eq!(
-            deser.supply_v2,
-            Some("100000000000".parse::<U256>().unwrap())
+            data.asset_type,
+            "0x000000000000000000000000000000000000000000000000000000000000000a"
+        );
+        assert_eq!(
+            data.supply_v2.unwrap().0,
+            "2925315509213196".parse::<U256>().unwrap()
         );
     }
 }

@@ -6,10 +6,10 @@ pub mod liquity_v2;
 pub mod metrom;
 pub mod utils;
 
-use alloy::primitives::U256;
 use chrono::NaiveDateTime;
 use metrom_commons::types::serde::{
     SerdeAddress, SerdeAmmPoolId, SerdeB256, SerdeBytes, SerdeF64, SerdeI256, SerdeU256,
+    SerdeU256Native,
 };
 
 pub const PAGE_SIZE: usize = 1000;
@@ -86,5 +86,5 @@ impl_subgraph_scalars!(swaps_subgraph_schema);
 impl_subgraph_scalars!(ichi_subgraph_schema);
 
 cynic::impl_scalar!(u64, aptos_indexer_api_schema::numeric);
-cynic::impl_scalar!(U256, aptos_indexer_api_schema::numeric);
+cynic::impl_scalar!(SerdeU256Native, aptos_indexer_api_schema::numeric);
 cynic::impl_scalar!(NaiveDateTime, aptos_indexer_api_schema::timestamp);
