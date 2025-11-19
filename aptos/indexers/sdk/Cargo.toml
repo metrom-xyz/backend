@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "1.0.32", features = ["postgres"] }
+alloy = { version = "1.1.1", features = ["postgres"] }
 anyhow = "1.0.99"
 async-trait = "0.1.88"
 aptos-indexer-processor-sdk = { git = "https://github.com/aptos-labs/aptos-indexer-processor-sdk.git", rev = "aptos-indexer-processor-sdk-v2.1.2", features = [

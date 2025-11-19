@@ -10,7 +10,7 @@ license = "GPL-3.0-or-later"
 utoipa = ["dep:utoipa", "metrom-chain-adapter-commons/utoipa"]
 
 [dependencies]
-alloy = { version = "1.0.32", features = ["std"] }
+alloy = { version = "1.1.1", features = ["std"] }
 metrom-commons = { path = "../../commons", version = "1.41.1" }
 metrom-chain-adapter-commons = { path = "../../chain_adapters/commons", version = "1.0.3" }
 serde = { version = "1.0.225", features = ["derive"] }

@@ -10,7 +10,7 @@ license = "GPL-3.0-or-later"
 utoipa = ["dep:utoipa"]
 
 [dependencies]
-alloy = { version = "1.0.32", features = [
+alloy = { version = "1.1.1", features = [
     "rpc",
     "rpc-client",
     "rpc-types",

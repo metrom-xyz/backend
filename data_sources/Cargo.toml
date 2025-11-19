@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-alloy = "1.0.32"
+alloy = "1.1.1"
 anyhow = "1.0.99"
 async-trait = "0.1.88"
 backoff = { version = "0.4.0", features = ["tokio"] }
