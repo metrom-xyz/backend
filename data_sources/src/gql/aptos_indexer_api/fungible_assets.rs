@@ -48,7 +48,6 @@ struct CurrentFungibleAssetBalancesVariables {
     limit: i32,
     offset: i32,
     asset_type_v2: Option<String>,
-    amount_gt: Option<U256>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -62,7 +61,7 @@ struct CurrentFungibleAssetBalancesQuery {
         limit: $limit,
         offset: $offset,
         order_by: { storage_id: asc },
-        where: { asset_type_v2: { _eq: $asset_type_v2 }, amount: { _gt: $amount_gt } }
+        where: { asset_type_v2: { _eq: $asset_type_v2 }, amount: { _gt: 0u64 } }
     )]
     #[cynic(rename = "current_fungible_asset_balances")]
     current_fungible_asset_balances: Vec<CurrentFungibleAssetBalance>,
@@ -87,7 +86,6 @@ struct CurrentFungibleAssetBlacklistedBalancesVariables {
     asset_type_v2: Option<String>,
     last_storage_id: String,
     blacklisted_addresses: Option<Vec<String>>,
-    amount_gt: Option<U256>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -104,7 +102,7 @@ struct CurrentFungibleAssetBlacklistedBalancesQuery {
             storage_id: { _gt: $last_storage_id },
             asset_type_v2: { _eq: $asset_type_v2 },
             owner_address: { _in: $blacklisted_addresses },
-            amount: { _gt: $amount_gt }
+            amount: { _gt: 0u64 }
         }
     )]
     #[cynic(rename = "current_fungible_asset_balances")]
@@ -163,7 +161,6 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
                         limit: PAGE_SIZE as i32,
                         offset: page_index * PAGE_SIZE as i32,
                         asset_type_v2: Some(asset_type_v2.clone()),
-                        amount_gt: Some(U256::ZERO),
                     },
                 ))
                 .await?
@@ -226,7 +223,6 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
                         last_storage_id,
                         asset_type_v2: Some(asset_type_v2.clone()),
                         blacklisted_addresses: Some(blacklisted_addresses.clone()),
-                        amount_gt: Some(U256::ZERO),
                     },
                 ))
                 .await?
