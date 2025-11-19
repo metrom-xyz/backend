@@ -40,7 +40,7 @@ pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
 struct CurrentFungibleAssetBalance {
     #[cynic(rename = "owner_address")]
     owner_address: String,
-    amount: u64,
+    amount: U256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -48,6 +48,7 @@ struct CurrentFungibleAssetBalancesVariables {
     limit: i32,
     offset: i32,
     asset_type_v2: Option<String>,
+    amount_gt: Option<U256>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -61,7 +62,7 @@ struct CurrentFungibleAssetBalancesQuery {
         limit: $limit,
         offset: $offset,
         order_by: { storage_id: asc },
-        where: { asset_type_v2: { _eq: $asset_type_v2 }, amount: { _gt: 0u128 } }
+        where: { asset_type_v2: { _eq: $asset_type_v2 }, amount: { _gt: $amount_gt } }
     )]
     #[cynic(rename = "current_fungible_asset_balances")]
     current_fungible_asset_balances: Vec<CurrentFungibleAssetBalance>,
@@ -77,7 +78,7 @@ struct CurrentFungibleAssetBalancesQuery {
 struct CurrentFungibleAssetBlacklistedBalance {
     #[cynic(rename = "storage_id")]
     storage_id: String,
-    amount: u64,
+    amount: U256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -86,6 +87,7 @@ struct CurrentFungibleAssetBlacklistedBalancesVariables {
     asset_type_v2: Option<String>,
     last_storage_id: String,
     blacklisted_addresses: Option<Vec<String>>,
+    amount_gt: Option<U256>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -102,7 +104,7 @@ struct CurrentFungibleAssetBlacklistedBalancesQuery {
             storage_id: { _gt: $last_storage_id },
             asset_type_v2: { _eq: $asset_type_v2 },
             owner_address: { _in: $blacklisted_addresses },
-            amount: { _gt: 0u128 }
+            amount: { _gt: $amount_gt }
         }
     )]
     #[cynic(rename = "current_fungible_asset_balances")]
@@ -115,7 +117,7 @@ struct CurrentFungibleAssetSupply {
     #[cynic(rename = "asset_type")]
     asset_type: String,
     #[cynic(rename = "supply_v2")]
-    supply_v2: Option<u128>,
+    supply_v2: Option<U256>,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -161,6 +163,7 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
                         limit: PAGE_SIZE as i32,
                         offset: page_index * PAGE_SIZE as i32,
                         asset_type_v2: Some(asset_type_v2.clone()),
+                        amount_gt: Some(U256::ZERO),
                     },
                 ))
                 .await?
@@ -223,6 +226,7 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
                         last_storage_id,
                         asset_type_v2: Some(asset_type_v2.clone()),
                         blacklisted_addresses: Some(blacklisted_addresses.clone()),
+                        amount_gt: Some(U256::ZERO),
                     },
                 ))
                 .await?
@@ -273,5 +277,27 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
             .context("Could not convert asset's supply to U256")?;
 
         Ok(amount - blacklisted_balance)
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    pub fn test_deser_numeric() {
+        let json = json!({
+            "asset_type": "foo",
+            "supply_v2": 100000000000u64
+        })
+        .to_string();
+        let deser: CurrentFungibleAssetSupply = serde_json::from_str(&json).unwrap();
+        assert_eq!(deser.asset_type, "foo");
+        assert_eq!(
+            deser.supply_v2,
+            Some("100000000000".parse::<U256>().unwrap())
+        );
     }
 }
