@@ -1,0 +1,1 @@
+DROP TABLE liquidity_land_configs;

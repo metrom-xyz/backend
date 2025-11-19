@@ -28,7 +28,7 @@ use warp::{Rejection, Reply};
 
 use crate::{
     db::campaigns::{
-        Campaign, Distributables, ExtendedCampaignTarget, SpecificationWithKpiMeasurement,
+        Boosting, Campaign, Distributables, ExtendedCampaignTarget, SpecificationWithKpiMeasurement,
     },
     types::{call_context::CallContext, utoipa::AmmPoolWithId},
 };
@@ -182,6 +182,18 @@ pub struct ProcessedFixedPoints {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[serde(tag = "type")]
+pub enum ProcessedBoosting {
+    LiquidityLand {
+        /// The Liquidity Land endpoint listing the boosted accounts
+        endpoint: String,
+        /// The boosted multipliers applied to base positions
+        multiplier: f64,
+    },
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ProcessedDynamicPoints {
     #[schema(value_type = String, example = "50000000")]
     /// The daily points amount distributed per 1k of capital provided
@@ -190,6 +202,9 @@ pub struct ProcessedDynamicPoints {
     #[schema(value_type = String, example = "50000000")]
     /// How often points are distributed (in seconds)
     pub distribution_interval_seconds: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The boosting configuration, if any
+    pub boosting: Option<ProcessedBoosting>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -668,6 +683,15 @@ fn process_distributables(
             ProcessedCampaignDistributables::DynamicPoints(ProcessedDynamicPoints {
                 daily_per_1k: points.daily_per_1k,
                 distribution_interval_seconds: points.distribution_interval_seconds,
+                boosting: points.boosting.as_ref().map(|boosting| match boosting {
+                    Boosting::LiquidityLand {
+                        endpoint,
+                        multiplier,
+                    } => ProcessedBoosting::LiquidityLand {
+                        endpoint: endpoint.clone(),
+                        multiplier: *multiplier,
+                    },
+                }),
             }),
             campaign.updated_at,
         ),

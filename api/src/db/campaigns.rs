@@ -92,9 +92,15 @@ pub struct FixedPoints {
 }
 
 #[derive(Debug, Clone)]
+pub enum Boosting {
+    LiquidityLand { endpoint: String, multiplier: f64 },
+}
+
+#[derive(Debug, Clone)]
 pub struct DynamicPoints {
     pub daily_per_1k: Option<f64>,
     pub distribution_interval_seconds: Option<i32>,
+    pub boosting: Option<Boosting>,
 }
 
 #[derive(Debug, Clone)]
@@ -559,6 +565,15 @@ pub fn sorted_points_distributor_campaigns_from_rows(
 
         let daily_per_1k: Option<f64> = row.try_get("daily_points_per_1k")?;
 
+        let boosting = if let Some(endpoint) = row.try_get::<_, Option<String>>("llc_endpoint")? {
+            Some(Boosting::LiquidityLand {
+                endpoint,
+                multiplier: row.try_get("llc_multiplier")?,
+            })
+        } else {
+            None
+        };
+
         campaigns.push(Campaign {
             chain_type,
             chain_id,
@@ -572,6 +587,7 @@ pub fn sorted_points_distributor_campaigns_from_rows(
             distributables: Distributables::DynamicPoints(DynamicPoints {
                 daily_per_1k: daily_per_1k.map(|value| value.round()),
                 distribution_interval_seconds: row.try_get("interval_seconds")?,
+                boosting,
             }),
             apr: None,
             usd_tvl: row.try_get("usd_tvl")?,

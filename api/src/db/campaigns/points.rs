@@ -386,6 +386,8 @@ impl Db {
                     WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW()
                     THEN (86400.0 / c.interval_seconds * c.multiplier * 1000.0)
                 END AS daily_points_per_1k,
+                llc.endpoint AS llc_endpoint,
+                llc.multiplier AS llc_multiplier,
                 alt.dex AS alt_dex,
                 alt.amm AS alt_amm,
                 alt.pool_id AS alt_pool_id,
@@ -408,6 +410,9 @@ impl Db {
                     ORDER BY inserted_at DESC
                     LIMIT 1
                 ) lad ON TRUE
+                LEFT JOIN liquidity_land_configs llc ON c.chain_type = llc.chain_type
+                    AND c.chain_id = llc.chain_id
+                    AND c.brand = llc.brand
                 LEFT JOIN amm_pool_liquidity_targets alt ON c.chain_type = alt.chain_type
                     AND c.chain_id = alt.chain_id
                     AND c.id = alt.campaign_id

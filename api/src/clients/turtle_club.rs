@@ -345,6 +345,7 @@ impl TurtleClubApiClient {
                     Some(daily_per_1k)
                 },
                 distribution_interval_seconds: None,
+                boosting: None,
             }),
             apr: None,
             usd_tvl: if vault.deposit_disabled {

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use alloy::primitives::{Bytes, U256};
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime};
@@ -15,9 +17,6 @@ use metrom_data_sources::traits::amm::full_range_liquidity::{
 use metrom_points_commons::SupportedAmm;
 use tokio_postgres::types::Type;
 
-use crate::types::positions::{
-    BasePositions, ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPoolPositions,
-};
 use crate::{
     constants::DB_MAX_RECORDS_CHUNK_SIZE,
     types::{
@@ -25,10 +24,11 @@ use crate::{
             AmmPoolLiquidityTarget, AmmPoolNetSwapVolumeTarget, Campaign, CampaignTarget,
             GmxV1Target, LiquityCollateralTarget, PriceRange, ProcessedCampaign,
         },
-        config::CampaignConfig,
+        config::{CampaignConfig, LiquidityLandConfig},
         positions::{
-            BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
-            Positions, TokenizedVaultPosition,
+            BasePosition, BasePositions, ConcentratedLiquidityAmmPoolPosition,
+            ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPoolPosition,
+            FullRangeLiquidityAmmPoolPositions, Positions, TokenizedVaultPosition,
         },
     },
     utils::{ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData},
@@ -42,6 +42,13 @@ pub trait Queryable: Send + Sync + 'static {
         chain_type: ChainType,
         chain_id: i32,
         campaigns: Vec<CampaignConfig>,
+    ) -> anyhow::Result<u64>;
+
+    async fn store_liquidity_land_configs(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        liquidity_land_configs: HashMap<String, LiquidityLandConfig>,
     ) -> anyhow::Result<u64>;
 
     async fn get_processable_campaigns(
@@ -503,6 +510,51 @@ impl Queryable for Db {
             .commit()
             .await
             .context("Could not commit transaction")?;
+
+        Ok(stored)
+    }
+
+    async fn store_liquidity_land_configs(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        liquidity_land_configs: HashMap<String, LiquidityLandConfig>,
+    ) -> anyhow::Result<u64> {
+        #[derive(Default)]
+        struct StoreParams {
+            brands: Vec<String>,
+            endpoints: Vec<String>,
+            multipliers: Vec<f64>,
+        }
+
+        let mut params = StoreParams::default();
+
+        for (brand, config) in liquidity_land_configs {
+            params.brands.push(brand);
+            params.endpoints.push(config.endpoint);
+            params.multipliers.push(config.multiplier);
+        }
+
+        let stored = self
+            .0
+            .get()
+            .await?
+            .execute(
+            "INSERT INTO liquidity_land_configs(chain_type, chain_id, brand, \"endpoint\", multiplier)
+            SELECT $1, $2, brand, \"endpoint\", multiplier
+            FROM UNNEST($3::VARCHAR[], $4::VARCHAR[], $5::DOUBLE PRECISION[])
+            AS t(brand, \"endpoint\", multiplier)
+            ON CONFLICT (chain_type, chain_id, brand)
+            DO UPDATE SET \"endpoint\" = EXCLUDED.endpoint, multiplier = EXCLUDED.multiplier",
+            &[
+                &chain_type,
+                &chain_id,
+                &params.brands,
+                &params.endpoints,
+                &params.multipliers,
+            ],
+        )
+        .await.context("Could not store Liquidity Land configs")?;
 
         Ok(stored)
     }

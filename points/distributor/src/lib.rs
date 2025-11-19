@@ -113,11 +113,17 @@ pub async fn start() {
                 });
             }
 
-            let stored = db
+            let stored_campaigns = db
                 .store_campaigns(chain_type, chain_id, chain_config.campaigns)
                 .await
                 .expect("Could not store campaigns to the database");
-            tracing::info!("Stored {stored} new campaigns for chain {chain_id}");
+            let stored_liquidity_land_config = db
+                .store_liquidity_land_configs(chain_type, chain_id, liquidity_land_configs.clone())
+                .await
+                .expect("Could not store campaigns to the database");
+            tracing::info!(
+                "Stored {stored_campaigns} new campaigns and {stored_liquidity_land_config} new Liquidity Land configs for chain {chain_id}"
+            );
 
             tasks.push(
                 CronScheduler::start(
