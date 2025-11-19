@@ -42,7 +42,7 @@ pub fn trace_route() -> warp::log::Log<impl Fn(warp::log::Info<'_>) + Clone> {
 
         // if the status is not found and we have no referer, do not log anything
         let status = info.status();
-        if status.as_u16() == 404 && referer.is_none() {
+        if status.as_u16() == 404 {
             return;
         }
 
