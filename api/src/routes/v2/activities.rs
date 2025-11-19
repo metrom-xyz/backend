@@ -221,9 +221,8 @@ pub async fn get_activities(
         "Could not find any resolved token in chain with type {chain_type} and id {chain_id}"
     );
 
-    // sort activities by timestamp + log index desc
-    // (this info is encoded in the activities's id)
-    raw_activities.sort_by(|a, b| b.id.cmp(&a.id));
+    // sort activities by timestamp desc
+    raw_activities.sort_by(|a, b| b.transaction.timestamp.cmp(&a.transaction.timestamp));
 
     let mut activities = vec![];
     for raw_activity in raw_activities.into_iter() {
