@@ -498,6 +498,12 @@ pub fn sorted_points_distributor_campaigns_from_rows(
             ExtendedCampaignTarget,
             Option<metrom_commons::types::specification::Specification>,
         ) = if let Some(amm) = row.try_get::<_, Option<Amm>>("alt_amm")? {
+            let mut dex: String = row.try_get("alt_dex")?;
+            // specific case handling
+            if dex == "curve-ebusd-usdc-pool" {
+                dex = "curve".into()
+            }
+
             let price_from: Option<i32> = row.try_get("alt_price_from")?;
             let price_to: Option<i32> = row.try_get("alt_price_to")?;
             let price_range = price_from
@@ -515,7 +521,7 @@ pub fn sorted_points_distributor_campaigns_from_rows(
                 ExtendedCampaignTarget::Base(CampaignTarget::AmmPoolLiquidity(
                     AmmPoolLiquidityTarget {
                         amm,
-                        dex: row.try_get("alt_dex")?,
+                        dex,
                         pool: row.try_get("alt_pool_id")?,
                         sqrt_price_x96: None,
                         tick: None,
