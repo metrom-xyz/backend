@@ -6,7 +6,7 @@ use std::{
 use alloy::primitives::B256;
 use chrono::DateTime;
 use metrom_commons::{
-    api_error,
+    api_error, remove_nested,
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
     unwrap_or_api_error,
 };
@@ -202,24 +202,7 @@ pub async fn get_activities(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not resolve unpriced tokens in chain with type {chain_type} and id {chain_id}"
     );
-
-    if tokens.is_empty() {
-        return Ok(warp::reply::json(&Response {
-            tokens: HashMap::new(),
-            activities: vec![],
-        }));
-    }
-
-    let mut tokens = unwrap_or_api_error!(
-        tokens.remove(&chain_type),
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not find any resolved token in chain with type {chain_type}"
-    );
-    let tokens = unwrap_or_api_error!(
-        tokens.remove(&chain_id),
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not find any resolved token in chain with type {chain_type} and id {chain_id}"
-    );
+    let tokens = remove_nested!(tokens, chain_type, chain_id).unwrap_or_default();
 
     // sort activities by timestamp desc
     raw_activities.sort_by(|a, b| b.transaction.timestamp.cmp(&a.transaction.timestamp));
