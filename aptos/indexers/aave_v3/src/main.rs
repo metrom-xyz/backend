@@ -83,13 +83,12 @@ async fn main() -> Result<()> {
                     {
                         handle_reserve_initialized(handler_context)
                             .await
-                            .context("Could not process initialize event")?;
-                    } else if event_type
-                        == context.data.pool_event_signature("token_base::Transfer")
-                    {
-                        handle_transfer(handler_context)
-                            .await
-                            .context("Could not process transfer event")?;
+                            .with_context(|| {
+                                format!(
+                                    "Could not process reserve initialization event on transaction {}",
+                                    transaction.version
+                                )
+                            })?;
                     } else if event_type
                         == context
                             .data
@@ -97,7 +96,21 @@ async fn main() -> Result<()> {
                     {
                         handle_reserve_data_updated(handler_context)
                             .await
-                            .context("Could not process reserve data updated event")?;
+                            .with_context(|| {
+                                format!(
+                                    "Could not process reserve data update event on transaction {}",
+                                    transaction.version
+                                )
+                            })?;
+                    } else if event_type
+                        == context.data.pool_event_signature("token_base::Transfer")
+                    {
+                        handle_transfer(handler_context).await.with_context(|| {
+                            format!(
+                                "Could not process transfer event on transaction {}",
+                                transaction.version
+                            )
+                        })?;
                     }
                 }
             }

@@ -91,7 +91,7 @@ impl Db {
                     rv.liquidity_index,
                     rv.borrow_index
                 FROM reserve_versions rv
-                    JOIN reserves r ON rv.chain_id = rv.chain_id
+                    JOIN reserves r ON rv.chain_id = r.chain_id
                         AND rv.reserve_pool = r.pool
                         AND rv.reserve_token = r.token
                 WHERE r.chain_id = $1
