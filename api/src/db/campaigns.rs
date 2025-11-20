@@ -264,6 +264,7 @@ impl Db {
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
+                    NULL::DOUBLE PRECISION AS daily_points_per_1k,
                     s.body AS specification,
                     kpi.percentage AS kpi_measurement
                 FROM campaigns c
@@ -415,7 +416,7 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
             } else if let Some(amount) = row.try_get("distributable_amount")? {
                 let daily_per_1k: Option<f64> = row.try_get("daily_points_per_1k")?;
                 Distributables::FixedPoints(FixedPoints {
-                    daily_per_1k: daily_per_1k.map(|value| value.round()), // round to 2 decimals
+                    daily_per_1k: daily_per_1k.map(|value| value.round()), // round to nearest integer
                     amount,
                 })
             } else {

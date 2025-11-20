@@ -204,6 +204,7 @@ impl Db {
                 c.apr,
                 c.usd_tvl,
                 c.daily_usd_rewards,
+                NULL::DOUBLE PRECISION AS daily_points_per_1k,
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns_page c
