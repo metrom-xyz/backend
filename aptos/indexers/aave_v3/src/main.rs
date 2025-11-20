@@ -8,7 +8,8 @@ use tracing::Instrument;
 use crate::{
     db::Db,
     events::{
-        EventHandlerContext, reserve_data_updated::handle_reserve_data_updated,
+        EventHandlerContext, burn::handle_burn, mint::handle_mint,
+        reserve_data_updated::handle_reserve_data_updated,
         reserve_initialized::handle_reserve_initialized, transfer::handle_transfer,
     },
     types::{Config, ContextData},
@@ -102,6 +103,24 @@ async fn main() -> Result<()> {
                                     transaction.version
                                 )
                             })?;
+                    } else if event_type
+                        == context.data.pool_event_signature("token_base::Mint")
+                    {
+                        handle_mint(handler_context).await.with_context(|| {
+                            format!(
+                                "Could not process mint event on transaction {}",
+                                transaction.version
+                            )
+                        })?;
+                    } else if event_type
+                        == context.data.pool_event_signature("token_base::Burn")
+                    {
+                        handle_burn(handler_context).await.with_context(|| {
+                            format!(
+                                "Could not process burn event on transaction {}",
+                                transaction.version
+                            )
+                        })?;
                     } else if event_type
                         == context.data.pool_event_signature("token_base::Transfer")
                     {
