@@ -333,7 +333,7 @@ impl Db {
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                     CASE
                         WHEN c.\"to\" < NOW() THEN NULL
-                        ELSE (86400.0 / interval_seconds * multiplier * 1000.0)
+                        ELSE (86400.0 / c.interval_seconds * c.multiplier * 1000.0)
                     END AS daily_points_per_1k,
                     llc.endpoint AS llc_endpoint,
                     llc.multiplier AS llc_multiplier,
