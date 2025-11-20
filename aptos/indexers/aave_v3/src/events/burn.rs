@@ -10,7 +10,7 @@ use crate::{events::EventHandlerContext, utils::scale_amount};
 struct BurnData {
     pub value: SerdeU256,
     pub token: SerdeAddress,
-    pub on_behalf_of: SerdeAddress,
+    pub from: SerdeAddress,
     pub index: SerdeU256,
 }
 
@@ -42,14 +42,14 @@ pub async fn handle_burn<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
         .apply_position_delta(
             &token_info,
             context.transaction.block_number,
-            event_data.on_behalf_of.0,
+            event_data.from.0,
             -scaled_value,
         )
         .await
         .with_context(|| {
             format!(
                 "Could not apply burn delta on position for owner {}",
-                event_data.on_behalf_of.0
+                event_data.from.0
             )
         })?;
 
@@ -59,14 +59,14 @@ pub async fn handle_burn<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
             &token_info,
             &context.transaction,
             context.event_index,
-            event_data.on_behalf_of.0,
+            event_data.from.0,
             -scaled_value,
         )
         .await
         .with_context(|| {
             format!(
                 "Could not create liquidity change event on position for owner {}",
-                event_data.on_behalf_of.0
+                event_data.from.0
             )
         })?;
 
