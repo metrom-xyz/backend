@@ -28,7 +28,8 @@ use warp::{Rejection, Reply};
 
 use crate::{
     db::campaigns::{
-        Boosting, Campaign, Distributables, ExtendedCampaignTarget, SpecificationWithKpiMeasurement,
+        Boosting, Campaign, Distributables, ExtendedCampaignTarget,
+        SpecificationWithKpiMeasurement, TurtleIncentive,
     },
     types::{call_context::CallContext, utoipa::AmmPoolWithId},
 };
@@ -119,19 +120,27 @@ pub enum ProcessedCampaignTargetPayload {
         target_token: TokenWithAddress,
     },
     #[serde(rename_all = "camelCase")]
-    TurtleClub {
-        /// The vault's id
-        id: String,
-        /// The campaign's id
-        campaign_id: String,
-        /// The vault's name
+    Turtle {
+        /// The product's id
+        product_id: String,
+        /// The opportunity's id
+        opportunity_id: String,
+        /// The opportunity's name
         name: String,
-        /// The vault's description
+        /// The opportunity's description
         description: String,
-        /// The campaign's icon URL
-        campaign_icon_url: String,
-        /// The vault's icon URL
-        vault_icon_url: String,
+        /// The opportunity's icon URL
+        icon_url: String,
+        /// The opportunity's incentives
+        incentives: Vec<TurtleIncentive>,
+        /// The opportunity's performance fee
+        performance_fee: Option<f64>,
+        /// The opportunity's management fee
+        management_fee: Option<f64>,
+        /// The opportunity's deposit fee
+        deposit_fee: Option<f64>,
+        /// The opportunity's withdrawal fee
+        withdrawal_fee: Option<f64>,
     },
 }
 
@@ -242,8 +251,9 @@ pub struct ProcessedCampaign {
     /// The campaign's specification
     specification: Option<SpecificationWithKpiMeasurement>,
     /// The campaign's distributables (rewards or points)
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(flatten)]
-    distributables: ProcessedCampaignDistributables,
+    distributables: Option<ProcessedCampaignDistributables>,
     #[serde(skip_serializing_if = "Option::is_none")]
     /// The campaign's APR
     apr: Option<f64>,
@@ -301,23 +311,23 @@ pub async fn get_campaign(
     chain_id: i32,
     id: String,
 ) -> Result<impl Reply, Rejection> {
-    let campaign = if id.starts_with("turtle-club") {
-        let turtle_club = unwrap_or_api_error!(
-            call_context.turtle_club.as_ref(),
+    let campaign = if id.starts_with("turtle") {
+        let turtle = unwrap_or_api_error!(
+            call_context.turtle.as_ref(),
             StatusCode::BAD_REQUEST,
-            "No Turtle Club client in call context while trying to resolve Turtle Club campaign with id {}",
+            "No Turtle client in call context while trying to resolve Turtle campaign with id {}",
             id.clone()
         );
         let maybe_campaign = unwrap_or_api_error!(
-            turtle_club.fetch_vault_as_campaign_by_id(id.clone()).await,
+            turtle.fetch_opportunity_as_campaign_by_id(id.clone()).await,
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve Turtle Club campaign by id {}",
+            "Could not resolve Turtle campaign by id {}",
             id.clone()
         );
         unwrap_or_api_error!(
             maybe_campaign,
             StatusCode::NOT_FOUND,
-            "Could not find Turtle Club campaign by id {}",
+            "Could not find Turtle campaign by id {}",
             id.clone()
         )
     } else {
@@ -369,13 +379,15 @@ pub async fn process_campaigns(
         let chain_id = campaign.chain_id;
 
         match campaign.distributables {
-            Distributables::Rewards(ref rewards) => {
+            Some(Distributables::Rewards(ref rewards)) => {
                 for reward in &rewards.assets {
                     nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
                         .insert(reward.asset);
                 }
             }
-            Distributables::FixedPoints(_) | Distributables::DynamicPoints(_) => {}
+            Some(Distributables::FixedPoints(_))
+            | Some(Distributables::DynamicPoints(_))
+            | None => {}
         };
 
         match campaign.target {
@@ -421,7 +433,7 @@ pub async fn process_campaigns(
                 nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
                     .insert(*token_address);
             }
-            ExtendedCampaignTarget::TurtleClub { .. } => {}
+            ExtendedCampaignTarget::Turtle { .. } => {}
         };
     }
 
@@ -548,13 +560,9 @@ fn process_target(
                 let mut resolved_blacklisted_cross_borrow_collaterals = vec![];
                 for address in target.blacklisted_cross_borrow_collaterals {
                     resolved_blacklisted_cross_borrow_collaterals.push(resolve_token_with_address(
-                        tokens,
-                        chain_type,
-                        chain_id,
-                        address,
+                        tokens, chain_type, chain_id, address,
                     )?)
                 }
-
 
                 ProcessedCampaignTargetPayload::AaveV3NetSupply(AaveV3NetSupplyTarget {
                     brand: target.brand,
@@ -565,7 +573,8 @@ fn process_target(
                         chain_id,
                         target.collateral,
                     )?,
-                    blacklisted_cross_borrow_collaterals: resolved_blacklisted_cross_borrow_collaterals
+                    blacklisted_cross_borrow_collaterals:
+                        resolved_blacklisted_cross_borrow_collaterals,
                 })
             }
             CampaignTarget::AaveV3BridgeAndSupply(target) => {
@@ -592,38 +601,52 @@ fn process_target(
             pool_id,
             token_address,
         } => {
+            let mut base = get_nested!(
+                amm_pools,
+                chain_type,
+                chain_id,
+                pool_id
+            ).with_context(||
+                format!("Could not find resolved AMM pool with id {pool_id} in chain with type {chain_type} and id {chain_id}"
+            ))?.clone();
+
+            if base.dex == "curve-ebusd-usdc-pool" {
+                base.dex = "curve".into()
+            }
+
             ProcessedCampaignTargetPayload::AmmPoolNetSwapVolume {
-                amm_pool: AmmPoolWithId {
-                    id: pool_id,
-                    base: get_nested!(
-                        amm_pools,
-                        chain_type,
-                        chain_id,
-                        pool_id
-                    ).with_context(||
-                        format!("Could not find resolved AMM pool with id {pool_id} in chain with type {chain_type} and id {chain_id}"
-                    ))?.clone()
-                },
-                target_token: resolve_token_with_address(tokens, chain_type, chain_id, token_address)?,
+                amm_pool: AmmPoolWithId { id: pool_id, base },
+                target_token: resolve_token_with_address(
+                    tokens,
+                    chain_type,
+                    chain_id,
+                    token_address,
+                )?,
             }
         }
-        ExtendedCampaignTarget::TurtleClub {
-            id,
-            campaign_id,
+        ExtendedCampaignTarget::Turtle {
+            product_id,
+            opportunity_id,
             name,
             description,
-            campaign_icon_url,
-            vault_icon_url,
-        } => {
-            ProcessedCampaignTargetPayload::TurtleClub {
-                id,
-                campaign_id,
-                name,
-                description,
-                campaign_icon_url,
-                vault_icon_url,
-            }
-        }
+            icon_url,
+            incentives,
+            performance_fee,
+            management_fee,
+            deposit_fee,
+            withdrawal_fee,
+        } => ProcessedCampaignTargetPayload::Turtle {
+            product_id,
+            opportunity_id,
+            name,
+            description,
+            icon_url,
+            incentives,
+            performance_fee,
+            management_fee,
+            deposit_fee,
+            withdrawal_fee,
+        },
     };
 
     Ok(ProcessedCampaignTarget {
@@ -636,7 +659,10 @@ fn process_target(
 fn process_distributables(
     tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
     campaign: &Campaign,
-) -> anyhow::Result<(ProcessedCampaignDistributables, Option<NaiveDateTime>)> {
+) -> anyhow::Result<(
+    Option<ProcessedCampaignDistributables>,
+    Option<NaiveDateTime>,
+)> {
     let full_duration = (campaign.to - campaign.from).num_seconds();
     let full_duration: U256 = full_duration
         .try_into()
@@ -655,7 +681,7 @@ fn process_distributables(
     .context("Could not convert remaining duration")?;
 
     Ok(match campaign.distributables {
-        Distributables::Rewards(ref rewards) => {
+        Some(Distributables::Rewards(ref rewards)) => {
             let mut assets = vec![];
             for reward in &rewards.assets {
                 assets.push(ProcessedReward {
@@ -672,36 +698,41 @@ fn process_distributables(
             }
 
             (
-                ProcessedCampaignDistributables::Rewards(ProcessedRewards {
+                Some(ProcessedCampaignDistributables::Rewards(ProcessedRewards {
                     daily_usd: rewards.daily_usd,
                     assets,
-                }),
+                })),
                 campaign.snapshotted_at,
             )
         }
-        Distributables::FixedPoints(ref points) => (
-            ProcessedCampaignDistributables::FixedPoints(ProcessedFixedPoints {
-                daily_per_1k: points.daily_per_1k,
-                amount: points.amount.into(),
-            }),
+        Some(Distributables::FixedPoints(ref points)) => (
+            Some(ProcessedCampaignDistributables::FixedPoints(
+                ProcessedFixedPoints {
+                    daily_per_1k: points.daily_per_1k,
+                    amount: points.amount.into(),
+                },
+            )),
             campaign.updated_at,
         ),
-        Distributables::DynamicPoints(ref points) => (
-            ProcessedCampaignDistributables::DynamicPoints(ProcessedDynamicPoints {
-                daily_per_1k: points.daily_per_1k,
-                distribution_interval_seconds: points.distribution_interval_seconds,
-                boosting: points.boosting.as_ref().map(|boosting| match boosting {
-                    Boosting::LiquidityLand {
-                        endpoint,
-                        multiplier,
-                    } => ProcessedBoosting::LiquidityLand {
-                        endpoint: endpoint.clone(),
-                        multiplier: *multiplier,
-                    },
-                }),
-            }),
+        Some(Distributables::DynamicPoints(ref points)) => (
+            Some(ProcessedCampaignDistributables::DynamicPoints(
+                ProcessedDynamicPoints {
+                    daily_per_1k: points.daily_per_1k,
+                    distribution_interval_seconds: points.distribution_interval_seconds,
+                    boosting: points.boosting.as_ref().map(|boosting| match boosting {
+                        Boosting::LiquidityLand {
+                            endpoint,
+                            multiplier,
+                        } => ProcessedBoosting::LiquidityLand {
+                            endpoint: endpoint.clone(),
+                            multiplier: *multiplier,
+                        },
+                    }),
+                },
+            )),
             campaign.updated_at,
         ),
+        None => (None, None),
     })
 }
 

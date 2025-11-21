@@ -140,18 +140,18 @@ pub async fn get_point_campaigns(
         "Could not read point campaigns from the database"
     );
 
-    if protocols.is_none_or(|protocols| protocols.contains(&"turtle-club".into()))
-        && let Some(ref turtle_club) = call_context.turtle_club
+    if protocols.is_none_or(|protocols| protocols.contains(&"turtle".into()))
+        && let Some(ref turtle) = call_context.turtle
     {
-        match turtle_club
-            .fetch_vaults_as_campaigns(chain_types, chain_ids, statuses, tvl_range)
+        match turtle
+            .fetch_opportunities_as_campaigns(chain_types, chain_ids, statuses, tvl_range)
             .await
         {
-            Ok(turtle_club_campaigns) => {
-                campaigns.push(turtle_club_campaigns);
+            Ok(turtle_campaigns) => {
+                campaigns.push(turtle_campaigns);
             }
             Err(err) => {
-                tracing::warn!("Could not fetch Turtle Club campaigns, ignoring them: {err:?}");
+                tracing::warn!("Could not fetch Turtle campaigns, ignoring them: {err:?}");
             }
         }
     }
@@ -200,15 +200,15 @@ fn merge_point_campaigns(
             },
             PointCampaignsOrderBy::DailyPointsPer1k => {
                 let x_daily_points_per_1k = match x.distributables {
-                    Distributables::Rewards(_) => None,
-                    Distributables::FixedPoints(ref points) => points.daily_per_1k,
-                    Distributables::DynamicPoints(ref points) => points.daily_per_1k,
+                    Some(Distributables::Rewards(_)) | None => None,
+                    Some(Distributables::FixedPoints(ref points)) => points.daily_per_1k,
+                    Some(Distributables::DynamicPoints(ref points)) => points.daily_per_1k,
                 };
 
                 let y_daily_points_per_1k = match y.distributables {
-                    Distributables::Rewards(_) => None,
-                    Distributables::FixedPoints(ref points) => points.daily_per_1k,
-                    Distributables::DynamicPoints(ref points) => points.daily_per_1k,
+                    Some(Distributables::Rewards(_)) | None => None,
+                    Some(Distributables::FixedPoints(ref points)) => points.daily_per_1k,
+                    Some(Distributables::DynamicPoints(ref points)) => points.daily_per_1k,
                 };
 
                 x_daily_points_per_1k

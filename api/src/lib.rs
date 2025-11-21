@@ -21,7 +21,7 @@ use utoipa_swagger_ui::Config as SwaggerUiConfig;
 use warp::Filter;
 
 use crate::{
-    clients::turtle_club::TurtleClubApiClient,
+    clients::turtle::TurtleApiClient,
     db::Db,
     types::{
         call_context::{CallContext, ChainContext},
@@ -55,14 +55,14 @@ pub async fn start() {
         .map(Arc::new)
         .expect("Could not instantiate resolver client");
 
-    let turtle_club = if let Some(turtle_club) = config.turtle_club {
+    let turtle = if let Some(turtle) = config.turtle {
         Some(
-            TurtleClubApiClient::new(
-                turtle_club.chain_slugs_to_type_and_id,
-                Duration::from_secs(turtle_club.cache_ttl_seconds),
+            TurtleApiClient::new(
+                turtle.supported_products,
+                Duration::from_secs(turtle.cache_ttl_seconds),
             )
             .map(Arc::new)
-            .expect("Could not instantiate Turtle Club client"),
+            .expect("Could not instantiate Turtle client"),
         )
     } else {
         None
@@ -93,7 +93,7 @@ pub async fn start() {
     let call_context = Arc::new(CallContext {
         db: db.clone(),
         resolver: resolver.clone(),
-        turtle_club,
+        turtle,
         chain_context,
     });
 

@@ -34,9 +34,9 @@ pub struct ChainTypeAndId {
 }
 
 #[derive(Deserialize)]
-pub struct TurtleClubConfig {
-    pub chain_slugs_to_type_and_id: HashMap<String, ChainTypeAndId>,
+pub struct TurtleConfig {
     pub cache_ttl_seconds: u64,
+    pub supported_products: HashMap<String, ChainTypeAndId>,
 }
 
 #[derive(Deserialize)]
@@ -57,5 +57,5 @@ pub struct Config {
     pub api: ApiConfig,
     pub schedules: SchedulesConfig,
     pub chains: ByChainTypeAndId<ChainConfig>,
-    pub turtle_club: Option<TurtleClubConfig>,
+    pub turtle: Option<TurtleConfig>,
 }

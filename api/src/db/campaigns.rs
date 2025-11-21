@@ -110,6 +110,19 @@ pub enum Distributables {
     DynamicPoints(DynamicPoints),
 }
 
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TurtleIncentive {
+    /// The incentive's id
+    pub id: String,
+    /// The incentive's name
+    pub name: String,
+    /// The incentive's icon URL
+    pub icon_url: String,
+    /// The incentive's APR (if any)
+    pub apr: Option<f64>,
+}
+
 #[derive(Debug, Clone)]
 pub enum ExtendedCampaignTarget {
     Base(CampaignTarget),
@@ -117,13 +130,17 @@ pub enum ExtendedCampaignTarget {
         pool_id: AmmPoolId,
         token_address: Address,
     },
-    TurtleClub {
-        id: String,
-        campaign_id: String,
+    Turtle {
+        product_id: String,
+        opportunity_id: String,
         name: String,
         description: String,
-        campaign_icon_url: String,
-        vault_icon_url: String,
+        icon_url: String,
+        incentives: Vec<TurtleIncentive>,
+        performance_fee: Option<f64>,
+        management_fee: Option<f64>,
+        deposit_fee: Option<f64>,
+        withdrawal_fee: Option<f64>,
     },
 }
 
@@ -155,7 +172,7 @@ pub struct Campaign {
     pub updated_at: Option<NaiveDateTime>,
     pub snapshotted_at: Option<NaiveDateTime>,
     pub target: ExtendedCampaignTarget,
-    pub distributables: Distributables,
+    pub distributables: Option<Distributables>,
     pub apr: Option<f64>,
     pub usd_tvl: Option<f64>,
     pub specification: Option<SpecificationWithKpiMeasurement>,
@@ -405,20 +422,20 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
 
         if is_new {
             let distributables = if let Some(asset) = row.try_get("distributable_asset")? {
-                Distributables::Rewards(Rewards {
+                Some(Distributables::Rewards(Rewards {
                     daily_usd: row.try_get("daily_usd_rewards")?,
                     assets: vec![Reward {
                         asset,
                         amount: row.try_get("distributable_amount")?,
                         usd_price: row.try_get("distributable_usd_price")?,
                     }],
-                })
+                }))
             } else if let Some(amount) = row.try_get("distributable_amount")? {
                 let daily_per_1k: Option<f64> = row.try_get("daily_points_per_1k")?;
-                Distributables::FixedPoints(FixedPoints {
+                Some(Distributables::FixedPoints(FixedPoints {
                     daily_per_1k: daily_per_1k.map(|value| value.round()), // round to nearest integer
                     amount,
-                })
+                }))
             } else {
                 anyhow::bail!(
                     "Invalid distributable configuration encountered for campaign with id {id} in chain with type {chain_type} and id {chain_id}"
@@ -466,7 +483,7 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
             // returned from the database (due to the join with the distributables table).
             // That's why we throw if an address is present in the distributable, as that
             // indicates a rewards distributable, which we don't expect here.
-            if let Distributables::Rewards(ref mut rewards) =
+            if let Some(Distributables::Rewards(ref mut rewards)) =
                 campaigns.last_mut().unwrap().distributables
             {
                 rewards.assets.push(Reward {
@@ -590,11 +607,11 @@ pub fn sorted_points_distributor_campaigns_from_rows(
             updated_at: row.try_get("updated_at")?,
             snapshotted_at: None,
             target,
-            distributables: Distributables::DynamicPoints(DynamicPoints {
+            distributables: Some(Distributables::DynamicPoints(DynamicPoints {
                 daily_per_1k: daily_per_1k.map(|value| value.round()),
                 distribution_interval_seconds: row.try_get("interval_seconds")?,
                 boosting,
-            }),
+            })),
             apr: None,
             usd_tvl: row.try_get("usd_tvl")?,
             specification: specification.map(|specification| SpecificationWithKpiMeasurement {
