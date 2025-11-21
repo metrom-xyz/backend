@@ -477,7 +477,7 @@ fn process_target(
             CampaignTarget::AmmPoolLiquidity(target)
             | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
                 let pool = target.pool;
-                let base = get_nested!(
+                let mut base = get_nested!(
                     amm_pools,
                     chain_type,
                     chain_id,
@@ -485,6 +485,11 @@ fn process_target(
                 ).with_context(||
                     format!("Could not find resolved AMM pool with id {pool} in chain with type {chain_type} and id {chain_id}"
                 ))?.clone();
+
+                if base.dex == "curve-ebusd-usdc-pool" {
+                    base.dex = "curve".into()
+                }
+
                 ProcessedCampaignTargetPayload::AmmPoolLiquidity(AmmPoolWithId { base, id: pool })
             }
             CampaignTarget::LiquityV2Debt(target) => {
