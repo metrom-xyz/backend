@@ -10,7 +10,10 @@ use warp::{reject::Rejection, reply::Reply};
 
 use crate::{
     constants::MAX_APR,
-    db::campaigns::{CampaignFilters, CampaignStatus, PaginatedCampaigns, RewardCampaignsOrderBy},
+    db::campaigns::{
+        BaseCampaignsOrderBy, CampaignFilters, CampaignStatus, Distributables, PaginatedCampaigns,
+        RewardCampaignsOrderBy,
+    },
     routes::v2::campaigns::{CampaignsResponse, MAX_PAGE_SIZE, TvlRangeQuery, process_campaigns},
     types::call_context::CallContext,
 };
@@ -60,6 +63,7 @@ pub async fn get_reward_campaigns(
     if query.page <= 0 {
         api_error!(StatusCode::BAD_REQUEST, "Negative page size given");
     }
+    let page_index = query.page - 1;
 
     if query.page_size > MAX_PAGE_SIZE {
         api_error!(
@@ -69,6 +73,10 @@ pub async fn get_reward_campaigns(
             MAX_PAGE_SIZE
         );
     };
+
+    let order_by = query
+        .order_by
+        .unwrap_or(RewardCampaignsOrderBy::DailyUsdRewards);
 
     macro_rules! parse_vector_query {
         ($query:expr, $error_log:expr) => {
@@ -111,38 +119,122 @@ pub async fn get_reward_campaigns(
         None
     };
 
-    let PaginatedCampaigns {
-        campaigns: raw_campaigns,
-        total_items,
-    } = unwrap_or_api_error!(
+    let mut campaigns = vec![unwrap_or_api_error!(
         call_context
             .db
             .get_reward_campaigns(
-                query.page - 1,
+                page_index,
                 query.page_size,
                 query.order_by.unwrap_or(RewardCampaignsOrderBy::Apr),
                 query.asc.unwrap_or_default(),
                 CampaignFilters {
-                    chain_types,
-                    chain_ids,
-                    protocols,
-                    statuses,
+                    chain_types: chain_types.clone(),
+                    chain_ids: chain_ids.clone(),
+                    protocols: protocols.clone(),
+                    statuses: statuses.clone(),
                     tvl_range,
                 },
             )
             .await,
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not read reward campaigns from the database"
+    )];
+
+    if protocols.is_none_or(|protocols| protocols.contains(&"turtle".into()))
+        && let Some(ref turtle) = call_context.turtle
+    {
+        match turtle
+            .fetch_opportunities_as_campaigns(chain_types, chain_ids, statuses, tvl_range)
+            .await
+        {
+            Ok(turtle_campaigns) => {
+                campaigns.push(turtle_campaigns);
+            }
+            Err(err) => {
+                tracing::warn!("Could not fetch Turtle campaigns, ignoring them: {err:?}");
+            }
+        }
+    }
+
+    let paginated_campaigns = merge_reward_campaigns(
+        campaigns,
+        page_index,
+        query.page_size,
+        order_by,
+        query.asc.unwrap_or_default(),
     );
 
     let processed_campaigns = unwrap_or_api_error!(
-        process_campaigns(call_context, raw_campaigns).await,
+        process_campaigns(call_context, paginated_campaigns.campaigns).await,
         StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not process reward campaigns"
+        "Could not process point campaigns"
     );
 
     Ok(warp::reply::json(&CampaignsResponse {
         campaigns: processed_campaigns,
-        total_items,
+        total_items: paginated_campaigns.total_items,
     }))
+}
+
+fn merge_reward_campaigns(
+    paginated_campaigns: Vec<PaginatedCampaigns>,
+    page_index: i32,
+    page_size: i32,
+    order_by: RewardCampaignsOrderBy,
+    order_direction_asc: bool,
+) -> PaginatedCampaigns {
+    let mut campaigns = vec![];
+    let mut total_items = 0;
+    for page in paginated_campaigns {
+        campaigns.extend(page.campaigns);
+        total_items += page.total_items;
+    }
+
+    campaigns.sort_by(|x, y| {
+        use std::cmp::Ordering::*;
+
+        let ordering = match order_by {
+            RewardCampaignsOrderBy::Base(order_by) => match order_by {
+                BaseCampaignsOrderBy::From => x.from.cmp(&y.from),
+                BaseCampaignsOrderBy::UsdTvl => x.usd_tvl.partial_cmp(&y.usd_tvl).unwrap_or(Equal),
+            },
+            RewardCampaignsOrderBy::DailyUsdRewards => {
+                let x_daily_points_per_1k = match x.distributables {
+                    Some(Distributables::Rewards(ref rewards)) => rewards.daily_usd,
+                    Some(Distributables::FixedPoints(_))
+                    | Some(Distributables::DynamicPoints(_))
+                    | None => None,
+                };
+
+                let y_daily_points_per_1k = match y.distributables {
+                    Some(Distributables::Rewards(ref rewards)) => rewards.daily_usd,
+                    Some(Distributables::FixedPoints(_))
+                    | Some(Distributables::DynamicPoints(_))
+                    | None => None,
+                };
+
+                x_daily_points_per_1k
+                    .partial_cmp(&y_daily_points_per_1k)
+                    .unwrap_or(Equal)
+            }
+            RewardCampaignsOrderBy::Apr => x.apr.partial_cmp(&y.apr).unwrap_or(Equal),
+        };
+
+        if order_direction_asc {
+            ordering
+        } else {
+            ordering.reverse()
+        }
+    });
+
+    let campaigns = campaigns
+        .into_iter()
+        .skip((page_index * page_size) as usize)
+        .take(page_size as usize)
+        .collect();
+
+    PaginatedCampaigns {
+        total_items,
+        campaigns,
+    }
 }

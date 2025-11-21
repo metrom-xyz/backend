@@ -119,7 +119,7 @@ pub async fn get_point_campaigns(
         None
     };
 
-    let mut campaigns = unwrap_or_api_error!(
+    let campaigns = unwrap_or_api_error!(
         call_context
             .db
             .get_point_campaigns(
@@ -139,22 +139,6 @@ pub async fn get_point_campaigns(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not read point campaigns from the database"
     );
-
-    if protocols.is_none_or(|protocols| protocols.contains(&"turtle".into()))
-        && let Some(ref turtle) = call_context.turtle
-    {
-        match turtle
-            .fetch_opportunities_as_campaigns(chain_types, chain_ids, statuses, tvl_range)
-            .await
-        {
-            Ok(turtle_campaigns) => {
-                campaigns.push(turtle_campaigns);
-            }
-            Err(err) => {
-                tracing::warn!("Could not fetch Turtle campaigns, ignoring them: {err:?}");
-            }
-        }
-    }
 
     let paginated_campaigns = merge_point_campaigns(
         campaigns,
