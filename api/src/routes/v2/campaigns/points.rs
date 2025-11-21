@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use chrono::Utc;
 use metrom_commons::{
     api_error, types::chain_type::ChainType, unwrap_or_api_error, utils::decode_vector_query,
 };
@@ -167,14 +168,26 @@ fn merge_point_campaigns(
     order_by: PointCampaignsOrderBy,
     order_direction_asc: bool,
 ) -> PaginatedCampaigns {
-    let mut campaigns = vec![];
+    let now = Utc::now().naive_utc();
+
+    let mut active = vec![];
+    let mut upcoming = vec![];
+    let mut ended = vec![];
     let mut total_items = 0;
     for page in paginated_campaigns {
-        campaigns.extend(page.campaigns);
+        for campaign in page.campaigns {
+            if campaign.from <= now && campaign.to >= now {
+                active.push(campaign);
+            } else if campaign.from > now {
+                upcoming.push(campaign);
+            } else {
+                ended.push(campaign)
+            }
+        }
         total_items += page.total_items;
     }
 
-    campaigns.sort_by(|x, y| {
+    active.sort_by(|x, y| {
         use std::cmp::Ordering::*;
 
         let ordering = match order_by {
@@ -208,14 +221,20 @@ fn merge_point_campaigns(
         }
     });
 
-    let campaigns = campaigns
-        .into_iter()
-        .skip((page_index * page_size) as usize)
-        .take(page_size as usize)
-        .collect();
+    upcoming.sort_by_key(|c| c.from);
+    ended.sort_by(|x, y| y.to.cmp(&x.to));
+
+    let mut campaigns = Vec::with_capacity(active.len() + upcoming.len() + ended.len());
+    campaigns.extend(active);
+    campaigns.extend(upcoming);
+    campaigns.extend(ended);
 
     PaginatedCampaigns {
         total_items,
-        campaigns,
+        campaigns: campaigns
+            .into_iter()
+            .skip((page_index * page_size) as usize)
+            .take(page_size as usize)
+            .collect(),
     }
 }
