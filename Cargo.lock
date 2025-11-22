@@ -4714,7 +4714,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-aptos-aave-v3-indexer"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "alloy",
  "anyhow",
