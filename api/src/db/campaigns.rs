@@ -267,7 +267,7 @@ impl Db {
                 COUNT(*) as total_items,
                 COUNT(*) FILTER (WHERE c.\"from\" <= NOW() AND c.\"to\" >= NOW()) AS active_items
             FROM campaigns c
-            WHERE c.targeted_brand = $1",
+            WHERE c.brand = $1",
                 &[&protocol],
             )
             .await
