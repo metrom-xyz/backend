@@ -1,4 +1,4 @@
-use std::{collections::HashMap, i64, time::Duration};
+use std::{i64, time::Duration};
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
@@ -9,12 +9,9 @@ use metrom_commons::{
 use moka::future::Cache;
 use serde::Deserialize;
 
-use crate::{
-    db::campaigns::{
-        Campaign, CampaignStatus, ExtendedCampaignTarget, PaginatedCampaigns,
-        TurtleIncentive as ProcessedTurtleIncentive,
-    },
-    types::config::ChainTypeAndId,
+use crate::db::campaigns::{
+    Campaign, CampaignStatus, ExtendedCampaignTarget, PaginatedCampaigns,
+    TurtleIncentive as ProcessedTurtleIncentive,
 };
 
 const URL: &str = "https://api.turtle.xyz";
@@ -22,8 +19,14 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct TurtleOrganization {
-    icon_url: String,
+struct TurtleChain {
+    id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TurtleReceiptToken {
+    chain: TurtleChain,
 }
 
 #[derive(Debug, Deserialize)]
@@ -48,6 +51,7 @@ struct TurtleVaultConfig {
 #[serde(rename_all = "camelCase")]
 struct TurtleOpportunity {
     id: String,
+    receipt_token: TurtleReceiptToken,
     deposit_disabled: bool,
     name: String,
     description: String,
@@ -56,6 +60,12 @@ struct TurtleOpportunity {
     vault_config: Option<TurtleVaultConfig>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TurtleOrganization {
+    icon_url: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -75,17 +85,20 @@ struct TurtleProductsResponse {
 
 pub struct TurtleApiClient {
     client: RetryableReqwestClient,
-    supported_products: HashMap<String, ChainTypeAndId>,
+    supported_chains: Vec<i32>,
+    supported_products: Vec<String>,
     cache: Cache<u8, PaginatedCampaigns>,
 }
 
 impl TurtleApiClient {
     pub fn new(
-        supported_products: HashMap<String, ChainTypeAndId>,
+        supported_chains: Vec<i32>,
+        supported_products: Vec<String>,
         cache_ttl: Duration,
     ) -> Result<Self, reqwest::Error> {
         Ok(Self {
             client: get_retryable_http_client(TIMEOUT)?,
+            supported_chains,
             supported_products,
             cache: Cache::builder().time_to_live(cache_ttl).build(),
         })
@@ -114,15 +127,35 @@ impl TurtleApiClient {
 
         let mut campaigns = vec![];
         for product in response.products {
-            let product_id = product.id;
             let product_name = product.name;
+            if !self.supported_products.contains(&product_name) {
+                continue;
+            }
+
+            let product_id = product.id;
             let product_icon_url = product.organization.icon_url;
 
             for opportunity in product.opportunities {
+                let chain_id: i32 = match opportunity.receipt_token.chain.id.parse() {
+                    Ok(chain_id) => chain_id,
+                    Err(err) => {
+                        tracing::warn!(
+                            "Could not deserialize chain id {} to i32, skipping opportunity: {:?}",
+                            opportunity.receipt_token.chain.id,
+                            err
+                        );
+                        continue;
+                    }
+                };
+                if !self.supported_chains.contains(&chain_id) {
+                    continue;
+                }
+
                 let opportunity_id = opportunity.id.clone();
 
                 if let Some(campaign) = self
                     .opportunity_to_campaign(
+                        chain_id,
                         product_id.clone(),
                         product_name.clone(),
                         product_icon_url.clone(),
@@ -175,6 +208,9 @@ impl TurtleApiClient {
             if product.id != filtered_product_id {
                 continue;
             }
+            if !self.supported_products.contains(&product.name) {
+                return Ok(None);
+            }
 
             let product_id = product.id;
             let product_name = product.name;
@@ -185,10 +221,26 @@ impl TurtleApiClient {
                     continue;
                 }
 
+                let chain_id: i32 = match opportunity.receipt_token.chain.id.parse() {
+                    Ok(chain_id) => chain_id,
+                    Err(err) => {
+                        tracing::warn!(
+                            "Could not deserialize chain id {} to i32, skipping opportunity: {:?}",
+                            opportunity.receipt_token.chain.id,
+                            err
+                        );
+                        continue;
+                    }
+                };
+                if !self.supported_chains.contains(&chain_id) {
+                    continue;
+                }
+
                 let opportunity_id = opportunity.id.clone();
 
                 if let Some(campaign) = self
                     .opportunity_to_campaign(
+                        chain_id,
                         product_id.clone(),
                         product_name.clone(),
                         product_icon_url.clone(),
@@ -210,6 +262,7 @@ impl TurtleApiClient {
 
     fn opportunity_to_campaign(
         &self,
+        chain_id: i32,
         product_id: String,
         product_name: String,
         product_icon_url: String,
@@ -220,14 +273,6 @@ impl TurtleApiClient {
         }
 
         let vault_config = opportunity.vault_config.unwrap();
-
-        let ChainTypeAndId {
-            chain_type,
-            chain_id,
-        } = match self.supported_products.get(&product_name) {
-            Some(chain_type_and_id) => chain_type_and_id,
-            None => return Ok(None),
-        };
 
         if opportunity.incentives.is_empty() {
             return Ok(None);
@@ -248,8 +293,8 @@ impl TurtleApiClient {
         }
 
         Ok(Some(Campaign {
-            chain_type: *chain_type,
-            chain_id: *chain_id,
+            chain_type: ChainType::Evm,
+            chain_id,
             id: format!("turtle-{}-{}", product_name, opportunity.id),
             from: opportunity.created_at.naive_utc(),
             to: if opportunity.deposit_disabled {

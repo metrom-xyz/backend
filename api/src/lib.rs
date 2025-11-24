@@ -9,7 +9,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use futures::FutureExt;
 use metrom_commons::{
-    types::ByChainTypeAndId,
+    types::{ByChainTypeAndId, chain_type::ChainType},
     warp::{handle_rejection, trace_route},
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
@@ -55,22 +55,14 @@ pub async fn start() {
         .map(Arc::new)
         .expect("Could not instantiate resolver client");
 
-    let turtle = if let Some(turtle) = config.turtle {
-        Some(
-            TurtleApiClient::new(
-                turtle.supported_products,
-                Duration::from_secs(turtle.cache_ttl_seconds),
-            )
-            .map(Arc::new)
-            .expect("Could not instantiate Turtle client"),
-        )
-    } else {
-        None
-    };
-
+    let mut supported_chains: Vec<i32> = vec![];
     let mut chain_context: ByChainTypeAndId<ChainContext> = HashMap::new();
     for (chain_type, chains) in config.chains.into_iter() {
         for (chain_id, chain_config) in chains.into_iter() {
+            if chain_type == ChainType::Evm {
+                supported_chains.push(chain_id);
+            }
+
             let mut data_sources_builder = DataSourcesRegistry::builder();
 
             data_sources_builder
@@ -89,6 +81,20 @@ pub async fn start() {
             );
         }
     }
+
+    let turtle = if let Some(turtle) = config.turtle {
+        Some(
+            TurtleApiClient::new(
+                supported_chains,
+                turtle.supported_products,
+                Duration::from_secs(turtle.cache_ttl_seconds),
+            )
+            .map(Arc::new)
+            .expect("Could not instantiate Turtle client"),
+        )
+    } else {
+        None
+    };
 
     let call_context = Arc::new(CallContext {
         db: db.clone(),

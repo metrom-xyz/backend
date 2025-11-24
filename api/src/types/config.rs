@@ -1,6 +1,6 @@
-use std::{collections::HashMap, net::IpAddr};
+use std::net::IpAddr;
 
-use metrom_commons::types::{ByChainTypeAndId, chain_type::ChainType};
+use metrom_commons::types::ByChainTypeAndId;
 use metrom_data_sources::registry::DataSourceConfig;
 use serde::Deserialize;
 
@@ -28,15 +28,9 @@ pub struct SchedulesConfig {
 }
 
 #[derive(Deserialize)]
-pub struct ChainTypeAndId {
-    pub chain_type: ChainType,
-    pub chain_id: i32,
-}
-
-#[derive(Deserialize)]
 pub struct TurtleConfig {
     pub cache_ttl_seconds: u64,
-    pub supported_products: HashMap<String, ChainTypeAndId>,
+    pub supported_products: Vec<String>,
 }
 
 #[derive(Deserialize)]
