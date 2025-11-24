@@ -4998,7 +4998,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-points-distributor"
-version = "2.22.3"
+version = "2.23.0"
 dependencies = [
  "alloy",
  "anyhow",
