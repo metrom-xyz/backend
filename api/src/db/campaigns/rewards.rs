@@ -151,10 +151,8 @@ impl Db {
             ),
         };
 
-        let limit = page_size;
-        let offset = page_index * page_size;
+        let limit = (page_index + 1) * page_size;
         data_params.push((&limit, Type::INT4));
-        data_params.push((&offset, Type::INT4));
 
         let data_query = format!(
             "WITH campaigns_page AS (
@@ -186,7 +184,7 @@ impl Db {
                     ) lad ON TRUE
                 WHERE {where_clause}
                 ORDER BY {order_clause}
-                LIMIT ${} OFFSET ${}
+                LIMIT ${}
             )
             SELECT
                 c.chain_type,
@@ -222,7 +220,6 @@ impl Db {
                     AND c.chain_id = s.chain_id
                     AND c.id = s.campaign_id
             ORDER BY {order_clause}",
-            data_params.len() - 1,
             data_params.len(),
         );
 

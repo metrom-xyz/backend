@@ -212,22 +212,22 @@ fn merge_reward_campaigns(
                 BaseCampaignsOrderBy::UsdTvl => x.usd_tvl.partial_cmp(&y.usd_tvl).unwrap_or(Equal),
             },
             RewardCampaignsOrderBy::DailyUsdRewards => {
-                let x_daily_points_per_1k = match x.distributables {
+                let x_daily_usd_per_1k = match x.distributables {
                     Some(Distributables::Rewards(ref rewards)) => rewards.daily_usd,
                     Some(Distributables::FixedPoints(_))
                     | Some(Distributables::DynamicPoints(_))
                     | None => None,
                 };
 
-                let y_daily_points_per_1k = match y.distributables {
+                let y_daily_usd_per_1k = match y.distributables {
                     Some(Distributables::Rewards(ref rewards)) => rewards.daily_usd,
                     Some(Distributables::FixedPoints(_))
                     | Some(Distributables::DynamicPoints(_))
                     | None => None,
                 };
 
-                x_daily_points_per_1k
-                    .partial_cmp(&y_daily_points_per_1k)
+                x_daily_usd_per_1k
+                    .partial_cmp(&y_daily_usd_per_1k)
                     .unwrap_or(Equal)
             }
             RewardCampaignsOrderBy::Apr => x.apr.partial_cmp(&y.apr).unwrap_or(Equal),
