@@ -38,6 +38,7 @@ pub struct DataSourcesConfig {
 pub struct CampaignConfig {
     pub id: i32,
     pub brand: String,
+    pub targeted_brand: String,
     pub from: i64,
     pub to: i64,
     pub target: CampaignTarget,

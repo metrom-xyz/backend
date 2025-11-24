@@ -119,6 +119,7 @@ impl Queryable for Db {
     ) -> anyhow::Result<u64> {
         struct StoreCampaignsParams {
             brands: Vec<String>,
+            targeted_brands: Vec<String>,
             ids: Vec<i32>,
             froms: Vec<NaiveDateTime>,
             tos: Vec<NaiveDateTime>,
@@ -173,6 +174,7 @@ impl Queryable for Db {
         let mut params = StoreParams {
             campaigns: StoreCampaignsParams {
                 brands: vec![],
+                targeted_brands: vec![],
                 ids: vec![],
                 froms: vec![],
                 tos: vec![],
@@ -213,6 +215,10 @@ impl Queryable for Db {
 
         for campaign in campaigns.into_iter() {
             params.campaigns.brands.push(campaign.brand);
+            params
+                .campaigns
+                .targeted_brands
+                .push(campaign.targeted_brand);
             params.campaigns.ids.push(campaign.id);
             params.campaigns.froms.push(
                 DateTime::from_timestamp(campaign.from, 0)
@@ -334,16 +340,17 @@ impl Queryable for Db {
             .context("Could not initialize transaction")?;
 
         let stored = transaction.execute(
-            "INSERT INTO campaigns(chain_type, chain_id, id, brand, \"from\", \"to\", interval_seconds, multiplier)
-            SELECT $1, $2, id, brand, \"from\", \"to\", interval_seconds, multiplier
-            FROM UNNEST($3::INTEGER[], $4::VARCHAR[], $5::TIMESTAMP[], $6::TIMESTAMP[], $7::INTEGER[], $8::DOUBLE PRECISION[])
-            AS t(id, brand, \"from\", \"to\", interval_seconds, multiplier)
-            ON CONFLICT (chain_type, chain_id, id) DO NOTHING",
+            "INSERT INTO campaigns(chain_type, chain_id, id, brand, targeted_brand, \"from\", \"to\", interval_seconds, multiplier)
+            SELECT $1, $2, id, brand, targeted_brand, \"from\", \"to\", interval_seconds, multiplier
+            FROM UNNEST($3::INTEGER[], $4::VARCHAR[], $5::VARCHAR[], $6::TIMESTAMP[], $7::TIMESTAMP[], $8::INTEGER[], $9::DOUBLE PRECISION[])
+            AS t(id, brand, targeted_brand, \"from\", \"to\", interval_seconds, multiplier)
+            ON CONFLICT (chain_type, chain_id, id) DO UPDATE SET targeted_brand = EXCLUDED.targeted_brand",
             &[
                 &chain_type,
                 &chain_id,
                 &params.campaigns.ids,
                 &params.campaigns.brands,
+                &params.campaigns.targeted_brands,
                 &params.campaigns.froms,
                 &params.campaigns.tos,
                 &params.campaigns.interval_seconds,
