@@ -53,7 +53,7 @@ struct TurtleOpportunity {
     description: String,
     tvl: f64,
     incentives: Vec<TurtleIncentive>,
-    vault_config: TurtleVaultConfig,
+    vault_config: Option<TurtleVaultConfig>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -215,6 +215,12 @@ impl TurtleApiClient {
         product_icon_url: String,
         opportunity: TurtleOpportunity,
     ) -> anyhow::Result<Option<Campaign>> {
+        if opportunity.vault_config.is_none() {
+            return Ok(None);
+        }
+
+        let vault_config = opportunity.vault_config.unwrap();
+
         let ChainTypeAndId {
             chain_type,
             chain_id,
@@ -263,10 +269,10 @@ impl TurtleApiClient {
                 description: opportunity.description,
                 icon_url: product_icon_url,
                 incentives,
-                performance_fee: opportunity.vault_config.performance_fee,
-                management_fee: opportunity.vault_config.management_fee,
-                deposit_fee: opportunity.vault_config.deposit_fee,
-                withdrawal_fee: opportunity.vault_config.withdrawal_fee,
+                performance_fee: vault_config.performance_fee,
+                management_fee: vault_config.management_fee,
+                deposit_fee: vault_config.deposit_fee,
+                withdrawal_fee: vault_config.withdrawal_fee,
             },
             distributables: None,
             apr: apr,
