@@ -184,7 +184,103 @@ pub struct PaginatedCampaigns {
     pub campaigns: Vec<Campaign>,
 }
 
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct CountedCampaigns {
+    /// The total amount of campaigns
+    pub total: i64,
+    /// The active amount of campaigns
+    pub active: i64,
+}
+
 impl Db {
+    pub async fn count_campaigns_by_protocol(
+        &self,
+        protocol: String,
+    ) -> anyhow::Result<CountedCampaigns> {
+        let metronome_campaigns = self
+            .count_metronome_campaigns_by_protocol(protocol.clone())
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not count metronome points campaigns for protocol {}",
+                    protocol.clone()
+                )
+            })?;
+
+        let points_distributor_campaigns = self
+            .count_points_distributor_campaigns_by_protocol(protocol.clone())
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not count point distributor points campaigns for protocol {}",
+                    protocol.clone()
+                )
+            })?;
+
+        Ok(CountedCampaigns {
+            total: metronome_campaigns.total + points_distributor_campaigns.total,
+            active: metronome_campaigns.active + points_distributor_campaigns.active,
+        })
+    }
+
+    async fn count_metronome_campaigns_by_protocol(
+        &self,
+        protocol: String,
+    ) -> anyhow::Result<CountedCampaigns> {
+        let row = self
+            .metronome
+            .get()
+            .await?
+            .query_one(
+                "SELECT
+                    COUNT(*) as total_items,
+                    COUNT(*) FILTER (WHERE c.\"from\" <= NOW() AND c.\"to\" >= NOW()) AS active_items
+                FROM campaigns c
+                    JOIN campaign_targets t ON c.chain_type = t.chain_type
+                        AND c.chain_id = t.chain_id
+                        AND c.id = t.campaign_id
+                WHERE c.valid = TRUE
+                    AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = $1",
+                &[&protocol],
+            )
+            .await
+            .with_context(|| {
+                format!("Could not count Metronome campaigns for protocol {protocol}")
+            })?;
+
+        Ok(CountedCampaigns {
+            total: row.try_get("total_items").unwrap_or(0),
+            active: row.try_get("active_items").unwrap_or(0),
+        })
+    }
+
+    async fn count_points_distributor_campaigns_by_protocol(
+        &self,
+        protocol: String,
+    ) -> anyhow::Result<CountedCampaigns> {
+        let row = self
+            .points_distributor
+            .get()
+            .await?
+            .query_one(
+                "SELECT
+                COUNT(*) as total_items,
+                COUNT(*) FILTER (WHERE c.\"from\" <= NOW() AND c.\"to\" >= NOW()) AS active_items
+            FROM campaigns c
+            WHERE c.targeted_brand = $1",
+                &[&protocol],
+            )
+            .await
+            .with_context(|| {
+                format!("Could not count points distributor campaigns for protocol {protocol}")
+            })?;
+
+        Ok(CountedCampaigns {
+            total: row.try_get("total_items").unwrap_or(0),
+            active: row.try_get("active_items").unwrap_or(0),
+        })
+    }
+
     pub async fn get_campaign_by_id(
         &self,
         chain_type: ChainType,

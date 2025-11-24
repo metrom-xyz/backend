@@ -58,4 +58,5 @@ pub struct Config {
     pub schedules: SchedulesConfig,
     pub chains: ByChainTypeAndId<ChainConfig>,
     pub turtle: Option<TurtleConfig>,
+    pub projects: Vec<String>,
 }

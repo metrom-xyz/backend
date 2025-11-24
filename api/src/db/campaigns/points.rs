@@ -283,7 +283,7 @@ impl Db {
         if let Some(ref protocols) = filters.protocols {
             write!(
                 where_clause,
-                " AND COALESCE(alt.dex, gv1lt.brand, c.brand) = ANY(${})",
+                " AND c.targeted_brand = ANY(${})",
                 count_params.len() + 1
             )
             .unwrap();
@@ -315,21 +315,6 @@ impl Db {
                     ORDER BY inserted_at DESC
                     LIMIT 1
                 ) lad ON TRUE
-                LEFT JOIN amm_pool_liquidity_targets alt ON c.chain_type = alt.chain_type
-                    AND c.chain_id = alt.chain_id
-                    AND c.id = alt.campaign_id
-                LEFT JOIN amm_pool_net_swap_volume_targets ansvt ON c.chain_type = ansvt.chain_type
-                    AND c.chain_id = ansvt.chain_id
-                    AND c.id = ansvt.campaign_id
-                LEFT JOIN gmx_v1_liquidity_targets gv1lt ON c.chain_type = gv1lt.chain_type
-                    AND c.chain_id = gv1lt.chain_id
-                    AND c.id = gv1lt.campaign_id
-                LEFT JOIN liquity_v2_debt_targets lv2dt ON c.chain_type = lv2dt.chain_type
-                    AND c.chain_id = lv2dt.chain_id
-                    AND c.id = lv2dt.campaign_id
-                LEFT JOIN liquity_v2_stability_pool_targets lv2st ON c.chain_type = lv2st.chain_type
-                    AND c.chain_id = lv2st.chain_id
-                    AND c.id = lv2st.campaign_id
             WHERE {where_clause}"
         );
 
@@ -375,7 +360,7 @@ impl Db {
                 c.chain_type,
                 c.chain_id,
                 c.id,
-                c.brand,
+                c.targeted_brand AS brand,
                 c.\"from\",
                 c.\"to\",
                 c.updated_at,

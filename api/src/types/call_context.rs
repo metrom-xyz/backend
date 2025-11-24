@@ -16,6 +16,7 @@ pub struct CallContext {
     pub db: Arc<Db>,
     pub resolver: Arc<ResolverClient>,
     pub turtle: Option<Arc<TurtleApiClient>>,
+    pub projects: Vec<String>,
     pub chain_context: ByChainTypeAndId<ChainContext>,
 }
 

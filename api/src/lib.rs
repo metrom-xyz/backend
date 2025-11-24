@@ -94,6 +94,7 @@ pub async fn start() {
         db: db.clone(),
         resolver: resolver.clone(),
         turtle,
+        projects: config.projects,
         chain_context,
     });
 
