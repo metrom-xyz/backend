@@ -20,7 +20,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TurtleChain {
-    id: String,
+    chain_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -136,12 +136,12 @@ impl TurtleApiClient {
             let product_icon_url = product.organization.icon_url;
 
             for opportunity in product.opportunities {
-                let chain_id: i32 = match opportunity.receipt_token.chain.id.parse() {
+                let chain_id: i32 = match opportunity.receipt_token.chain.chain_id.parse() {
                     Ok(chain_id) => chain_id,
                     Err(err) => {
                         tracing::warn!(
                             "Could not deserialize chain id {} to i32, skipping opportunity: {:?}",
-                            opportunity.receipt_token.chain.id,
+                            opportunity.receipt_token.chain.chain_id,
                             err
                         );
                         continue;
@@ -221,12 +221,12 @@ impl TurtleApiClient {
                     continue;
                 }
 
-                let chain_id: i32 = match opportunity.receipt_token.chain.id.parse() {
+                let chain_id: i32 = match opportunity.receipt_token.chain.chain_id.parse() {
                     Ok(chain_id) => chain_id,
                     Err(err) => {
                         tracing::warn!(
                             "Could not deserialize chain id {} to i32, skipping opportunity: {:?}",
-                            opportunity.receipt_token.chain.id,
+                            opportunity.receipt_token.chain.chain_id,
                             err
                         );
                         continue;
