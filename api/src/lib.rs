@@ -55,12 +55,12 @@ pub async fn start() {
         .map(Arc::new)
         .expect("Could not instantiate resolver client");
 
-    let mut supported_chains: Vec<i32> = vec![];
+    let mut turtle_supported_chains: Vec<i32> = vec![];
     let mut chain_context: ByChainTypeAndId<ChainContext> = HashMap::new();
     for (chain_type, chains) in config.chains.into_iter() {
         for (chain_id, chain_config) in chains.into_iter() {
             if chain_type == ChainType::Evm {
-                supported_chains.push(chain_id);
+                turtle_supported_chains.push(chain_id);
             }
 
             let mut data_sources_builder = DataSourcesRegistry::builder();
@@ -83,9 +83,10 @@ pub async fn start() {
     }
 
     let turtle = if let Some(turtle) = config.turtle {
+        turtle_supported_chains.extend(turtle.additional_supported_chain_ids);
         Some(
             TurtleApiClient::new(
-                supported_chains,
+                turtle_supported_chains,
                 turtle.supported_products,
                 Duration::from_secs(turtle.cache_ttl_seconds),
             )

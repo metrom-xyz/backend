@@ -9,7 +9,7 @@ use warp::{Rejection, Reply};
 
 use crate::{db::campaigns::CountedCampaigns, types::call_context::CallContext};
 
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, ToSchema, Default, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     /// Campaigns count metadata
@@ -46,19 +46,28 @@ pub async fn get_projects(call_context: Arc<CallContext>) -> Result<impl Reply, 
         }));
     }
 
-    let mut futures: FuturesUnordered<_> = call_context
-        .projects
-        .iter()
-        .cloned()
-        .map(|project| {
+    let mut projects = if let Some(ref turtle) = call_context.turtle {
+        match turtle.fetch_projects().await {
+            Ok(projects) => projects,
+            Err(err) => {
+                tracing::warn!("Could not count Turtle campaigns, skipping: {err:?}");
+                HashMap::new()
+            }
+        }
+    } else {
+        HashMap::new()
+    };
+
+    let mut futures = FuturesUnordered::<_>::new();
+    for project in &call_context.projects {
+        futures.push(
             call_context
                 .db
                 .count_campaigns_by_protocol(project.clone())
-                .map_ok(|count| (project, count))
-        })
-        .collect();
+                .map_ok(|count| (project.clone(), count)),
+        )
+    }
 
-    let mut projects = HashMap::new();
     while let Some(result) = futures.next().await {
         let (project, count) = unwrap_or_api_error!(
             result,

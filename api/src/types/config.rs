@@ -28,12 +28,6 @@ pub struct SchedulesConfig {
 }
 
 #[derive(Deserialize)]
-pub struct TurtleConfig {
-    pub cache_ttl_seconds: u64,
-    pub supported_products: Vec<String>,
-}
-
-#[derive(Deserialize)]
 pub struct DataSourcesConfig {
     pub metrom: DataSourceConfig,
 }
@@ -42,6 +36,13 @@ pub struct DataSourcesConfig {
 pub struct ChainConfig {
     pub pools_minimum_usd_tvl: f64,
     pub data_sources: DataSourcesConfig,
+}
+
+#[derive(Deserialize)]
+pub struct TurtleConfig {
+    pub cache_ttl_seconds: u64,
+    pub additional_supported_chain_ids: Vec<i32>,
+    pub supported_products: Vec<String>,
 }
 
 #[derive(Deserialize)]

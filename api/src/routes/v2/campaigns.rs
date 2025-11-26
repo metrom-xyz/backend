@@ -172,6 +172,7 @@ pub struct ProcessedReward {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedRewards {
+    #[serde(skip_serializing_if = "Option::is_none")]
     /// The daily USD amount distributed
     pub daily_usd: Option<f64>,
     /// The distributed tokens

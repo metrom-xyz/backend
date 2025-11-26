@@ -66,6 +66,7 @@ pub struct CampaignFilters {
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct KpiSpecificationWithMeasurement {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_payout_percentage: Option<f64>,
     pub goal: KpiGoal,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -119,6 +120,7 @@ pub struct TurtleIncentive {
     pub name: String,
     /// The incentive's icon URL
     pub icon_url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     /// The incentive's APR (if any)
     pub apr: Option<f64>,
 }
@@ -184,7 +186,7 @@ pub struct PaginatedCampaigns {
     pub campaigns: Vec<Campaign>,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema, Default)]
 pub struct CountedCampaigns {
     /// The total amount of campaigns
     pub total: i64,
