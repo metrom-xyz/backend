@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::unwrap_or_api_error;
@@ -12,7 +12,9 @@ use crate::{db::campaigns::CountedCampaigns, types::call_context::CallContext};
 #[derive(Serialize, ToSchema, Default, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
-    /// Campaigns count metadata
+    /// The project's slug
+    pub slug: String,
+    /// The campaigns count metadata
     pub campaigns: CountedCampaigns,
 }
 
@@ -20,7 +22,7 @@ pub struct Project {
 #[serde(rename_all = "camelCase")]
 pub struct GetProjectsResponse {
     /// The projects metadata
-    pub projects: HashMap<String, Project>,
+    pub projects: Vec<Project>,
 }
 
 /// Gets projects.
@@ -41,9 +43,7 @@ pub struct GetProjectsResponse {
 )]
 pub async fn get_projects(call_context: Arc<CallContext>) -> Result<impl Reply, Rejection> {
     if call_context.projects.is_empty() {
-        return Ok(warp::reply::json(&GetProjectsResponse {
-            projects: HashMap::new(),
-        }));
+        return Ok(warp::reply::json(&GetProjectsResponse { projects: vec![] }));
     }
 
     let mut projects = if let Some(ref turtle) = call_context.turtle {
@@ -51,11 +51,11 @@ pub async fn get_projects(call_context: Arc<CallContext>) -> Result<impl Reply, 
             Ok(projects) => projects,
             Err(err) => {
                 tracing::warn!("Could not count Turtle campaigns, skipping: {err:?}");
-                HashMap::new()
+                vec![]
             }
         }
     } else {
-        HashMap::new()
+        vec![]
     };
 
     let mut futures = FuturesUnordered::<_>::new();
@@ -69,13 +69,18 @@ pub async fn get_projects(call_context: Arc<CallContext>) -> Result<impl Reply, 
     }
 
     while let Some(result) = futures.next().await {
-        let (project, count) = unwrap_or_api_error!(
+        let (slug, count) = unwrap_or_api_error!(
             result,
             StatusCode::INTERNAL_SERVER_ERROR,
             "Could not count campaigns for protocol"
         );
-        projects.insert(project, Project { campaigns: count });
+        projects.push(Project {
+            slug,
+            campaigns: count,
+        });
     }
+
+    projects.sort_by(|a, b| b.campaigns.total.cmp(&a.campaigns.total));
 
     Ok(warp::reply::json(&GetProjectsResponse { projects }))
 }

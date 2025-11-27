@@ -307,7 +307,7 @@ impl TurtleApiClient {
         Ok(None)
     }
 
-    pub async fn fetch_projects(&self) -> anyhow::Result<HashMap<String, Project>> {
+    pub async fn fetch_projects(&self) -> anyhow::Result<Vec<Project>> {
         let mut out: HashMap<String, Project> = HashMap::new();
 
         let opportunities = self
@@ -316,16 +316,20 @@ impl TurtleApiClient {
             .context("Could not fetch all supported Turtle opportunities")?;
 
         for bundle in opportunities {
-            let entry = out
-                .entry(format!("turtle-{}", bundle.product_name))
-                .or_default();
+            let slug = format!("turtle-{}", bundle.product_name);
+
+            let entry = out.entry(slug.clone()).or_insert(Project {
+                slug,
+                ..Default::default()
+            });
+
             entry.campaigns.total += 1;
             if !bundle.opportunity.deposit_disabled {
                 entry.campaigns.active += 1;
             }
         }
 
-        Ok(out)
+        Ok(out.into_values().collect())
     }
 
     fn opportunity_to_campaign(
