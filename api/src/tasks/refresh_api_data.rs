@@ -39,6 +39,9 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
         .await
         .context("Could not fetch API measurable campaigns")?;
 
+    // TODO: remove this
+    println!("{:?}", campaigns);
+
     #[derive(Default)]
     struct ResolverSelectors {
         priced_tokens: ByChainTypeAndId<HashSet<Address>>,
@@ -554,8 +557,8 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
 
     let bundles_len = bundles.len();
 
+    tracing::info!("Refreshing API datas for {bundles_len} campaigns");
     params.db.store_api_data(bundles).await?;
-
     tracing::info!("Refreshed API datas for {bundles_len} campaigns");
 
     Ok(())

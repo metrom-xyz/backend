@@ -9,17 +9,20 @@ use metrom_commons::types::{
 
 use super::Db;
 
+#[derive(Debug)]
 pub struct MeasurableReward {
     pub id: i32,
     pub asset: Address,
     pub amount: U256,
 }
 
+#[derive(Debug)]
 pub enum MeasurableDistributables {
     Rewards(Vec<MeasurableReward>),
     FixedPoints(U256),
 }
 
+#[derive(Debug)]
 pub struct ApiMeasurableCampaign {
     pub chain_type: ChainType,
     pub chain_id: i32,
