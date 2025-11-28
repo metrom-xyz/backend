@@ -5,7 +5,7 @@ use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{BlockNumberAndTimestamp, address::Address, amm_pool_id::AmmPoolId};
 use metrom_data_sources::traits::{
-    BaseUpdateEvent, alm::TokenizedVaultUpdateEvent,
+    BaseUpdateEvent, tokenized_vault::TokenizedVaultUpdateEvent,
     amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
 };
 use tokio::try_join;
@@ -263,7 +263,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
                             }
                         } else {
                             let resolved_delta: U256 = delta.try_into().with_context(|| {
-                                format!("Negative delta for new ALM position for owner {owner}")
+                                format!("Negative delta for new tokenized vault position for owner {owner}")
                             })?;
 
                             tokenized_vault.insert_vault_position(

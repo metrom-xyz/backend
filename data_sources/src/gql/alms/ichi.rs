@@ -18,7 +18,7 @@ use crate::{
     gql::{PAGE_SIZE, ichi_subgraph_schema as schema, utils::check_subgraph_ready},
     traits::{
         DataSource, Update,
-        alm::{AlmDataSource, TokenizedVaultUpdateEvent},
+        tokenized_vault::{TokenizedVaultDataSource, TokenizedVaultUpdateEvent},
     },
     utils::sort_updates_by_id_asc,
 };
@@ -152,7 +152,7 @@ impl DataSource for IchiSubgraphClient {
 }
 
 #[async_trait::async_trait]
-impl AlmDataSource for IchiSubgraphClient {
+impl TokenizedVaultDataSource for IchiSubgraphClient {
     async fn fetch_positions_at_block(
         &self,
         block_number: i64,
@@ -199,6 +199,10 @@ impl AlmDataSource for IchiSubgraphClient {
         }
 
         Ok(positions)
+    }
+
+    fn supports_fetch_updates_in_range(&self) -> bool {
+        true
     }
 
     async fn fetch_updates_in_range(
@@ -293,7 +297,9 @@ mod test {
     use serde_json::json;
     use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
-    use crate::{gql::alm::ichi::IchiSubgraphClient, traits::alm::AlmDataSource};
+    use crate::{
+        gql::alms::ichi::IchiSubgraphClient, traits::tokenized_vault::TokenizedVaultDataSource,
+    };
 
     #[tokio::test]
     pub async fn test_events_sorting() {

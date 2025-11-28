@@ -1,0 +1,3684 @@
+type AddRemove {
+  """
+  Unique identifier for the AddRemove event
+  """
+  id: Bytes!
+  """
+  Type of investment (Add or Remove)
+  """
+  type: InvestType!
+  """
+  Address of the sender
+  """
+  sender: Bytes!
+  """
+  Amounts of tokens added or removed
+  """
+  amounts: [BigDecimal!]!
+  """
+  The Pool where liquidity was added or removed
+  """
+  pool: Pool!
+  """
+  User who performed the add or remove action
+  """
+  user: User!
+  """
+  Block number when the event occurred
+  """
+  blockNumber: BigInt!
+  """
+  Timestamp of the block when the event occurred
+  """
+  blockTimestamp: BigInt!
+  """
+  Hash of the transaction containing the event
+  """
+  transactionHash: Bytes!
+  """
+  Log index of the event in the transaction
+  """
+  logIndex: BigInt!
+}
+
+input AddRemove_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  type: InvestType
+  type_not: InvestType
+  type_in: [InvestType!]
+  type_not_in: [InvestType!]
+  sender: Bytes
+  sender_not: Bytes
+  sender_gt: Bytes
+  sender_lt: Bytes
+  sender_gte: Bytes
+  sender_lte: Bytes
+  sender_in: [Bytes!]
+  sender_not_in: [Bytes!]
+  sender_contains: Bytes
+  sender_not_contains: Bytes
+  amounts: [BigDecimal!]
+  amounts_not: [BigDecimal!]
+  amounts_contains: [BigDecimal!]
+  amounts_contains_nocase: [BigDecimal!]
+  amounts_not_contains: [BigDecimal!]
+  amounts_not_contains_nocase: [BigDecimal!]
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: Pool_filter
+  user: String
+  user_not: String
+  user_gt: String
+  user_lt: String
+  user_gte: String
+  user_lte: String
+  user_in: [String!]
+  user_not_in: [String!]
+  user_contains: String
+  user_contains_nocase: String
+  user_not_contains: String
+  user_not_contains_nocase: String
+  user_starts_with: String
+  user_starts_with_nocase: String
+  user_not_starts_with: String
+  user_not_starts_with_nocase: String
+  user_ends_with: String
+  user_ends_with_nocase: String
+  user_not_ends_with: String
+  user_not_ends_with_nocase: String
+  user_: User_filter
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  blockNumber_in: [BigInt!]
+  blockNumber_not_in: [BigInt!]
+  blockTimestamp: BigInt
+  blockTimestamp_not: BigInt
+  blockTimestamp_gt: BigInt
+  blockTimestamp_lt: BigInt
+  blockTimestamp_gte: BigInt
+  blockTimestamp_lte: BigInt
+  blockTimestamp_in: [BigInt!]
+  blockTimestamp_not_in: [BigInt!]
+  transactionHash: Bytes
+  transactionHash_not: Bytes
+  transactionHash_gt: Bytes
+  transactionHash_lt: Bytes
+  transactionHash_gte: Bytes
+  transactionHash_lte: Bytes
+  transactionHash_in: [Bytes!]
+  transactionHash_not_in: [Bytes!]
+  transactionHash_contains: Bytes
+  transactionHash_not_contains: Bytes
+  logIndex: BigInt
+  logIndex_not: BigInt
+  logIndex_gt: BigInt
+  logIndex_lt: BigInt
+  logIndex_gte: BigInt
+  logIndex_lte: BigInt
+  logIndex_in: [BigInt!]
+  logIndex_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [AddRemove_filter]
+  or: [AddRemove_filter]
+}
+
+enum AddRemove_orderBy {
+  id
+  type
+  sender
+  amounts
+  pool
+  pool__id
+  pool__factory
+  pool__address
+  pool__name
+  pool__symbol
+  pool__swapFee
+  pool__totalShares
+  pool__pauseWindowEndTime
+  pool__blockNumber
+  pool__blockTimestamp
+  pool__transactionHash
+  pool__isInitialized
+  pool__isPaused
+  pool__isInRecoveryMode
+  pool__pauseManager
+  pool__swapFeeManager
+  pool__poolCreator
+  pool__protocolSwapFee
+  pool__protocolYieldFee
+  pool__poolCreatorSwapFee
+  pool__poolCreatorYieldFee
+  pool__swapsCount
+  pool__holdersCount
+  user
+  user__id
+  blockNumber
+  blockTimestamp
+  transactionHash
+  logIndex
+}
+
+enum Aggregation_interval {
+  hour
+  day
+}
+
+scalar BigDecimal
+
+scalar BigInt
+
+input BlockChangedFilter {
+  number_gte: Int!
+}
+
+input Block_height {
+  hash: Bytes
+  number: Int
+  number_gte: Int
+}
+
+type Buffer {
+  """
+  Unique identifier for the Buffer
+  """
+  id: Bytes!
+  """
+  The wrapped token in this Buffer
+  """
+  wrappedToken: Token!
+  """
+  The underlying token in this Buffer
+  """
+  underlyingToken: Token!
+  """
+  Balance of the wrapped token in this Buffer
+  """
+  wrappedBalance: BigDecimal!
+  """
+  Balance of the underlying token in this Buffer
+  """
+  underlyingBalance: BigDecimal!
+  """
+  Total shares of this Buffer
+  """
+  totalShares: BigDecimal!
+}
+
+type BufferShare {
+  """
+  Unique identifier for the BufferShare
+  """
+  id: Bytes!
+  """
+  The user who owns this share
+  """
+  user: User!
+  """
+  The Buffer this share is for
+  """
+  buffer: Buffer!
+  """
+  Balance of this share
+  """
+  balance: BigDecimal!
+}
+
+input BufferShare_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  user: String
+  user_not: String
+  user_gt: String
+  user_lt: String
+  user_gte: String
+  user_lte: String
+  user_in: [String!]
+  user_not_in: [String!]
+  user_contains: String
+  user_contains_nocase: String
+  user_not_contains: String
+  user_not_contains_nocase: String
+  user_starts_with: String
+  user_starts_with_nocase: String
+  user_not_starts_with: String
+  user_not_starts_with_nocase: String
+  user_ends_with: String
+  user_ends_with_nocase: String
+  user_not_ends_with: String
+  user_not_ends_with_nocase: String
+  user_: User_filter
+  buffer: String
+  buffer_not: String
+  buffer_gt: String
+  buffer_lt: String
+  buffer_gte: String
+  buffer_lte: String
+  buffer_in: [String!]
+  buffer_not_in: [String!]
+  buffer_contains: String
+  buffer_contains_nocase: String
+  buffer_not_contains: String
+  buffer_not_contains_nocase: String
+  buffer_starts_with: String
+  buffer_starts_with_nocase: String
+  buffer_not_starts_with: String
+  buffer_not_starts_with_nocase: String
+  buffer_ends_with: String
+  buffer_ends_with_nocase: String
+  buffer_not_ends_with: String
+  buffer_not_ends_with_nocase: String
+  buffer_: Buffer_filter
+  balance: BigDecimal
+  balance_not: BigDecimal
+  balance_gt: BigDecimal
+  balance_lt: BigDecimal
+  balance_gte: BigDecimal
+  balance_lte: BigDecimal
+  balance_in: [BigDecimal!]
+  balance_not_in: [BigDecimal!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [BufferShare_filter]
+  or: [BufferShare_filter]
+}
+
+enum BufferShare_orderBy {
+  id
+  user
+  user__id
+  buffer
+  buffer__id
+  buffer__wrappedBalance
+  buffer__underlyingBalance
+  buffer__totalShares
+  balance
+}
+
+input Buffer_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  wrappedToken: String
+  wrappedToken_not: String
+  wrappedToken_gt: String
+  wrappedToken_lt: String
+  wrappedToken_gte: String
+  wrappedToken_lte: String
+  wrappedToken_in: [String!]
+  wrappedToken_not_in: [String!]
+  wrappedToken_contains: String
+  wrappedToken_contains_nocase: String
+  wrappedToken_not_contains: String
+  wrappedToken_not_contains_nocase: String
+  wrappedToken_starts_with: String
+  wrappedToken_starts_with_nocase: String
+  wrappedToken_not_starts_with: String
+  wrappedToken_not_starts_with_nocase: String
+  wrappedToken_ends_with: String
+  wrappedToken_ends_with_nocase: String
+  wrappedToken_not_ends_with: String
+  wrappedToken_not_ends_with_nocase: String
+  wrappedToken_: Token_filter
+  underlyingToken: String
+  underlyingToken_not: String
+  underlyingToken_gt: String
+  underlyingToken_lt: String
+  underlyingToken_gte: String
+  underlyingToken_lte: String
+  underlyingToken_in: [String!]
+  underlyingToken_not_in: [String!]
+  underlyingToken_contains: String
+  underlyingToken_contains_nocase: String
+  underlyingToken_not_contains: String
+  underlyingToken_not_contains_nocase: String
+  underlyingToken_starts_with: String
+  underlyingToken_starts_with_nocase: String
+  underlyingToken_not_starts_with: String
+  underlyingToken_not_starts_with_nocase: String
+  underlyingToken_ends_with: String
+  underlyingToken_ends_with_nocase: String
+  underlyingToken_not_ends_with: String
+  underlyingToken_not_ends_with_nocase: String
+  underlyingToken_: Token_filter
+  wrappedBalance: BigDecimal
+  wrappedBalance_not: BigDecimal
+  wrappedBalance_gt: BigDecimal
+  wrappedBalance_lt: BigDecimal
+  wrappedBalance_gte: BigDecimal
+  wrappedBalance_lte: BigDecimal
+  wrappedBalance_in: [BigDecimal!]
+  wrappedBalance_not_in: [BigDecimal!]
+  underlyingBalance: BigDecimal
+  underlyingBalance_not: BigDecimal
+  underlyingBalance_gt: BigDecimal
+  underlyingBalance_lt: BigDecimal
+  underlyingBalance_gte: BigDecimal
+  underlyingBalance_lte: BigDecimal
+  underlyingBalance_in: [BigDecimal!]
+  underlyingBalance_not_in: [BigDecimal!]
+  totalShares: BigDecimal
+  totalShares_not: BigDecimal
+  totalShares_gt: BigDecimal
+  totalShares_lt: BigDecimal
+  totalShares_gte: BigDecimal
+  totalShares_lte: BigDecimal
+  totalShares_in: [BigDecimal!]
+  totalShares_not_in: [BigDecimal!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Buffer_filter]
+  or: [Buffer_filter]
+}
+
+enum Buffer_orderBy {
+  id
+  wrappedToken
+  wrappedToken__id
+  wrappedToken__name
+  wrappedToken__symbol
+  wrappedToken__decimals
+  wrappedToken__address
+  underlyingToken
+  underlyingToken__id
+  underlyingToken__name
+  underlyingToken__symbol
+  underlyingToken__decimals
+  underlyingToken__address
+  wrappedBalance
+  underlyingBalance
+  totalShares
+}
+
+scalar Bytes
+
+type Hook {
+  """
+  Unique identifier for the Hook
+  """
+  id: Bytes!
+  """
+  Address of the Hook
+  """
+  address: Bytes!
+  """
+  Pools associated with this Hook
+  """
+  pools(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Pool_orderBy
+    orderDirection: OrderDirection
+    where: Pool_filter
+  ): [Pool!]
+}
+
+type HookConfig {
+  """
+  Unique identifier for the HookConfig
+  """
+  id: Bytes!
+  """
+  The Pool this HookConfig is associated with
+  """
+  pool: Pool!
+  """
+  The Hook this config is for
+  """
+  hook: Hook!
+  """
+  Indicates whether hook-adjusted amounts are enabled
+  """
+  enableHookAdjustedAmounts: Boolean!
+  """
+  Indicates whether the hook should be called before initialization
+  """
+  shouldCallBeforeInitialize: Boolean!
+  """
+  Indicates whether the hook should be called after initialization
+  """
+  shouldCallAfterInitialize: Boolean!
+  """
+  Indicates whether the hook should be called to compute dynamic swap fees
+  """
+  shouldCallComputeDynamicSwapFee: Boolean!
+  """
+  Indicates whether the hook should be called before a swap
+  """
+  shouldCallBeforeSwap: Boolean!
+  """
+  Indicates whether the hook should be called after a swap
+  """
+  shouldCallAfterSwap: Boolean!
+  """
+  Indicates whether the hook should be called before adding liquidity
+  """
+  shouldCallBeforeAddLiquidity: Boolean!
+  """
+  Indicates whether the hook should be called after adding liquidity
+  """
+  shouldCallAfterAddLiquidity: Boolean!
+  """
+  Indicates whether the hook should be called before removing liquidity
+  """
+  shouldCallBeforeRemoveLiquidity: Boolean!
+  """
+  Indicates whether the hook should be called after removing liquidity
+  """
+  shouldCallAfterRemoveLiquidity: Boolean!
+}
+
+input HookConfig_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: Pool_filter
+  hook: String
+  hook_not: String
+  hook_gt: String
+  hook_lt: String
+  hook_gte: String
+  hook_lte: String
+  hook_in: [String!]
+  hook_not_in: [String!]
+  hook_contains: String
+  hook_contains_nocase: String
+  hook_not_contains: String
+  hook_not_contains_nocase: String
+  hook_starts_with: String
+  hook_starts_with_nocase: String
+  hook_not_starts_with: String
+  hook_not_starts_with_nocase: String
+  hook_ends_with: String
+  hook_ends_with_nocase: String
+  hook_not_ends_with: String
+  hook_not_ends_with_nocase: String
+  hook_: Hook_filter
+  enableHookAdjustedAmounts: Boolean
+  enableHookAdjustedAmounts_not: Boolean
+  enableHookAdjustedAmounts_in: [Boolean!]
+  enableHookAdjustedAmounts_not_in: [Boolean!]
+  shouldCallBeforeInitialize: Boolean
+  shouldCallBeforeInitialize_not: Boolean
+  shouldCallBeforeInitialize_in: [Boolean!]
+  shouldCallBeforeInitialize_not_in: [Boolean!]
+  shouldCallAfterInitialize: Boolean
+  shouldCallAfterInitialize_not: Boolean
+  shouldCallAfterInitialize_in: [Boolean!]
+  shouldCallAfterInitialize_not_in: [Boolean!]
+  shouldCallComputeDynamicSwapFee: Boolean
+  shouldCallComputeDynamicSwapFee_not: Boolean
+  shouldCallComputeDynamicSwapFee_in: [Boolean!]
+  shouldCallComputeDynamicSwapFee_not_in: [Boolean!]
+  shouldCallBeforeSwap: Boolean
+  shouldCallBeforeSwap_not: Boolean
+  shouldCallBeforeSwap_in: [Boolean!]
+  shouldCallBeforeSwap_not_in: [Boolean!]
+  shouldCallAfterSwap: Boolean
+  shouldCallAfterSwap_not: Boolean
+  shouldCallAfterSwap_in: [Boolean!]
+  shouldCallAfterSwap_not_in: [Boolean!]
+  shouldCallBeforeAddLiquidity: Boolean
+  shouldCallBeforeAddLiquidity_not: Boolean
+  shouldCallBeforeAddLiquidity_in: [Boolean!]
+  shouldCallBeforeAddLiquidity_not_in: [Boolean!]
+  shouldCallAfterAddLiquidity: Boolean
+  shouldCallAfterAddLiquidity_not: Boolean
+  shouldCallAfterAddLiquidity_in: [Boolean!]
+  shouldCallAfterAddLiquidity_not_in: [Boolean!]
+  shouldCallBeforeRemoveLiquidity: Boolean
+  shouldCallBeforeRemoveLiquidity_not: Boolean
+  shouldCallBeforeRemoveLiquidity_in: [Boolean!]
+  shouldCallBeforeRemoveLiquidity_not_in: [Boolean!]
+  shouldCallAfterRemoveLiquidity: Boolean
+  shouldCallAfterRemoveLiquidity_not: Boolean
+  shouldCallAfterRemoveLiquidity_in: [Boolean!]
+  shouldCallAfterRemoveLiquidity_not_in: [Boolean!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [HookConfig_filter]
+  or: [HookConfig_filter]
+}
+
+enum HookConfig_orderBy {
+  id
+  pool
+  pool__id
+  pool__factory
+  pool__address
+  pool__name
+  pool__symbol
+  pool__swapFee
+  pool__totalShares
+  pool__pauseWindowEndTime
+  pool__blockNumber
+  pool__blockTimestamp
+  pool__transactionHash
+  pool__isInitialized
+  pool__isPaused
+  pool__isInRecoveryMode
+  pool__pauseManager
+  pool__swapFeeManager
+  pool__poolCreator
+  pool__protocolSwapFee
+  pool__protocolYieldFee
+  pool__poolCreatorSwapFee
+  pool__poolCreatorYieldFee
+  pool__swapsCount
+  pool__holdersCount
+  hook
+  hook__id
+  hook__address
+  enableHookAdjustedAmounts
+  shouldCallBeforeInitialize
+  shouldCallAfterInitialize
+  shouldCallComputeDynamicSwapFee
+  shouldCallBeforeSwap
+  shouldCallAfterSwap
+  shouldCallBeforeAddLiquidity
+  shouldCallAfterAddLiquidity
+  shouldCallBeforeRemoveLiquidity
+  shouldCallAfterRemoveLiquidity
+}
+
+input Hook_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  address: Bytes
+  address_not: Bytes
+  address_gt: Bytes
+  address_lt: Bytes
+  address_gte: Bytes
+  address_lte: Bytes
+  address_in: [Bytes!]
+  address_not_in: [Bytes!]
+  address_contains: Bytes
+  address_not_contains: Bytes
+  pools_: Pool_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Hook_filter]
+  or: [Hook_filter]
+}
+
+enum Hook_orderBy {
+  id
+  address
+  pools
+}
+
+"""
+8 bytes signed integer
+
+"""
+scalar Int8
+
+enum InvestType {
+  Add
+  Remove
+}
+
+type LiquidityManagement {
+  """
+  Unique identifier for the LiquidityManagement
+  """
+  id: Bytes!
+  """
+  The Pool this LiquidityManagement is associated with
+  """
+  pool: Pool!
+  """
+  Indicates whether unbalanced liquidity is disabled
+  """
+  disableUnbalancedLiquidity: Boolean!
+  """
+  Indicates whether custom add liquidity is enabled
+  """
+  enableAddLiquidityCustom: Boolean!
+  """
+  Indicates whether custom remove liquidity is enabled
+  """
+  enableRemoveLiquidityCustom: Boolean!
+  """
+  Indicates whether donation is enabled
+  """
+  enableDonation: Boolean!
+}
+
+input LiquidityManagement_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: Pool_filter
+  disableUnbalancedLiquidity: Boolean
+  disableUnbalancedLiquidity_not: Boolean
+  disableUnbalancedLiquidity_in: [Boolean!]
+  disableUnbalancedLiquidity_not_in: [Boolean!]
+  enableAddLiquidityCustom: Boolean
+  enableAddLiquidityCustom_not: Boolean
+  enableAddLiquidityCustom_in: [Boolean!]
+  enableAddLiquidityCustom_not_in: [Boolean!]
+  enableRemoveLiquidityCustom: Boolean
+  enableRemoveLiquidityCustom_not: Boolean
+  enableRemoveLiquidityCustom_in: [Boolean!]
+  enableRemoveLiquidityCustom_not_in: [Boolean!]
+  enableDonation: Boolean
+  enableDonation_not: Boolean
+  enableDonation_in: [Boolean!]
+  enableDonation_not_in: [Boolean!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [LiquidityManagement_filter]
+  or: [LiquidityManagement_filter]
+}
+
+enum LiquidityManagement_orderBy {
+  id
+  pool
+  pool__id
+  pool__factory
+  pool__address
+  pool__name
+  pool__symbol
+  pool__swapFee
+  pool__totalShares
+  pool__pauseWindowEndTime
+  pool__blockNumber
+  pool__blockTimestamp
+  pool__transactionHash
+  pool__isInitialized
+  pool__isPaused
+  pool__isInRecoveryMode
+  pool__pauseManager
+  pool__swapFeeManager
+  pool__poolCreator
+  pool__protocolSwapFee
+  pool__protocolYieldFee
+  pool__poolCreatorSwapFee
+  pool__poolCreatorYieldFee
+  pool__swapsCount
+  pool__holdersCount
+  disableUnbalancedLiquidity
+  enableAddLiquidityCustom
+  enableRemoveLiquidityCustom
+  enableDonation
+}
+
+"""
+Defines the order direction, either ascending or descending
+"""
+enum OrderDirection {
+  asc
+  desc
+}
+
+type Pool {
+  """
+  Unique identifier for the Pool
+  """
+  id: Bytes!
+  """
+  The Vault this Pool belongs to
+  """
+  vault: Vault!
+  """
+  The Hook associated with this Pool
+  """
+  hook: Hook!
+  """
+  Configuration for the Hook of this Pool
+  """
+  hookConfig: HookConfig!
+  """
+  Liquidity management settings for this Pool
+  """
+  liquidityManagement: LiquidityManagement!
+  """
+  Address of the factory that created this Pool
+  """
+  factory: Bytes!
+  """
+  Address of the Pool
+  """
+  address: Bytes!
+  """
+  Name of the Pool
+  """
+  name: String!
+  """
+  Symbol of the Pool
+  """
+  symbol: String!
+  """
+  Swap fee percentage for this Pool
+  """
+  swapFee: BigDecimal!
+  """
+  Total shares of the Pool
+  """
+  totalShares: BigDecimal!
+  """
+  Timestamp when the pause window ends
+  """
+  pauseWindowEndTime: BigInt!
+  """
+  Block number when the Pool was created
+  """
+  blockNumber: BigInt!
+  """
+  Timestamp of the block when the Pool was created
+  """
+  blockTimestamp: BigInt!
+  """
+  Hash of the transaction that created the Pool
+  """
+  transactionHash: Bytes!
+  """
+  Indicates whether the Pool has been initialized
+  """
+  isInitialized: Boolean!
+  """
+  Indicates whether the Pool is currently paused
+  """
+  isPaused: Boolean!
+  """
+  Indicates whether the Pool is in recovery mode
+  """
+  isInRecoveryMode: Boolean!
+  """
+  Account empowered to pause/unpause the pool
+  """
+  pauseManager: Bytes!
+  """
+  Account empowered to set static swap fees for a pool
+  """
+  swapFeeManager: Bytes!
+  """
+  Account empowered to set the pool creator fee percentage
+  """
+  poolCreator: Bytes!
+  """
+  Protocol swap fee percentage
+  """
+  protocolSwapFee: BigDecimal!
+  """
+  Protocol yield fee percentage
+  """
+  protocolYieldFee: BigDecimal!
+  """
+  Pool creator swap fee percentage
+  """
+  poolCreatorSwapFee: BigDecimal!
+  """
+  Pool creator yield fee percentage
+  """
+  poolCreatorYieldFee: BigDecimal!
+  """
+  Total number of swaps performed in this Pool
+  """
+  swapsCount: BigInt!
+  """
+  Number of unique holders of this Pool's tokens
+  """
+  holdersCount: BigInt!
+  """
+  Tokens in this Pool
+  """
+  tokens(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: PoolToken_orderBy
+    orderDirection: OrderDirection
+    where: PoolToken_filter
+  ): [PoolToken!]!
+  """
+  Rate providers associated with this Pool
+  """
+  rateProviders(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: RateProvider_orderBy
+    orderDirection: OrderDirection
+    where: RateProvider_filter
+  ): [RateProvider!]!
+  """
+  Snapshots of this Pool's state over time
+  """
+  snapshots(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: PoolSnapshot_orderBy
+    orderDirection: OrderDirection
+    where: PoolSnapshot_filter
+  ): [PoolSnapshot!]!
+}
+
+type PoolShare {
+  """
+  Unique identifier for the PoolShare
+  """
+  id: ID!
+  """
+  The Pool this share is for
+  """
+  pool: Pool!
+  """
+  The user who owns this share
+  """
+  user: User!
+  """
+  Balance of this share
+  """
+  balance: BigDecimal!
+}
+
+input PoolShare_filter {
+  id: ID
+  id_not: ID
+  id_gt: ID
+  id_lt: ID
+  id_gte: ID
+  id_lte: ID
+  id_in: [ID!]
+  id_not_in: [ID!]
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: Pool_filter
+  user: String
+  user_not: String
+  user_gt: String
+  user_lt: String
+  user_gte: String
+  user_lte: String
+  user_in: [String!]
+  user_not_in: [String!]
+  user_contains: String
+  user_contains_nocase: String
+  user_not_contains: String
+  user_not_contains_nocase: String
+  user_starts_with: String
+  user_starts_with_nocase: String
+  user_not_starts_with: String
+  user_not_starts_with_nocase: String
+  user_ends_with: String
+  user_ends_with_nocase: String
+  user_not_ends_with: String
+  user_not_ends_with_nocase: String
+  user_: User_filter
+  balance: BigDecimal
+  balance_not: BigDecimal
+  balance_gt: BigDecimal
+  balance_lt: BigDecimal
+  balance_gte: BigDecimal
+  balance_lte: BigDecimal
+  balance_in: [BigDecimal!]
+  balance_not_in: [BigDecimal!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [PoolShare_filter]
+  or: [PoolShare_filter]
+}
+
+enum PoolShare_orderBy {
+  id
+  pool
+  pool__id
+  pool__factory
+  pool__address
+  pool__name
+  pool__symbol
+  pool__swapFee
+  pool__totalShares
+  pool__pauseWindowEndTime
+  pool__blockNumber
+  pool__blockTimestamp
+  pool__transactionHash
+  pool__isInitialized
+  pool__isPaused
+  pool__isInRecoveryMode
+  pool__pauseManager
+  pool__swapFeeManager
+  pool__poolCreator
+  pool__protocolSwapFee
+  pool__protocolYieldFee
+  pool__poolCreatorSwapFee
+  pool__poolCreatorYieldFee
+  pool__swapsCount
+  pool__holdersCount
+  user
+  user__id
+  balance
+}
+
+type PoolSnapshot {
+  """
+  Unique identifier for the PoolSnapshot
+  """
+  id: ID!
+  """
+  The Pool this snapshot is for
+  """
+  pool: Pool!
+  """
+  Timestamp when this snapshot was taken
+  """
+  timestamp: Int!
+  """
+  Total shares of the Pool at the time of the snapshot
+  """
+  totalShares: BigDecimal!
+  """
+  Number of swaps performed in the Pool at the time of the snapshot
+  """
+  swapsCount: BigInt!
+  """
+  Number of unique holders of the Pool's tokens at the time of the snapshot
+  """
+  holdersCount: BigInt!
+  """
+  Balances of each token in the Pool at the time of the snapshot
+  """
+  balances: [BigDecimal!]!
+  """
+  Total swap fees collected for each token at the time of the snapshot
+  """
+  totalSwapFees: [BigDecimal!]!
+  """
+  Total static swap fees collected for each token at the time of the snapshot
+  """
+  totalStaticSwapFees: [BigDecimal!]!
+  """
+  Total dynamic swap fees collected for each token at the time of the snapshot
+  """
+  totalDynamicSwapFees: [BigDecimal!]!
+  """
+  Total swap volumes for each token at the time of the snapshot
+  """
+  totalSwapVolumes: [BigDecimal!]!
+  """
+  Total protocol swap fees collected for each token at the time of the snapshot
+  """
+  totalProtocolSwapFees: [BigDecimal!]!
+  """
+  Total protocol yield fees collected for each token at the time of the snapshot
+  """
+  totalProtocolYieldFees: [BigDecimal!]!
+}
+
+input PoolSnapshot_filter {
+  id: ID
+  id_not: ID
+  id_gt: ID
+  id_lt: ID
+  id_gte: ID
+  id_lte: ID
+  id_in: [ID!]
+  id_not_in: [ID!]
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: Pool_filter
+  timestamp: Int
+  timestamp_not: Int
+  timestamp_gt: Int
+  timestamp_lt: Int
+  timestamp_gte: Int
+  timestamp_lte: Int
+  timestamp_in: [Int!]
+  timestamp_not_in: [Int!]
+  totalShares: BigDecimal
+  totalShares_not: BigDecimal
+  totalShares_gt: BigDecimal
+  totalShares_lt: BigDecimal
+  totalShares_gte: BigDecimal
+  totalShares_lte: BigDecimal
+  totalShares_in: [BigDecimal!]
+  totalShares_not_in: [BigDecimal!]
+  swapsCount: BigInt
+  swapsCount_not: BigInt
+  swapsCount_gt: BigInt
+  swapsCount_lt: BigInt
+  swapsCount_gte: BigInt
+  swapsCount_lte: BigInt
+  swapsCount_in: [BigInt!]
+  swapsCount_not_in: [BigInt!]
+  holdersCount: BigInt
+  holdersCount_not: BigInt
+  holdersCount_gt: BigInt
+  holdersCount_lt: BigInt
+  holdersCount_gte: BigInt
+  holdersCount_lte: BigInt
+  holdersCount_in: [BigInt!]
+  holdersCount_not_in: [BigInt!]
+  balances: [BigDecimal!]
+  balances_not: [BigDecimal!]
+  balances_contains: [BigDecimal!]
+  balances_contains_nocase: [BigDecimal!]
+  balances_not_contains: [BigDecimal!]
+  balances_not_contains_nocase: [BigDecimal!]
+  totalSwapFees: [BigDecimal!]
+  totalSwapFees_not: [BigDecimal!]
+  totalSwapFees_contains: [BigDecimal!]
+  totalSwapFees_contains_nocase: [BigDecimal!]
+  totalSwapFees_not_contains: [BigDecimal!]
+  totalSwapFees_not_contains_nocase: [BigDecimal!]
+  totalStaticSwapFees: [BigDecimal!]
+  totalStaticSwapFees_not: [BigDecimal!]
+  totalStaticSwapFees_contains: [BigDecimal!]
+  totalStaticSwapFees_contains_nocase: [BigDecimal!]
+  totalStaticSwapFees_not_contains: [BigDecimal!]
+  totalStaticSwapFees_not_contains_nocase: [BigDecimal!]
+  totalDynamicSwapFees: [BigDecimal!]
+  totalDynamicSwapFees_not: [BigDecimal!]
+  totalDynamicSwapFees_contains: [BigDecimal!]
+  totalDynamicSwapFees_contains_nocase: [BigDecimal!]
+  totalDynamicSwapFees_not_contains: [BigDecimal!]
+  totalDynamicSwapFees_not_contains_nocase: [BigDecimal!]
+  totalSwapVolumes: [BigDecimal!]
+  totalSwapVolumes_not: [BigDecimal!]
+  totalSwapVolumes_contains: [BigDecimal!]
+  totalSwapVolumes_contains_nocase: [BigDecimal!]
+  totalSwapVolumes_not_contains: [BigDecimal!]
+  totalSwapVolumes_not_contains_nocase: [BigDecimal!]
+  totalProtocolSwapFees: [BigDecimal!]
+  totalProtocolSwapFees_not: [BigDecimal!]
+  totalProtocolSwapFees_contains: [BigDecimal!]
+  totalProtocolSwapFees_contains_nocase: [BigDecimal!]
+  totalProtocolSwapFees_not_contains: [BigDecimal!]
+  totalProtocolSwapFees_not_contains_nocase: [BigDecimal!]
+  totalProtocolYieldFees: [BigDecimal!]
+  totalProtocolYieldFees_not: [BigDecimal!]
+  totalProtocolYieldFees_contains: [BigDecimal!]
+  totalProtocolYieldFees_contains_nocase: [BigDecimal!]
+  totalProtocolYieldFees_not_contains: [BigDecimal!]
+  totalProtocolYieldFees_not_contains_nocase: [BigDecimal!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [PoolSnapshot_filter]
+  or: [PoolSnapshot_filter]
+}
+
+enum PoolSnapshot_orderBy {
+  id
+  pool
+  pool__id
+  pool__factory
+  pool__address
+  pool__name
+  pool__symbol
+  pool__swapFee
+  pool__totalShares
+  pool__pauseWindowEndTime
+  pool__blockNumber
+  pool__blockTimestamp
+  pool__transactionHash
+  pool__isInitialized
+  pool__isPaused
+  pool__isInRecoveryMode
+  pool__pauseManager
+  pool__swapFeeManager
+  pool__poolCreator
+  pool__protocolSwapFee
+  pool__protocolYieldFee
+  pool__poolCreatorSwapFee
+  pool__poolCreatorYieldFee
+  pool__swapsCount
+  pool__holdersCount
+  timestamp
+  totalShares
+  swapsCount
+  holdersCount
+  balances
+  totalSwapFees
+  totalStaticSwapFees
+  totalDynamicSwapFees
+  totalSwapVolumes
+  totalProtocolSwapFees
+  totalProtocolYieldFees
+}
+
+type PoolToken {
+  """
+  Unique identifier for the PoolToken
+  """
+  id: Bytes!
+  """
+  The Pool this token belongs to
+  """
+  pool: Pool!
+  """
+  Index of this token in the Pool
+  """
+  index: Int!
+  """
+  Name of the token
+  """
+  name: String!
+  """
+  Symbol of the token
+  """
+  symbol: String!
+  """
+  Number of decimal places for the token
+  """
+  decimals: Int!
+  """
+  Address of the token
+  """
+  address: Bytes!
+  """
+  Current balance of this token in the Pool
+  """
+  balance: BigDecimal!
+  """
+  Total volume of this token traded in the Pool
+  """
+  volume: BigDecimal!
+  """
+  Total swap fees collected for this token
+  """
+  totalSwapFee: BigDecimal!
+  """
+  Total base swap fees collected using static swap fee
+  """
+  totalSwapFeeBase: BigDecimal!
+  """
+  Total difference in swap fees collected due to dynamic fees
+  """
+  totalSwapFeeDelta: BigDecimal!
+  """
+  Total static swap fees collected for this token
+  """
+  totalStaticSwapFee: BigDecimal!
+  """
+  Total dynamic swap fees collected for this token
+  """
+  totalDynamicSwapFee: BigDecimal!
+  """
+  Buffer associated with this token, if any
+  """
+  buffer: Buffer
+  """
+  Nested Pool associated with this token, if any
+  """
+  nestedPool: Pool
+  """
+  Current price rate for this token
+  """
+  priceRate: BigDecimal!
+  """
+  Scaling factor for this token
+  """
+  scalingFactor: BigInt!
+  """
+  Total protocol swap fees collected for this token
+  """
+  totalProtocolSwapFee: BigDecimal!
+  """
+  Total protocol yield fees collected for this token
+  """
+  totalProtocolYieldFee: BigDecimal!
+  """
+  Indicates whether this token pays yield fees
+  """
+  paysYieldFees: Boolean!
+  """
+  Protocol fees available for withdrawal from the Controlller
+  """
+  controllerProtocolFeeBalance: BigDecimal!
+  """
+  Protocol swap fees pending collection in the Vault
+  """
+  vaultProtocolSwapFeeBalance: BigDecimal!
+  """
+  Protocol yield fees pending collection in the Vault
+  """
+  vaultProtocolYieldFeeBalance: BigDecimal!
+}
+
+input PoolToken_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: Pool_filter
+  index: Int
+  index_not: Int
+  index_gt: Int
+  index_lt: Int
+  index_gte: Int
+  index_lte: Int
+  index_in: [Int!]
+  index_not_in: [Int!]
+  name: String
+  name_not: String
+  name_gt: String
+  name_lt: String
+  name_gte: String
+  name_lte: String
+  name_in: [String!]
+  name_not_in: [String!]
+  name_contains: String
+  name_contains_nocase: String
+  name_not_contains: String
+  name_not_contains_nocase: String
+  name_starts_with: String
+  name_starts_with_nocase: String
+  name_not_starts_with: String
+  name_not_starts_with_nocase: String
+  name_ends_with: String
+  name_ends_with_nocase: String
+  name_not_ends_with: String
+  name_not_ends_with_nocase: String
+  symbol: String
+  symbol_not: String
+  symbol_gt: String
+  symbol_lt: String
+  symbol_gte: String
+  symbol_lte: String
+  symbol_in: [String!]
+  symbol_not_in: [String!]
+  symbol_contains: String
+  symbol_contains_nocase: String
+  symbol_not_contains: String
+  symbol_not_contains_nocase: String
+  symbol_starts_with: String
+  symbol_starts_with_nocase: String
+  symbol_not_starts_with: String
+  symbol_not_starts_with_nocase: String
+  symbol_ends_with: String
+  symbol_ends_with_nocase: String
+  symbol_not_ends_with: String
+  symbol_not_ends_with_nocase: String
+  decimals: Int
+  decimals_not: Int
+  decimals_gt: Int
+  decimals_lt: Int
+  decimals_gte: Int
+  decimals_lte: Int
+  decimals_in: [Int!]
+  decimals_not_in: [Int!]
+  address: Bytes
+  address_not: Bytes
+  address_gt: Bytes
+  address_lt: Bytes
+  address_gte: Bytes
+  address_lte: Bytes
+  address_in: [Bytes!]
+  address_not_in: [Bytes!]
+  address_contains: Bytes
+  address_not_contains: Bytes
+  balance: BigDecimal
+  balance_not: BigDecimal
+  balance_gt: BigDecimal
+  balance_lt: BigDecimal
+  balance_gte: BigDecimal
+  balance_lte: BigDecimal
+  balance_in: [BigDecimal!]
+  balance_not_in: [BigDecimal!]
+  volume: BigDecimal
+  volume_not: BigDecimal
+  volume_gt: BigDecimal
+  volume_lt: BigDecimal
+  volume_gte: BigDecimal
+  volume_lte: BigDecimal
+  volume_in: [BigDecimal!]
+  volume_not_in: [BigDecimal!]
+  totalSwapFee: BigDecimal
+  totalSwapFee_not: BigDecimal
+  totalSwapFee_gt: BigDecimal
+  totalSwapFee_lt: BigDecimal
+  totalSwapFee_gte: BigDecimal
+  totalSwapFee_lte: BigDecimal
+  totalSwapFee_in: [BigDecimal!]
+  totalSwapFee_not_in: [BigDecimal!]
+  totalSwapFeeBase: BigDecimal
+  totalSwapFeeBase_not: BigDecimal
+  totalSwapFeeBase_gt: BigDecimal
+  totalSwapFeeBase_lt: BigDecimal
+  totalSwapFeeBase_gte: BigDecimal
+  totalSwapFeeBase_lte: BigDecimal
+  totalSwapFeeBase_in: [BigDecimal!]
+  totalSwapFeeBase_not_in: [BigDecimal!]
+  totalSwapFeeDelta: BigDecimal
+  totalSwapFeeDelta_not: BigDecimal
+  totalSwapFeeDelta_gt: BigDecimal
+  totalSwapFeeDelta_lt: BigDecimal
+  totalSwapFeeDelta_gte: BigDecimal
+  totalSwapFeeDelta_lte: BigDecimal
+  totalSwapFeeDelta_in: [BigDecimal!]
+  totalSwapFeeDelta_not_in: [BigDecimal!]
+  totalStaticSwapFee: BigDecimal
+  totalStaticSwapFee_not: BigDecimal
+  totalStaticSwapFee_gt: BigDecimal
+  totalStaticSwapFee_lt: BigDecimal
+  totalStaticSwapFee_gte: BigDecimal
+  totalStaticSwapFee_lte: BigDecimal
+  totalStaticSwapFee_in: [BigDecimal!]
+  totalStaticSwapFee_not_in: [BigDecimal!]
+  totalDynamicSwapFee: BigDecimal
+  totalDynamicSwapFee_not: BigDecimal
+  totalDynamicSwapFee_gt: BigDecimal
+  totalDynamicSwapFee_lt: BigDecimal
+  totalDynamicSwapFee_gte: BigDecimal
+  totalDynamicSwapFee_lte: BigDecimal
+  totalDynamicSwapFee_in: [BigDecimal!]
+  totalDynamicSwapFee_not_in: [BigDecimal!]
+  buffer: String
+  buffer_not: String
+  buffer_gt: String
+  buffer_lt: String
+  buffer_gte: String
+  buffer_lte: String
+  buffer_in: [String!]
+  buffer_not_in: [String!]
+  buffer_contains: String
+  buffer_contains_nocase: String
+  buffer_not_contains: String
+  buffer_not_contains_nocase: String
+  buffer_starts_with: String
+  buffer_starts_with_nocase: String
+  buffer_not_starts_with: String
+  buffer_not_starts_with_nocase: String
+  buffer_ends_with: String
+  buffer_ends_with_nocase: String
+  buffer_not_ends_with: String
+  buffer_not_ends_with_nocase: String
+  buffer_: Buffer_filter
+  nestedPool: String
+  nestedPool_not: String
+  nestedPool_gt: String
+  nestedPool_lt: String
+  nestedPool_gte: String
+  nestedPool_lte: String
+  nestedPool_in: [String!]
+  nestedPool_not_in: [String!]
+  nestedPool_contains: String
+  nestedPool_contains_nocase: String
+  nestedPool_not_contains: String
+  nestedPool_not_contains_nocase: String
+  nestedPool_starts_with: String
+  nestedPool_starts_with_nocase: String
+  nestedPool_not_starts_with: String
+  nestedPool_not_starts_with_nocase: String
+  nestedPool_ends_with: String
+  nestedPool_ends_with_nocase: String
+  nestedPool_not_ends_with: String
+  nestedPool_not_ends_with_nocase: String
+  nestedPool_: Pool_filter
+  priceRate: BigDecimal
+  priceRate_not: BigDecimal
+  priceRate_gt: BigDecimal
+  priceRate_lt: BigDecimal
+  priceRate_gte: BigDecimal
+  priceRate_lte: BigDecimal
+  priceRate_in: [BigDecimal!]
+  priceRate_not_in: [BigDecimal!]
+  scalingFactor: BigInt
+  scalingFactor_not: BigInt
+  scalingFactor_gt: BigInt
+  scalingFactor_lt: BigInt
+  scalingFactor_gte: BigInt
+  scalingFactor_lte: BigInt
+  scalingFactor_in: [BigInt!]
+  scalingFactor_not_in: [BigInt!]
+  totalProtocolSwapFee: BigDecimal
+  totalProtocolSwapFee_not: BigDecimal
+  totalProtocolSwapFee_gt: BigDecimal
+  totalProtocolSwapFee_lt: BigDecimal
+  totalProtocolSwapFee_gte: BigDecimal
+  totalProtocolSwapFee_lte: BigDecimal
+  totalProtocolSwapFee_in: [BigDecimal!]
+  totalProtocolSwapFee_not_in: [BigDecimal!]
+  totalProtocolYieldFee: BigDecimal
+  totalProtocolYieldFee_not: BigDecimal
+  totalProtocolYieldFee_gt: BigDecimal
+  totalProtocolYieldFee_lt: BigDecimal
+  totalProtocolYieldFee_gte: BigDecimal
+  totalProtocolYieldFee_lte: BigDecimal
+  totalProtocolYieldFee_in: [BigDecimal!]
+  totalProtocolYieldFee_not_in: [BigDecimal!]
+  paysYieldFees: Boolean
+  paysYieldFees_not: Boolean
+  paysYieldFees_in: [Boolean!]
+  paysYieldFees_not_in: [Boolean!]
+  controllerProtocolFeeBalance: BigDecimal
+  controllerProtocolFeeBalance_not: BigDecimal
+  controllerProtocolFeeBalance_gt: BigDecimal
+  controllerProtocolFeeBalance_lt: BigDecimal
+  controllerProtocolFeeBalance_gte: BigDecimal
+  controllerProtocolFeeBalance_lte: BigDecimal
+  controllerProtocolFeeBalance_in: [BigDecimal!]
+  controllerProtocolFeeBalance_not_in: [BigDecimal!]
+  vaultProtocolSwapFeeBalance: BigDecimal
+  vaultProtocolSwapFeeBalance_not: BigDecimal
+  vaultProtocolSwapFeeBalance_gt: BigDecimal
+  vaultProtocolSwapFeeBalance_lt: BigDecimal
+  vaultProtocolSwapFeeBalance_gte: BigDecimal
+  vaultProtocolSwapFeeBalance_lte: BigDecimal
+  vaultProtocolSwapFeeBalance_in: [BigDecimal!]
+  vaultProtocolSwapFeeBalance_not_in: [BigDecimal!]
+  vaultProtocolYieldFeeBalance: BigDecimal
+  vaultProtocolYieldFeeBalance_not: BigDecimal
+  vaultProtocolYieldFeeBalance_gt: BigDecimal
+  vaultProtocolYieldFeeBalance_lt: BigDecimal
+  vaultProtocolYieldFeeBalance_gte: BigDecimal
+  vaultProtocolYieldFeeBalance_lte: BigDecimal
+  vaultProtocolYieldFeeBalance_in: [BigDecimal!]
+  vaultProtocolYieldFeeBalance_not_in: [BigDecimal!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [PoolToken_filter]
+  or: [PoolToken_filter]
+}
+
+enum PoolToken_orderBy {
+  id
+  pool
+  pool__id
+  pool__factory
+  pool__address
+  pool__name
+  pool__symbol
+  pool__swapFee
+  pool__totalShares
+  pool__pauseWindowEndTime
+  pool__blockNumber
+  pool__blockTimestamp
+  pool__transactionHash
+  pool__isInitialized
+  pool__isPaused
+  pool__isInRecoveryMode
+  pool__pauseManager
+  pool__swapFeeManager
+  pool__poolCreator
+  pool__protocolSwapFee
+  pool__protocolYieldFee
+  pool__poolCreatorSwapFee
+  pool__poolCreatorYieldFee
+  pool__swapsCount
+  pool__holdersCount
+  index
+  name
+  symbol
+  decimals
+  address
+  balance
+  volume
+  totalSwapFee
+  totalSwapFeeBase
+  totalSwapFeeDelta
+  totalStaticSwapFee
+  totalDynamicSwapFee
+  buffer
+  buffer__id
+  buffer__wrappedBalance
+  buffer__underlyingBalance
+  buffer__totalShares
+  nestedPool
+  nestedPool__id
+  nestedPool__factory
+  nestedPool__address
+  nestedPool__name
+  nestedPool__symbol
+  nestedPool__swapFee
+  nestedPool__totalShares
+  nestedPool__pauseWindowEndTime
+  nestedPool__blockNumber
+  nestedPool__blockTimestamp
+  nestedPool__transactionHash
+  nestedPool__isInitialized
+  nestedPool__isPaused
+  nestedPool__isInRecoveryMode
+  nestedPool__pauseManager
+  nestedPool__swapFeeManager
+  nestedPool__poolCreator
+  nestedPool__protocolSwapFee
+  nestedPool__protocolYieldFee
+  nestedPool__poolCreatorSwapFee
+  nestedPool__poolCreatorYieldFee
+  nestedPool__swapsCount
+  nestedPool__holdersCount
+  priceRate
+  scalingFactor
+  totalProtocolSwapFee
+  totalProtocolYieldFee
+  paysYieldFees
+  controllerProtocolFeeBalance
+  vaultProtocolSwapFeeBalance
+  vaultProtocolYieldFeeBalance
+}
+
+input Pool_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  vault: String
+  vault_not: String
+  vault_gt: String
+  vault_lt: String
+  vault_gte: String
+  vault_lte: String
+  vault_in: [String!]
+  vault_not_in: [String!]
+  vault_contains: String
+  vault_contains_nocase: String
+  vault_not_contains: String
+  vault_not_contains_nocase: String
+  vault_starts_with: String
+  vault_starts_with_nocase: String
+  vault_not_starts_with: String
+  vault_not_starts_with_nocase: String
+  vault_ends_with: String
+  vault_ends_with_nocase: String
+  vault_not_ends_with: String
+  vault_not_ends_with_nocase: String
+  vault_: Vault_filter
+  hook: String
+  hook_not: String
+  hook_gt: String
+  hook_lt: String
+  hook_gte: String
+  hook_lte: String
+  hook_in: [String!]
+  hook_not_in: [String!]
+  hook_contains: String
+  hook_contains_nocase: String
+  hook_not_contains: String
+  hook_not_contains_nocase: String
+  hook_starts_with: String
+  hook_starts_with_nocase: String
+  hook_not_starts_with: String
+  hook_not_starts_with_nocase: String
+  hook_ends_with: String
+  hook_ends_with_nocase: String
+  hook_not_ends_with: String
+  hook_not_ends_with_nocase: String
+  hook_: Hook_filter
+  hookConfig: String
+  hookConfig_not: String
+  hookConfig_gt: String
+  hookConfig_lt: String
+  hookConfig_gte: String
+  hookConfig_lte: String
+  hookConfig_in: [String!]
+  hookConfig_not_in: [String!]
+  hookConfig_contains: String
+  hookConfig_contains_nocase: String
+  hookConfig_not_contains: String
+  hookConfig_not_contains_nocase: String
+  hookConfig_starts_with: String
+  hookConfig_starts_with_nocase: String
+  hookConfig_not_starts_with: String
+  hookConfig_not_starts_with_nocase: String
+  hookConfig_ends_with: String
+  hookConfig_ends_with_nocase: String
+  hookConfig_not_ends_with: String
+  hookConfig_not_ends_with_nocase: String
+  hookConfig_: HookConfig_filter
+  liquidityManagement: String
+  liquidityManagement_not: String
+  liquidityManagement_gt: String
+  liquidityManagement_lt: String
+  liquidityManagement_gte: String
+  liquidityManagement_lte: String
+  liquidityManagement_in: [String!]
+  liquidityManagement_not_in: [String!]
+  liquidityManagement_contains: String
+  liquidityManagement_contains_nocase: String
+  liquidityManagement_not_contains: String
+  liquidityManagement_not_contains_nocase: String
+  liquidityManagement_starts_with: String
+  liquidityManagement_starts_with_nocase: String
+  liquidityManagement_not_starts_with: String
+  liquidityManagement_not_starts_with_nocase: String
+  liquidityManagement_ends_with: String
+  liquidityManagement_ends_with_nocase: String
+  liquidityManagement_not_ends_with: String
+  liquidityManagement_not_ends_with_nocase: String
+  liquidityManagement_: LiquidityManagement_filter
+  factory: Bytes
+  factory_not: Bytes
+  factory_gt: Bytes
+  factory_lt: Bytes
+  factory_gte: Bytes
+  factory_lte: Bytes
+  factory_in: [Bytes!]
+  factory_not_in: [Bytes!]
+  factory_contains: Bytes
+  factory_not_contains: Bytes
+  address: Bytes
+  address_not: Bytes
+  address_gt: Bytes
+  address_lt: Bytes
+  address_gte: Bytes
+  address_lte: Bytes
+  address_in: [Bytes!]
+  address_not_in: [Bytes!]
+  address_contains: Bytes
+  address_not_contains: Bytes
+  name: String
+  name_not: String
+  name_gt: String
+  name_lt: String
+  name_gte: String
+  name_lte: String
+  name_in: [String!]
+  name_not_in: [String!]
+  name_contains: String
+  name_contains_nocase: String
+  name_not_contains: String
+  name_not_contains_nocase: String
+  name_starts_with: String
+  name_starts_with_nocase: String
+  name_not_starts_with: String
+  name_not_starts_with_nocase: String
+  name_ends_with: String
+  name_ends_with_nocase: String
+  name_not_ends_with: String
+  name_not_ends_with_nocase: String
+  symbol: String
+  symbol_not: String
+  symbol_gt: String
+  symbol_lt: String
+  symbol_gte: String
+  symbol_lte: String
+  symbol_in: [String!]
+  symbol_not_in: [String!]
+  symbol_contains: String
+  symbol_contains_nocase: String
+  symbol_not_contains: String
+  symbol_not_contains_nocase: String
+  symbol_starts_with: String
+  symbol_starts_with_nocase: String
+  symbol_not_starts_with: String
+  symbol_not_starts_with_nocase: String
+  symbol_ends_with: String
+  symbol_ends_with_nocase: String
+  symbol_not_ends_with: String
+  symbol_not_ends_with_nocase: String
+  swapFee: BigDecimal
+  swapFee_not: BigDecimal
+  swapFee_gt: BigDecimal
+  swapFee_lt: BigDecimal
+  swapFee_gte: BigDecimal
+  swapFee_lte: BigDecimal
+  swapFee_in: [BigDecimal!]
+  swapFee_not_in: [BigDecimal!]
+  totalShares: BigDecimal
+  totalShares_not: BigDecimal
+  totalShares_gt: BigDecimal
+  totalShares_lt: BigDecimal
+  totalShares_gte: BigDecimal
+  totalShares_lte: BigDecimal
+  totalShares_in: [BigDecimal!]
+  totalShares_not_in: [BigDecimal!]
+  pauseWindowEndTime: BigInt
+  pauseWindowEndTime_not: BigInt
+  pauseWindowEndTime_gt: BigInt
+  pauseWindowEndTime_lt: BigInt
+  pauseWindowEndTime_gte: BigInt
+  pauseWindowEndTime_lte: BigInt
+  pauseWindowEndTime_in: [BigInt!]
+  pauseWindowEndTime_not_in: [BigInt!]
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  blockNumber_in: [BigInt!]
+  blockNumber_not_in: [BigInt!]
+  blockTimestamp: BigInt
+  blockTimestamp_not: BigInt
+  blockTimestamp_gt: BigInt
+  blockTimestamp_lt: BigInt
+  blockTimestamp_gte: BigInt
+  blockTimestamp_lte: BigInt
+  blockTimestamp_in: [BigInt!]
+  blockTimestamp_not_in: [BigInt!]
+  transactionHash: Bytes
+  transactionHash_not: Bytes
+  transactionHash_gt: Bytes
+  transactionHash_lt: Bytes
+  transactionHash_gte: Bytes
+  transactionHash_lte: Bytes
+  transactionHash_in: [Bytes!]
+  transactionHash_not_in: [Bytes!]
+  transactionHash_contains: Bytes
+  transactionHash_not_contains: Bytes
+  isInitialized: Boolean
+  isInitialized_not: Boolean
+  isInitialized_in: [Boolean!]
+  isInitialized_not_in: [Boolean!]
+  isPaused: Boolean
+  isPaused_not: Boolean
+  isPaused_in: [Boolean!]
+  isPaused_not_in: [Boolean!]
+  isInRecoveryMode: Boolean
+  isInRecoveryMode_not: Boolean
+  isInRecoveryMode_in: [Boolean!]
+  isInRecoveryMode_not_in: [Boolean!]
+  pauseManager: Bytes
+  pauseManager_not: Bytes
+  pauseManager_gt: Bytes
+  pauseManager_lt: Bytes
+  pauseManager_gte: Bytes
+  pauseManager_lte: Bytes
+  pauseManager_in: [Bytes!]
+  pauseManager_not_in: [Bytes!]
+  pauseManager_contains: Bytes
+  pauseManager_not_contains: Bytes
+  swapFeeManager: Bytes
+  swapFeeManager_not: Bytes
+  swapFeeManager_gt: Bytes
+  swapFeeManager_lt: Bytes
+  swapFeeManager_gte: Bytes
+  swapFeeManager_lte: Bytes
+  swapFeeManager_in: [Bytes!]
+  swapFeeManager_not_in: [Bytes!]
+  swapFeeManager_contains: Bytes
+  swapFeeManager_not_contains: Bytes
+  poolCreator: Bytes
+  poolCreator_not: Bytes
+  poolCreator_gt: Bytes
+  poolCreator_lt: Bytes
+  poolCreator_gte: Bytes
+  poolCreator_lte: Bytes
+  poolCreator_in: [Bytes!]
+  poolCreator_not_in: [Bytes!]
+  poolCreator_contains: Bytes
+  poolCreator_not_contains: Bytes
+  protocolSwapFee: BigDecimal
+  protocolSwapFee_not: BigDecimal
+  protocolSwapFee_gt: BigDecimal
+  protocolSwapFee_lt: BigDecimal
+  protocolSwapFee_gte: BigDecimal
+  protocolSwapFee_lte: BigDecimal
+  protocolSwapFee_in: [BigDecimal!]
+  protocolSwapFee_not_in: [BigDecimal!]
+  protocolYieldFee: BigDecimal
+  protocolYieldFee_not: BigDecimal
+  protocolYieldFee_gt: BigDecimal
+  protocolYieldFee_lt: BigDecimal
+  protocolYieldFee_gte: BigDecimal
+  protocolYieldFee_lte: BigDecimal
+  protocolYieldFee_in: [BigDecimal!]
+  protocolYieldFee_not_in: [BigDecimal!]
+  poolCreatorSwapFee: BigDecimal
+  poolCreatorSwapFee_not: BigDecimal
+  poolCreatorSwapFee_gt: BigDecimal
+  poolCreatorSwapFee_lt: BigDecimal
+  poolCreatorSwapFee_gte: BigDecimal
+  poolCreatorSwapFee_lte: BigDecimal
+  poolCreatorSwapFee_in: [BigDecimal!]
+  poolCreatorSwapFee_not_in: [BigDecimal!]
+  poolCreatorYieldFee: BigDecimal
+  poolCreatorYieldFee_not: BigDecimal
+  poolCreatorYieldFee_gt: BigDecimal
+  poolCreatorYieldFee_lt: BigDecimal
+  poolCreatorYieldFee_gte: BigDecimal
+  poolCreatorYieldFee_lte: BigDecimal
+  poolCreatorYieldFee_in: [BigDecimal!]
+  poolCreatorYieldFee_not_in: [BigDecimal!]
+  swapsCount: BigInt
+  swapsCount_not: BigInt
+  swapsCount_gt: BigInt
+  swapsCount_lt: BigInt
+  swapsCount_gte: BigInt
+  swapsCount_lte: BigInt
+  swapsCount_in: [BigInt!]
+  swapsCount_not_in: [BigInt!]
+  holdersCount: BigInt
+  holdersCount_not: BigInt
+  holdersCount_gt: BigInt
+  holdersCount_lt: BigInt
+  holdersCount_gte: BigInt
+  holdersCount_lte: BigInt
+  holdersCount_in: [BigInt!]
+  holdersCount_not_in: [BigInt!]
+  tokens_: PoolToken_filter
+  rateProviders_: RateProvider_filter
+  snapshots_: PoolSnapshot_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Pool_filter]
+  or: [Pool_filter]
+}
+
+enum Pool_orderBy {
+  id
+  vault
+  vault__id
+  vault__authorizer
+  vault__protocolFeeController
+  vault__isPaused
+  vault__protocolSwapFee
+  vault__protocolYieldFee
+  hook
+  hook__id
+  hook__address
+  hookConfig
+  hookConfig__id
+  hookConfig__enableHookAdjustedAmounts
+  hookConfig__shouldCallBeforeInitialize
+  hookConfig__shouldCallAfterInitialize
+  hookConfig__shouldCallComputeDynamicSwapFee
+  hookConfig__shouldCallBeforeSwap
+  hookConfig__shouldCallAfterSwap
+  hookConfig__shouldCallBeforeAddLiquidity
+  hookConfig__shouldCallAfterAddLiquidity
+  hookConfig__shouldCallBeforeRemoveLiquidity
+  hookConfig__shouldCallAfterRemoveLiquidity
+  liquidityManagement
+  liquidityManagement__id
+  liquidityManagement__disableUnbalancedLiquidity
+  liquidityManagement__enableAddLiquidityCustom
+  liquidityManagement__enableRemoveLiquidityCustom
+  liquidityManagement__enableDonation
+  factory
+  address
+  name
+  symbol
+  swapFee
+  totalShares
+  pauseWindowEndTime
+  blockNumber
+  blockTimestamp
+  transactionHash
+  isInitialized
+  isPaused
+  isInRecoveryMode
+  pauseManager
+  swapFeeManager
+  poolCreator
+  protocolSwapFee
+  protocolYieldFee
+  poolCreatorSwapFee
+  poolCreatorYieldFee
+  swapsCount
+  holdersCount
+  tokens
+  rateProviders
+  snapshots
+}
+
+type Query {
+  vault(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Vault
+  vaults(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Vault_orderBy
+    orderDirection: OrderDirection
+    where: Vault_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Vault!]!
+  pool(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Pool
+  pools(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Pool_orderBy
+    orderDirection: OrderDirection
+    where: Pool_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Pool!]!
+  hook(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Hook
+  hooks(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Hook_orderBy
+    orderDirection: OrderDirection
+    where: Hook_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Hook!]!
+  hookConfig(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): HookConfig
+  hookConfigs(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: HookConfig_orderBy
+    orderDirection: OrderDirection
+    where: HookConfig_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [HookConfig!]!
+  liquidityManagement(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): LiquidityManagement
+  liquidityManagements(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: LiquidityManagement_orderBy
+    orderDirection: OrderDirection
+    where: LiquidityManagement_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [LiquidityManagement!]!
+  poolToken(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): PoolToken
+  poolTokens(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: PoolToken_orderBy
+    orderDirection: OrderDirection
+    where: PoolToken_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [PoolToken!]!
+  token(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Token
+  tokens(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Token_orderBy
+    orderDirection: OrderDirection
+    where: Token_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Token!]!
+  rateProvider(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): RateProvider
+  rateProviders(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: RateProvider_orderBy
+    orderDirection: OrderDirection
+    where: RateProvider_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [RateProvider!]!
+  buffer(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Buffer
+  buffers(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Buffer_orderBy
+    orderDirection: OrderDirection
+    where: Buffer_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Buffer!]!
+  bufferShare(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): BufferShare
+  bufferShares(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: BufferShare_orderBy
+    orderDirection: OrderDirection
+    where: BufferShare_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [BufferShare!]!
+  swap(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Swap
+  swaps(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Swap_orderBy
+    orderDirection: OrderDirection
+    where: Swap_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Swap!]!
+  addRemove(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): AddRemove
+  addRemoves(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: AddRemove_orderBy
+    orderDirection: OrderDirection
+    where: AddRemove_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [AddRemove!]!
+  poolShare(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): PoolShare
+  poolShares(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: PoolShare_orderBy
+    orderDirection: OrderDirection
+    where: PoolShare_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [PoolShare!]!
+  poolSnapshot(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): PoolSnapshot
+  poolSnapshots(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: PoolSnapshot_orderBy
+    orderDirection: OrderDirection
+    where: PoolSnapshot_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [PoolSnapshot!]!
+  user(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): User
+  users(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: User_orderBy
+    orderDirection: OrderDirection
+    where: User_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [User!]!
+  """
+  Access to subgraph metadata
+  """
+  _meta(block: Block_height): _Meta_
+}
+
+type RateProvider {
+  """
+  Unique identifier for the RateProvider
+  """
+  id: Bytes!
+  """
+  The Pool this RateProvider is associated with
+  """
+  pool: Pool!
+  """
+  The token this RateProvider is for
+  """
+  token: PoolToken!
+  """
+  Address of the RateProvider
+  """
+  address: Bytes!
+}
+
+input RateProvider_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: Pool_filter
+  token: String
+  token_not: String
+  token_gt: String
+  token_lt: String
+  token_gte: String
+  token_lte: String
+  token_in: [String!]
+  token_not_in: [String!]
+  token_contains: String
+  token_contains_nocase: String
+  token_not_contains: String
+  token_not_contains_nocase: String
+  token_starts_with: String
+  token_starts_with_nocase: String
+  token_not_starts_with: String
+  token_not_starts_with_nocase: String
+  token_ends_with: String
+  token_ends_with_nocase: String
+  token_not_ends_with: String
+  token_not_ends_with_nocase: String
+  token_: PoolToken_filter
+  address: Bytes
+  address_not: Bytes
+  address_gt: Bytes
+  address_lt: Bytes
+  address_gte: Bytes
+  address_lte: Bytes
+  address_in: [Bytes!]
+  address_not_in: [Bytes!]
+  address_contains: Bytes
+  address_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [RateProvider_filter]
+  or: [RateProvider_filter]
+}
+
+enum RateProvider_orderBy {
+  id
+  pool
+  pool__id
+  pool__factory
+  pool__address
+  pool__name
+  pool__symbol
+  pool__swapFee
+  pool__totalShares
+  pool__pauseWindowEndTime
+  pool__blockNumber
+  pool__blockTimestamp
+  pool__transactionHash
+  pool__isInitialized
+  pool__isPaused
+  pool__isInRecoveryMode
+  pool__pauseManager
+  pool__swapFeeManager
+  pool__poolCreator
+  pool__protocolSwapFee
+  pool__protocolYieldFee
+  pool__poolCreatorSwapFee
+  pool__poolCreatorYieldFee
+  pool__swapsCount
+  pool__holdersCount
+  token
+  token__id
+  token__index
+  token__name
+  token__symbol
+  token__decimals
+  token__address
+  token__balance
+  token__volume
+  token__totalSwapFee
+  token__totalSwapFeeBase
+  token__totalSwapFeeDelta
+  token__totalStaticSwapFee
+  token__totalDynamicSwapFee
+  token__priceRate
+  token__scalingFactor
+  token__totalProtocolSwapFee
+  token__totalProtocolYieldFee
+  token__paysYieldFees
+  token__controllerProtocolFeeBalance
+  token__vaultProtocolSwapFeeBalance
+  token__vaultProtocolYieldFeeBalance
+  address
+}
+
+type Subscription {
+  vault(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Vault
+  vaults(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Vault_orderBy
+    orderDirection: OrderDirection
+    where: Vault_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Vault!]!
+  pool(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Pool
+  pools(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Pool_orderBy
+    orderDirection: OrderDirection
+    where: Pool_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Pool!]!
+  hook(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Hook
+  hooks(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Hook_orderBy
+    orderDirection: OrderDirection
+    where: Hook_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Hook!]!
+  hookConfig(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): HookConfig
+  hookConfigs(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: HookConfig_orderBy
+    orderDirection: OrderDirection
+    where: HookConfig_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [HookConfig!]!
+  liquidityManagement(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): LiquidityManagement
+  liquidityManagements(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: LiquidityManagement_orderBy
+    orderDirection: OrderDirection
+    where: LiquidityManagement_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [LiquidityManagement!]!
+  poolToken(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): PoolToken
+  poolTokens(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: PoolToken_orderBy
+    orderDirection: OrderDirection
+    where: PoolToken_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [PoolToken!]!
+  token(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Token
+  tokens(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Token_orderBy
+    orderDirection: OrderDirection
+    where: Token_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Token!]!
+  rateProvider(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): RateProvider
+  rateProviders(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: RateProvider_orderBy
+    orderDirection: OrderDirection
+    where: RateProvider_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [RateProvider!]!
+  buffer(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Buffer
+  buffers(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Buffer_orderBy
+    orderDirection: OrderDirection
+    where: Buffer_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Buffer!]!
+  bufferShare(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): BufferShare
+  bufferShares(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: BufferShare_orderBy
+    orderDirection: OrderDirection
+    where: BufferShare_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [BufferShare!]!
+  swap(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Swap
+  swaps(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Swap_orderBy
+    orderDirection: OrderDirection
+    where: Swap_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Swap!]!
+  addRemove(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): AddRemove
+  addRemoves(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: AddRemove_orderBy
+    orderDirection: OrderDirection
+    where: AddRemove_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [AddRemove!]!
+  poolShare(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): PoolShare
+  poolShares(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: PoolShare_orderBy
+    orderDirection: OrderDirection
+    where: PoolShare_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [PoolShare!]!
+  poolSnapshot(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): PoolSnapshot
+  poolSnapshots(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: PoolSnapshot_orderBy
+    orderDirection: OrderDirection
+    where: PoolSnapshot_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [PoolSnapshot!]!
+  user(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): User
+  users(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: User_orderBy
+    orderDirection: OrderDirection
+    where: User_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [User!]!
+  """
+  Access to subgraph metadata
+  """
+  _meta(block: Block_height): _Meta_
+}
+
+type Swap {
+  """
+  Unique identifier for the Swap
+  """
+  id: Bytes!
+  """
+  Address of the Pool where the swap occurred
+  """
+  pool: Bytes!
+  """
+  Address of the token being swapped in
+  """
+  tokenIn: Bytes!
+  """
+  Symbol of the token being swapped in
+  """
+  tokenInSymbol: String!
+  """
+  Symbol of the token being swapped out
+  """
+  tokenOutSymbol: String!
+  """
+  Amount of tokens swapped out
+  """
+  tokenAmountOut: BigDecimal!
+  """
+  Address of the token being swapped out
+  """
+  tokenOut: Bytes!
+  """
+  Amount of tokens swapped in
+  """
+  tokenAmountIn: BigDecimal!
+  """
+  Address of the token used for swap fees
+  """
+  swapFeeToken: Bytes!
+  """
+  Amount of swap fees
+  """
+  swapFeeAmount: BigDecimal!
+  """
+  Base fee amount calculated using static swap fee
+  """
+  swapFeeBaseAmount: BigDecimal!
+  """
+  Difference between actual fee amount and base fee amount due to dynamic fees
+  """
+  swapFeeDeltaAmount: BigDecimal!
+  """
+  Swap fee percentage
+  """
+  swapFeePercentage: BigDecimal!
+  """
+  Indicates whether the swap fee is dynamic
+  """
+  hasDynamicSwapFee: Boolean!
+  """
+  User who performed the swap
+  """
+  user: User!
+  """
+  Block number when the swap occurred
+  """
+  blockNumber: BigInt!
+  """
+  Timestamp of the block when the swap occurred
+  """
+  blockTimestamp: BigInt!
+  """
+  Hash of the transaction containing the swap
+  """
+  transactionHash: Bytes!
+  """
+  Log index of the swap event in the transaction
+  """
+  logIndex: BigInt!
+}
+
+input Swap_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  pool: Bytes
+  pool_not: Bytes
+  pool_gt: Bytes
+  pool_lt: Bytes
+  pool_gte: Bytes
+  pool_lte: Bytes
+  pool_in: [Bytes!]
+  pool_not_in: [Bytes!]
+  pool_contains: Bytes
+  pool_not_contains: Bytes
+  tokenIn: Bytes
+  tokenIn_not: Bytes
+  tokenIn_gt: Bytes
+  tokenIn_lt: Bytes
+  tokenIn_gte: Bytes
+  tokenIn_lte: Bytes
+  tokenIn_in: [Bytes!]
+  tokenIn_not_in: [Bytes!]
+  tokenIn_contains: Bytes
+  tokenIn_not_contains: Bytes
+  tokenInSymbol: String
+  tokenInSymbol_not: String
+  tokenInSymbol_gt: String
+  tokenInSymbol_lt: String
+  tokenInSymbol_gte: String
+  tokenInSymbol_lte: String
+  tokenInSymbol_in: [String!]
+  tokenInSymbol_not_in: [String!]
+  tokenInSymbol_contains: String
+  tokenInSymbol_contains_nocase: String
+  tokenInSymbol_not_contains: String
+  tokenInSymbol_not_contains_nocase: String
+  tokenInSymbol_starts_with: String
+  tokenInSymbol_starts_with_nocase: String
+  tokenInSymbol_not_starts_with: String
+  tokenInSymbol_not_starts_with_nocase: String
+  tokenInSymbol_ends_with: String
+  tokenInSymbol_ends_with_nocase: String
+  tokenInSymbol_not_ends_with: String
+  tokenInSymbol_not_ends_with_nocase: String
+  tokenOutSymbol: String
+  tokenOutSymbol_not: String
+  tokenOutSymbol_gt: String
+  tokenOutSymbol_lt: String
+  tokenOutSymbol_gte: String
+  tokenOutSymbol_lte: String
+  tokenOutSymbol_in: [String!]
+  tokenOutSymbol_not_in: [String!]
+  tokenOutSymbol_contains: String
+  tokenOutSymbol_contains_nocase: String
+  tokenOutSymbol_not_contains: String
+  tokenOutSymbol_not_contains_nocase: String
+  tokenOutSymbol_starts_with: String
+  tokenOutSymbol_starts_with_nocase: String
+  tokenOutSymbol_not_starts_with: String
+  tokenOutSymbol_not_starts_with_nocase: String
+  tokenOutSymbol_ends_with: String
+  tokenOutSymbol_ends_with_nocase: String
+  tokenOutSymbol_not_ends_with: String
+  tokenOutSymbol_not_ends_with_nocase: String
+  tokenAmountOut: BigDecimal
+  tokenAmountOut_not: BigDecimal
+  tokenAmountOut_gt: BigDecimal
+  tokenAmountOut_lt: BigDecimal
+  tokenAmountOut_gte: BigDecimal
+  tokenAmountOut_lte: BigDecimal
+  tokenAmountOut_in: [BigDecimal!]
+  tokenAmountOut_not_in: [BigDecimal!]
+  tokenOut: Bytes
+  tokenOut_not: Bytes
+  tokenOut_gt: Bytes
+  tokenOut_lt: Bytes
+  tokenOut_gte: Bytes
+  tokenOut_lte: Bytes
+  tokenOut_in: [Bytes!]
+  tokenOut_not_in: [Bytes!]
+  tokenOut_contains: Bytes
+  tokenOut_not_contains: Bytes
+  tokenAmountIn: BigDecimal
+  tokenAmountIn_not: BigDecimal
+  tokenAmountIn_gt: BigDecimal
+  tokenAmountIn_lt: BigDecimal
+  tokenAmountIn_gte: BigDecimal
+  tokenAmountIn_lte: BigDecimal
+  tokenAmountIn_in: [BigDecimal!]
+  tokenAmountIn_not_in: [BigDecimal!]
+  swapFeeToken: Bytes
+  swapFeeToken_not: Bytes
+  swapFeeToken_gt: Bytes
+  swapFeeToken_lt: Bytes
+  swapFeeToken_gte: Bytes
+  swapFeeToken_lte: Bytes
+  swapFeeToken_in: [Bytes!]
+  swapFeeToken_not_in: [Bytes!]
+  swapFeeToken_contains: Bytes
+  swapFeeToken_not_contains: Bytes
+  swapFeeAmount: BigDecimal
+  swapFeeAmount_not: BigDecimal
+  swapFeeAmount_gt: BigDecimal
+  swapFeeAmount_lt: BigDecimal
+  swapFeeAmount_gte: BigDecimal
+  swapFeeAmount_lte: BigDecimal
+  swapFeeAmount_in: [BigDecimal!]
+  swapFeeAmount_not_in: [BigDecimal!]
+  swapFeeBaseAmount: BigDecimal
+  swapFeeBaseAmount_not: BigDecimal
+  swapFeeBaseAmount_gt: BigDecimal
+  swapFeeBaseAmount_lt: BigDecimal
+  swapFeeBaseAmount_gte: BigDecimal
+  swapFeeBaseAmount_lte: BigDecimal
+  swapFeeBaseAmount_in: [BigDecimal!]
+  swapFeeBaseAmount_not_in: [BigDecimal!]
+  swapFeeDeltaAmount: BigDecimal
+  swapFeeDeltaAmount_not: BigDecimal
+  swapFeeDeltaAmount_gt: BigDecimal
+  swapFeeDeltaAmount_lt: BigDecimal
+  swapFeeDeltaAmount_gte: BigDecimal
+  swapFeeDeltaAmount_lte: BigDecimal
+  swapFeeDeltaAmount_in: [BigDecimal!]
+  swapFeeDeltaAmount_not_in: [BigDecimal!]
+  swapFeePercentage: BigDecimal
+  swapFeePercentage_not: BigDecimal
+  swapFeePercentage_gt: BigDecimal
+  swapFeePercentage_lt: BigDecimal
+  swapFeePercentage_gte: BigDecimal
+  swapFeePercentage_lte: BigDecimal
+  swapFeePercentage_in: [BigDecimal!]
+  swapFeePercentage_not_in: [BigDecimal!]
+  hasDynamicSwapFee: Boolean
+  hasDynamicSwapFee_not: Boolean
+  hasDynamicSwapFee_in: [Boolean!]
+  hasDynamicSwapFee_not_in: [Boolean!]
+  user: String
+  user_not: String
+  user_gt: String
+  user_lt: String
+  user_gte: String
+  user_lte: String
+  user_in: [String!]
+  user_not_in: [String!]
+  user_contains: String
+  user_contains_nocase: String
+  user_not_contains: String
+  user_not_contains_nocase: String
+  user_starts_with: String
+  user_starts_with_nocase: String
+  user_not_starts_with: String
+  user_not_starts_with_nocase: String
+  user_ends_with: String
+  user_ends_with_nocase: String
+  user_not_ends_with: String
+  user_not_ends_with_nocase: String
+  user_: User_filter
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  blockNumber_in: [BigInt!]
+  blockNumber_not_in: [BigInt!]
+  blockTimestamp: BigInt
+  blockTimestamp_not: BigInt
+  blockTimestamp_gt: BigInt
+  blockTimestamp_lt: BigInt
+  blockTimestamp_gte: BigInt
+  blockTimestamp_lte: BigInt
+  blockTimestamp_in: [BigInt!]
+  blockTimestamp_not_in: [BigInt!]
+  transactionHash: Bytes
+  transactionHash_not: Bytes
+  transactionHash_gt: Bytes
+  transactionHash_lt: Bytes
+  transactionHash_gte: Bytes
+  transactionHash_lte: Bytes
+  transactionHash_in: [Bytes!]
+  transactionHash_not_in: [Bytes!]
+  transactionHash_contains: Bytes
+  transactionHash_not_contains: Bytes
+  logIndex: BigInt
+  logIndex_not: BigInt
+  logIndex_gt: BigInt
+  logIndex_lt: BigInt
+  logIndex_gte: BigInt
+  logIndex_lte: BigInt
+  logIndex_in: [BigInt!]
+  logIndex_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Swap_filter]
+  or: [Swap_filter]
+}
+
+enum Swap_orderBy {
+  id
+  pool
+  tokenIn
+  tokenInSymbol
+  tokenOutSymbol
+  tokenAmountOut
+  tokenOut
+  tokenAmountIn
+  swapFeeToken
+  swapFeeAmount
+  swapFeeBaseAmount
+  swapFeeDeltaAmount
+  swapFeePercentage
+  hasDynamicSwapFee
+  user
+  user__id
+  blockNumber
+  blockTimestamp
+  transactionHash
+  logIndex
+}
+
+"""
+A string representation of microseconds UNIX timestamp (16 digits)
+
+"""
+scalar Timestamp
+
+type Token {
+  """
+  Unique identifier for the Token
+  """
+  id: Bytes!
+  """
+  Name of the token
+  """
+  name: String!
+  """
+  Symbol of the token
+  """
+  symbol: String!
+  """
+  Number of decimal places for the token
+  """
+  decimals: Int!
+  """
+  Address of the token
+  """
+  address: Bytes!
+}
+
+input Token_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  name: String
+  name_not: String
+  name_gt: String
+  name_lt: String
+  name_gte: String
+  name_lte: String
+  name_in: [String!]
+  name_not_in: [String!]
+  name_contains: String
+  name_contains_nocase: String
+  name_not_contains: String
+  name_not_contains_nocase: String
+  name_starts_with: String
+  name_starts_with_nocase: String
+  name_not_starts_with: String
+  name_not_starts_with_nocase: String
+  name_ends_with: String
+  name_ends_with_nocase: String
+  name_not_ends_with: String
+  name_not_ends_with_nocase: String
+  symbol: String
+  symbol_not: String
+  symbol_gt: String
+  symbol_lt: String
+  symbol_gte: String
+  symbol_lte: String
+  symbol_in: [String!]
+  symbol_not_in: [String!]
+  symbol_contains: String
+  symbol_contains_nocase: String
+  symbol_not_contains: String
+  symbol_not_contains_nocase: String
+  symbol_starts_with: String
+  symbol_starts_with_nocase: String
+  symbol_not_starts_with: String
+  symbol_not_starts_with_nocase: String
+  symbol_ends_with: String
+  symbol_ends_with_nocase: String
+  symbol_not_ends_with: String
+  symbol_not_ends_with_nocase: String
+  decimals: Int
+  decimals_not: Int
+  decimals_gt: Int
+  decimals_lt: Int
+  decimals_gte: Int
+  decimals_lte: Int
+  decimals_in: [Int!]
+  decimals_not_in: [Int!]
+  address: Bytes
+  address_not: Bytes
+  address_gt: Bytes
+  address_lt: Bytes
+  address_gte: Bytes
+  address_lte: Bytes
+  address_in: [Bytes!]
+  address_not_in: [Bytes!]
+  address_contains: Bytes
+  address_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Token_filter]
+  or: [Token_filter]
+}
+
+enum Token_orderBy {
+  id
+  name
+  symbol
+  decimals
+  address
+}
+
+type User {
+  """
+  Unique identifier for the User (typically their address)
+  """
+  id: Bytes!
+  """
+  Swaps performed by this user
+  """
+  swaps(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Swap_orderBy
+    orderDirection: OrderDirection
+    where: Swap_filter
+  ): [Swap!]
+  """
+  Pool shares owned by this user
+  """
+  shares(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: PoolShare_orderBy
+    orderDirection: OrderDirection
+    where: PoolShare_filter
+  ): [PoolShare!]
+  """
+  Add/Remove liquidity events performed by this user
+  """
+  addRemoves(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: AddRemove_orderBy
+    orderDirection: OrderDirection
+    where: AddRemove_filter
+  ): [AddRemove!]
+}
+
+input User_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  swaps_: Swap_filter
+  shares_: PoolShare_filter
+  addRemoves_: AddRemove_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [User_filter]
+  or: [User_filter]
+}
+
+enum User_orderBy {
+  id
+  swaps
+  shares
+  addRemoves
+}
+
+type Vault {
+  """
+  Unique identifier for the Vault
+  """
+  id: Bytes!
+  """
+  Address of the authorizer
+  """
+  authorizer: Bytes!
+  """
+  Address of the protocol fee controller
+  """
+  protocolFeeController: Bytes!
+  """
+  Indicates whether the Vault is currently paused
+  """
+  isPaused: Boolean!
+  """
+  Protocol swap fee percentage
+  """
+  protocolSwapFee: BigDecimal!
+  """
+  Protocol yield fee percentage
+  """
+  protocolYieldFee: BigDecimal!
+  """
+  Pools associated with this Vault
+  """
+  pools(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Pool_orderBy
+    orderDirection: OrderDirection
+    where: Pool_filter
+  ): [Pool!]
+}
+
+input Vault_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  authorizer: Bytes
+  authorizer_not: Bytes
+  authorizer_gt: Bytes
+  authorizer_lt: Bytes
+  authorizer_gte: Bytes
+  authorizer_lte: Bytes
+  authorizer_in: [Bytes!]
+  authorizer_not_in: [Bytes!]
+  authorizer_contains: Bytes
+  authorizer_not_contains: Bytes
+  protocolFeeController: Bytes
+  protocolFeeController_not: Bytes
+  protocolFeeController_gt: Bytes
+  protocolFeeController_lt: Bytes
+  protocolFeeController_gte: Bytes
+  protocolFeeController_lte: Bytes
+  protocolFeeController_in: [Bytes!]
+  protocolFeeController_not_in: [Bytes!]
+  protocolFeeController_contains: Bytes
+  protocolFeeController_not_contains: Bytes
+  isPaused: Boolean
+  isPaused_not: Boolean
+  isPaused_in: [Boolean!]
+  isPaused_not_in: [Boolean!]
+  protocolSwapFee: BigDecimal
+  protocolSwapFee_not: BigDecimal
+  protocolSwapFee_gt: BigDecimal
+  protocolSwapFee_lt: BigDecimal
+  protocolSwapFee_gte: BigDecimal
+  protocolSwapFee_lte: BigDecimal
+  protocolSwapFee_in: [BigDecimal!]
+  protocolSwapFee_not_in: [BigDecimal!]
+  protocolYieldFee: BigDecimal
+  protocolYieldFee_not: BigDecimal
+  protocolYieldFee_gt: BigDecimal
+  protocolYieldFee_lt: BigDecimal
+  protocolYieldFee_gte: BigDecimal
+  protocolYieldFee_lte: BigDecimal
+  protocolYieldFee_in: [BigDecimal!]
+  protocolYieldFee_not_in: [BigDecimal!]
+  pools_: Pool_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Vault_filter]
+  or: [Vault_filter]
+}
+
+enum Vault_orderBy {
+  id
+  authorizer
+  protocolFeeController
+  isPaused
+  protocolSwapFee
+  protocolYieldFee
+  pools
+}
+
+type _Block_ {
+  """
+  The hash of the block
+  """
+  hash: Bytes
+  """
+  The block number
+  """
+  number: Int!
+  """
+  Integer representation of the timestamp stored in blocks for the chain
+  """
+  timestamp: Int
+  """
+  The hash of the parent block
+  """
+  parentHash: Bytes
+}
+
+"""
+The type for the top-level _meta field
+"""
+type _Meta_ {
+  """
+  Information about a specific subgraph block. The hash of the block
+  will be null if the _meta field has a block constraint that asks for
+  a block number. It will be filled if the _meta field has no block constraint
+  and therefore asks for the latest  block
+
+  """
+  block: _Block_!
+  """
+  The deployment ID
+  """
+  deployment: String!
+  """
+  If `true`, the subgraph encountered indexing errors at some past block
+  """
+  hasIndexingErrors: Boolean!
+}
+
+enum _SubgraphErrorPolicy_ {
+  """
+  Data will be returned even if the subgraph has indexing errors
+  """
+  allow
+  """
+  If the subgraph has indexing errors, data will be omitted. The default.
+  """
+  deny
+}
+

@@ -2,10 +2,10 @@ use alloy::primitives::{Bytes, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::address::Address;
 
-use crate::traits::alm::TokenizedVaultUpdateEvent;
+use crate::traits::tokenized_vault::TokenizedVaultUpdateEvent;
 
 pub mod aave_v3;
-pub mod alm;
+pub mod tokenized_vault;
 pub mod amm;
 pub mod bridge;
 pub mod fungible_assets;

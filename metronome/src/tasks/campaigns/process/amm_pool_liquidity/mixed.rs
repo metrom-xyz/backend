@@ -101,16 +101,16 @@ impl CampaignProcessor<MixedAmmPoolLiquidityMarker> for AmmPoolLiquidityTarget {
                 )
                 .await
             }
-            MixedAmmPoolLiquidityPositions::FullRange(positions) => {
+            MixedAmmPoolLiquidityPositions::FullRange(_) => {
                 process_initialized_full_range_amm_pool_liquidity_campaign(
                     chain_type,
                     chain_id,
                     db,
+                    resolver_client,
                     campaign,
                     self,
                     distribution_period,
                     data_source,
-                    positions,
                     additional_whitelist,
                     additional_blacklist,
                 )

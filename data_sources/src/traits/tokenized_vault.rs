@@ -24,12 +24,14 @@ pub enum TokenizedVaultUpdateEvent {
 }
 
 #[async_trait::async_trait]
-pub trait AlmDataSource: DataSource {
+pub trait TokenizedVaultDataSource: DataSource {
     async fn fetch_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
     ) -> anyhow::Result<HashMap<Bytes, Vec<TokenizedVaultPosition>>>;
+
+    fn supports_fetch_updates_in_range(&self) -> bool;
 
     async fn fetch_updates_in_range(
         &self,
@@ -40,15 +42,17 @@ pub trait AlmDataSource: DataSource {
 }
 
 mockall::mock! {
-    pub Alm {}
+    pub TokenizedVault {}
 
     #[async_trait::async_trait]
-    impl AlmDataSource for Alm {
+    impl TokenizedVaultDataSource for TokenizedVault {
         async fn fetch_positions_at_block(
             &self,
             block_number: i64,
             pool_id: AmmPoolId,
         ) -> anyhow::Result<HashMap<Bytes, Vec<TokenizedVaultPosition>>>;
+
+        fn supports_fetch_updates_in_range(&self) -> bool;
 
         async fn fetch_updates_in_range(
             &self,
@@ -59,7 +63,7 @@ mockall::mock! {
     }
 
     #[async_trait::async_trait]
-    impl DataSource for Alm {
+    impl DataSource for TokenizedVault {
         async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
     }
 }

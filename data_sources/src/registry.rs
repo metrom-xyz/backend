@@ -18,10 +18,14 @@ use crate::{
     blockscout::BlockscoutApiClient,
     clients::gql::GqlClientError,
     gql::{
-        alm::{ichi::IchiSubgraphClient, steer::SteerSubgraphClient},
+        alms::{ichi::IchiSubgraphClient, steer::SteerSubgraphClient},
         amms::{
             algebra_integral::{
                 AlgebraIntegralPriceableSubgraphClient, AlgebraIntegralSubgraphClient,
+            },
+            balancer_v3::{
+                BalancerV3BaseTokenSubgraphClient, BalancerV3GaugesSubgraphClient,
+                BalancerV3SubgraphClient,
             },
             carbon::{CarbonPriceableSubgraphClient, CarbonSubgraphClient},
             croc::{CrocPriceableSubgraphClient, CrocSubgraphClient},
@@ -41,7 +45,6 @@ use crate::{
     safe_api::SafeApiClient,
     traits::{
         aave_v3::AaveV3DataSource,
-        alm::AlmDataSource,
         amm::{
             BaseTokenAmmDataSource, PriceableAmmDataSource, SwapsAmmDataSource,
             carbon_liquidity::CarbonLiquidityProcessableAmmDataSource,
@@ -55,6 +58,7 @@ use crate::{
         liquity_v2::LiquityV2DataSource,
         metrom::MetromDataSource,
         multisigs::MultisigsDataSource,
+        tokenized_vault::TokenizedVaultDataSource,
     },
 };
 
@@ -88,6 +92,7 @@ pub struct DexDataSourceConfig {
     #[serde[flatten]]
     pub priceable: Option<PriceableDexDataSourceConfig>,
     pub alms: Option<HashMap<Alm, DataSourceConfig>>,
+    pub gauges: Option<DataSourceConfig>,
 }
 
 #[derive(Error, Debug)]
@@ -183,7 +188,8 @@ impl DataSourcesRegistryBuilder {
             .entry(chain_id)
             .or_default();
 
-        let mut alms: Vec<Box<dyn AlmDataSource>> = vec![];
+        let mut tokenized_vault_data_sources: Vec<Box<dyn TokenizedVaultDataSource>> = vec![];
+
         if let Some(sources) = source.alms {
             for (alm, source) in sources.into_iter() {
                 let url = match source {
@@ -193,7 +199,7 @@ impl DataSourcesRegistryBuilder {
                     }
                 };
 
-                alms.push(match alm {
+                tokenized_vault_data_sources.push(match alm {
                     Alm::Steer => Box::new(SteerSubgraphClient::new(url)?),
                     Alm::Ichi => Box::new(IchiSubgraphClient::new(url)?),
                 });
@@ -204,7 +210,10 @@ impl DataSourcesRegistryBuilder {
             Amm::UniswapV3 => {
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
-                    Box::new(UniswapV3SubgraphClient::new(url.clone(), alms)?),
+                    Box::new(UniswapV3SubgraphClient::new(
+                        url.clone(),
+                        tokenized_vault_data_sources,
+                    )?),
                 );
                 if let Some(config) = source.priceable {
                     dexes.priceable.insert(
@@ -222,7 +231,10 @@ impl DataSourcesRegistryBuilder {
             Amm::AlgebraIntegral => {
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
-                    Box::new(AlgebraIntegralSubgraphClient::new(url.clone(), alms)?),
+                    Box::new(AlgebraIntegralSubgraphClient::new(
+                        url.clone(),
+                        tokenized_vault_data_sources,
+                    )?),
                 );
                 if let Some(config) = source.priceable {
                     dexes.priceable.insert(
@@ -310,7 +322,10 @@ impl DataSourcesRegistryBuilder {
             Amm::PancakeV3 => {
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
-                    Box::new(PancakeV3SubgraphClient::new(url.clone(), alms)?),
+                    Box::new(PancakeV3SubgraphClient::new(
+                        url.clone(),
+                        tokenized_vault_data_sources,
+                    )?),
                 );
                 if let Some(config) = source.priceable {
                     dexes.priceable.insert(
@@ -328,7 +343,10 @@ impl DataSourcesRegistryBuilder {
             Amm::Izumi => {
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
-                    Box::new(IzumiSubgraphClient::new(url.clone(), alms)?),
+                    Box::new(IzumiSubgraphClient::new(
+                        url.clone(),
+                        tokenized_vault_data_sources,
+                    )?),
                 );
                 if let Some(config) = source.priceable {
                     dexes.priceable.insert(
@@ -347,6 +365,32 @@ impl DataSourcesRegistryBuilder {
                 dexes.base_tokens.insert(
                     dex.clone(),
                     Box::new(CurveBaseTokenSubgraphClient::new(dex, url)?),
+                );
+            }
+            Amm::BalancerV3 => {
+                if let Some(source) = source.gauges {
+                    let url = match source {
+                        DataSourceConfig::Api { url, .. } => url,
+                        DataSourceConfig::Db { .. } => {
+                            return Err(DataSourcesRegistryBuilderError::Unsupported);
+                        }
+                    };
+
+                    tokenized_vault_data_sources
+                        .push(Box::new(BalancerV3GaugesSubgraphClient::new(url)?));
+                }
+
+                dexes.processable.full_range_liquidity.insert(
+                    dex.clone(),
+                    Box::new(BalancerV3SubgraphClient::new(
+                        url.clone(),
+                        tokenized_vault_data_sources,
+                    )?),
+                );
+
+                dexes.base_tokens.insert(
+                    dex.clone(),
+                    Box::new(BalancerV3BaseTokenSubgraphClient::new(dex, url)?),
                 );
             }
         };

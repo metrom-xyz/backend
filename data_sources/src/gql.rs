@@ -1,4 +1,4 @@
-pub mod alm;
+pub mod alms;
 pub mod amms;
 pub mod aptos_indexer_api;
 pub mod gmx_v1;
@@ -56,6 +56,12 @@ pub mod aptos_indexer_api_schema {}
 #[cynic::schema("ichi-alm-subgraph")]
 pub mod ichi_subgraph_schema {}
 
+#[cynic::schema("balancer-v3-pools-amm-subgraph")]
+pub mod balancer_v3_pools_amm_subgraph_schema {}
+
+#[cynic::schema("balancer-v3-gauges-amm-subgraph")]
+pub mod balancer_v3_gauges_amm_subgraph_schema {}
+
 #[macro_export]
 macro_rules! impl_subgraph_scalars {
     ($($mod:ident),*) => {
@@ -84,6 +90,8 @@ impl_subgraph_scalars!(gmx_v1_subgraph_schema);
 impl_subgraph_scalars!(steer_subgraph_schema);
 impl_subgraph_scalars!(swaps_subgraph_schema);
 impl_subgraph_scalars!(ichi_subgraph_schema);
+impl_subgraph_scalars!(balancer_v3_pools_amm_subgraph_schema);
+impl_subgraph_scalars!(balancer_v3_gauges_amm_subgraph_schema);
 
 cynic::impl_scalar!(u64, aptos_indexer_api_schema::numeric);
 cynic::impl_scalar!(SerdeU256Native, aptos_indexer_api_schema::numeric);

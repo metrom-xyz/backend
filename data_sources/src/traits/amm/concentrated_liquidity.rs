@@ -3,7 +3,7 @@ use chrono::NaiveDateTime;
 
 use crate::traits::{
     DataSource, Update,
-    alm::TokenizedVaultUpdateEvent,
+    tokenized_vault::TokenizedVaultUpdateEvent,
     amm::ticks::{
         ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedLiquidityPoolState, Tick,
         TicksAmmDataSource,

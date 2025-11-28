@@ -21,7 +21,7 @@ use crate::{
         DistributionPeriod,
         amm_pool_liquidity::{
             carbon::CarbonAmmPoolLiquidityMarker, concentrated::ConcentratedAmmPoolLiquidityMarker,
-            mixed::MixedAmmPoolLiquidityMarker,
+            full_range::FullRangeAmmPoolLiquidityMarker, mixed::MixedAmmPoolLiquidityMarker,
         },
     },
     types::campaigns::{
@@ -55,6 +55,7 @@ impl CampaignProcessor<()> for AmmPoolLiquidityTarget {
             }
             Amm::Carbon => self.process(CarbonAmmPoolLiquidityMarker, context),
             Amm::Nuri | Amm::Velodrome => self.process(MixedAmmPoolLiquidityMarker, context),
+            Amm::BalancerV3 => self.process(FullRangeAmmPoolLiquidityMarker, context),
             Amm::Curve => anyhow::bail!("AMM Curve not supported"),
         }
         .await

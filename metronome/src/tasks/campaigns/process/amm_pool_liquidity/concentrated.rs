@@ -13,7 +13,7 @@ use metrom_commons::{
 };
 use metrom_data_sources::traits::{
     Update,
-    alm::TokenizedVaultUpdateEvent,
+    tokenized_vault::TokenizedVaultUpdateEvent,
     amm::concentrated_liquidity::{
         ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityProcessableAmmDataSource,
     },

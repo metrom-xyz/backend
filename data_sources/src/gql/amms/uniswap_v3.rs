@@ -4,19 +4,22 @@ use metrom_commons::types::amm_pool_id_algorithm::AmmPoolIdAlgorithm;
 use crate::{
     clients::gql::{GqlClient, GqlClientError},
     gql::utils::check_subgraph_ready,
-    traits::{DataSource, alm::AlmDataSource},
+    traits::{DataSource, tokenized_vault::TokenizedVaultDataSource},
 };
 
 pub struct UniswapV3SubgraphClient {
     client: GqlClient,
-    alms: Vec<Box<dyn AlmDataSource>>,
+    tokenized_vaults: Vec<Box<dyn TokenizedVaultDataSource>>,
 }
 
 impl UniswapV3SubgraphClient {
-    pub fn new(url: String, alms: Vec<Box<dyn AlmDataSource>>) -> Result<Self, GqlClientError> {
+    pub fn new(
+        url: String,
+        tokenized_vaults: Vec<Box<dyn TokenizedVaultDataSource>>,
+    ) -> Result<Self, GqlClientError> {
         Ok(Self {
             client: GqlClient::new(url)?,
-            alms,
+            tokenized_vaults,
         })
     }
 }

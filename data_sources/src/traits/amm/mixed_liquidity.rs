@@ -117,6 +117,8 @@ mockall::mock! {
             pool_id: AmmPoolId,
         ) -> anyhow::Result<BaseWeightedPositions>;
 
+        fn supports_fetch_updates_in_range(&self) -> bool;
+
         async fn fetch_full_range_updates_in_range(
             &self,
             pool_id: AmmPoolId,

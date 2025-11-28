@@ -248,16 +248,21 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
         pool_id: AmmPoolId,
     ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         let mut last_id = Bytes::new();
-        let mut alm_positions: HashMap<Bytes, Vec<TokenizedVaultPosition>> = HashMap::new();
+        let mut tokenized_vault_positions: HashMap<Bytes, Vec<TokenizedVaultPosition>> =
+            HashMap::new();
 
         let mut futures = self
-            .alms
+            .tokenized_vaults
             .iter()
-            .map(|alm| alm.fetch_positions_at_block(block_number, pool_id))
+            .map(|tokenized_vault| tokenized_vault.fetch_positions_at_block(block_number, pool_id))
             .collect::<FuturesUnordered<_>>();
 
         while let Some(result) = futures.next().await {
-            alm_positions.extend(result.context("Could not fetch ALM positions")?.into_iter());
+            tokenized_vault_positions.extend(
+                result
+                    .context("Could not fetch tokenized vault positions")?
+                    .into_iter(),
+            );
         }
 
         let mut positions = ConcentratedAmmPoolLiquidityPositions::default();
@@ -292,8 +297,8 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
                         let tokenized_vault_id: Bytes = subgraph_position.owner.0.into();
 
                         // We only accept direct positions that are owned by verified and
-                        // supported ALM vaults, the rest we ignore
-                        if !alm_positions.contains_key(&tokenized_vault_id) {
+                        // supported tokenized vaults, the rest we ignore
+                        if !tokenized_vault_positions.contains_key(&tokenized_vault_id) {
                             continue;
                         }
 
@@ -309,9 +314,9 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
             }
         }
 
-        for alm_positions in alm_positions.into_values() {
-            for alm_position in alm_positions {
-                positions.insert_tokenized_vault_position(alm_position)?;
+        for tokenized_vault_positions in tokenized_vault_positions.into_values() {
+            for tokenized_vault_position in tokenized_vault_positions {
+                positions.insert_tokenized_vault_position(tokenized_vault_position)?;
             }
         }
 
@@ -331,13 +336,16 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
         let mut updates = vec![];
 
         let mut futures = self
-            .alms
+            .tokenized_vaults
             .iter()
-            .map(|alm| alm.fetch_updates_in_range(pool_id, from, to))
+            .map(|tokenized_vault| tokenized_vault.fetch_updates_in_range(pool_id, from, to))
             .collect::<FuturesUnordered<_>>();
 
         while let Some(result) = futures.next().await {
-            for update in result.context("Could not fetch ALM events")?.into_iter() {
+            for update in result
+                .context("Could not fetch tokenized vault events")?
+                .into_iter()
+            {
                 updates.push(Update {
                     id: update.id,
                     timestamp: update.timestamp,

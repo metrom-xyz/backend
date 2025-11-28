@@ -1,4 +1,5 @@
 pub mod algebra_integral;
+pub mod balancer_v3;
 pub mod carbon;
 pub mod croc;
 pub mod curve;

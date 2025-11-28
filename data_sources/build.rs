@@ -54,4 +54,12 @@ fn main() {
     cynic_codegen::register_schema("ichi-alm-subgraph")
         .from_sdl_file("gql-schemas/alms/ichi.graphql")
         .unwrap();
+
+    cynic_codegen::register_schema("balancer-v3-pools-amm-subgraph")
+        .from_sdl_file("gql-schemas/amms/balancer-v3-pools.graphql")
+        .unwrap();
+
+    cynic_codegen::register_schema("balancer-v3-gauges-amm-subgraph")
+        .from_sdl_file("gql-schemas/amms/balancer-v3-gauges.graphql")
+        .unwrap();
 }

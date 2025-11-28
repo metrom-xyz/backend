@@ -5,16 +5,15 @@ use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
-        address::Address,
-        campaign_target::AmmPoolLiquidityTarget,
-        chain_type::ChainType,
-        positions::{BaseWeightedPosition, BaseWeightedPositions, Positions},
+        address::Address, campaign_target::AmmPoolLiquidityTarget, chain_type::ChainType,
+        positions::BaseWeightedPosition,
     },
 };
 use metrom_data_sources::traits::{
-    BaseUpdateEvent, Update, alm::TokenizedVaultUpdateEvent,
-    amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
+    BaseUpdateEvent, Update, amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
+    tokenized_vault::TokenizedVaultUpdateEvent,
 };
+use metrom_resolver_client::ResolverClient;
 
 use crate::{
     tasks::campaigns::process::{
@@ -164,37 +163,19 @@ impl CampaignProcessor<FullRangeAmmPoolLiquidityMarker> for AmmPoolLiquidityTarg
         )
         .await?;
 
-        let positions: Positions<BaseWeightedPosition> = if !distribution_period
-            .needs_initialization
-        {
-            db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
-                .await?
-                .into()
-        } else {
-            tracing::info!("Activating campaign with id {}", campaign.id);
-
-            let campaign_activation_block = resolver_client
-                .resolve_block_at(chain_type, chain_id, campaign.from)
-                .await?;
-
-            let positions = data_source
-                .fetch_full_range_positions_at_block(campaign_activation_block.number, self.pool)
-                .await?;
-
+        if distribution_period.needs_initialization {
             campaign.updated_at = Some(campaign.from);
-
-            positions
         };
 
         process_initialized_full_range_amm_pool_liquidity_campaign(
             chain_type,
             chain_id,
             db,
+            resolver_client,
             campaign,
             self,
             distribution_period,
             data_source,
-            positions,
             additional_whitelist,
             additional_blacklist,
         )
@@ -207,11 +188,11 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
+    resolver_client: Arc<ResolverClient>,
     campaign: Campaign,
     target: AmmPoolLiquidityTarget,
     distribution_period: DistributionPeriod,
     data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
-    positions: BaseWeightedPositions,
     additional_whitelist: Option<Vec<Address>>,
     additional_blacklist: Option<Vec<Address>>,
 ) -> anyhow::Result<ProcessedBundle> {
@@ -236,6 +217,34 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
         additional_blacklist.clone(),
     );
 
+    let positions = if !data_source.supports_fetch_updates_in_range() {
+        let to_block = resolver_client
+            .resolve_block_at(chain_type, chain_id, distribution_period.to)
+            .await
+            .with_context(|| format!(
+                "Could not resolve block at the end of the distribution period with timestamp {}",
+                distribution_period.to
+            ))?;
+
+        data_source
+            .fetch_full_range_positions_at_block(to_block.number, target.pool)
+            .await?
+    } else {
+        if !distribution_period.needs_initialization {
+            db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
+                .await?
+                .into()
+        } else {
+            let campaign_activation_block = resolver_client
+                .resolve_block_at(chain_type, chain_id, campaign.from)
+                .await?;
+
+            data_source
+                .fetch_full_range_positions_at_block(campaign_activation_block.number, target.pool)
+                .await?
+        }
+    };
+
     let mut distributor = Distributor::new(
         chain_type,
         campaign,
@@ -250,16 +259,18 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     )
     .await?;
 
-    let updates = data_source
-        .fetch_full_range_updates_in_range(
-            campaign_pool_id,
-            distribution_period.from,
-            distribution_period.to,
-        )
-        .await?;
+    if data_source.supports_fetch_updates_in_range() {
+        let updates = data_source
+            .fetch_full_range_updates_in_range(
+                campaign_pool_id,
+                distribution_period.from,
+                distribution_period.to,
+            )
+            .await?;
 
-    for update in updates.into_iter() {
-        distributor.process(update)?;
+        for update in updates.into_iter() {
+            distributor.process(update)?;
+        }
     }
 
     distributor.finalize()
@@ -272,11 +283,7 @@ mod test {
     use alloy::primitives::{B256, Bytes};
     use chrono::{DateTime, NaiveDateTime};
     use metrom_commons::types::{
-        amm::Amm,
-        amm_pool_id::AmmPoolId,
-        chain_type::ChainType,
-        distributable::Distributable,
-        specification::{KpiGoal, KpiSpecification, Specification},
+        amm::Amm, amm_pool_id::AmmPoolId, chain_type::ChainType, distributable::Distributable, positions::BaseWeightedPositions, specification::{KpiGoal, KpiSpecification, Specification}
     };
 
     #[mockall_double::double]

@@ -21,7 +21,7 @@ use crate::{
     gql::{PAGE_SIZE, steer_subgraph_schema as schema, utils::check_subgraph_ready},
     traits::{
         DataSource, Update,
-        alm::{AlmDataSource, TokenizedVaultUpdateEvent},
+        tokenized_vault::{TokenizedVaultDataSource, TokenizedVaultUpdateEvent},
     },
 };
 
@@ -149,7 +149,7 @@ impl DataSource for SteerSubgraphClient {
 }
 
 #[async_trait::async_trait]
-impl AlmDataSource for SteerSubgraphClient {
+impl TokenizedVaultDataSource for SteerSubgraphClient {
     async fn fetch_positions_at_block(
         &self,
         block_number: i64,
@@ -196,6 +196,10 @@ impl AlmDataSource for SteerSubgraphClient {
         }
 
         Ok(positions)
+    }
+
+    fn supports_fetch_updates_in_range(&self) -> bool {
+        true
     }
 
     async fn fetch_updates_in_range(

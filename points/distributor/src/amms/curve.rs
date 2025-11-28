@@ -226,6 +226,10 @@ impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
         })
     }
 
+    fn supports_fetch_updates_in_range(&self) -> bool {
+        true
+    }
+
     async fn fetch_full_range_positions_at_block(
         &self,
         block_number: i64,

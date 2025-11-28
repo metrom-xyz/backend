@@ -15,7 +15,6 @@ use crate::{
     gql::amms::uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
     traits::{
         DataSource, Update,
-        alm::AlmDataSource,
         amm::{
             PriceableAmmDataSource, PriceableAmmPool, PriceableToken,
             concentrated_liquidity::{
@@ -27,14 +26,18 @@ use crate::{
                 TicksAmmDataSource,
             },
         },
+        tokenized_vault::TokenizedVaultDataSource,
     },
 };
 
 pub struct AlgebraIntegralSubgraphClient(UniswapV3SubgraphClient);
 
 impl AlgebraIntegralSubgraphClient {
-    pub fn new(url: String, alms: Vec<Box<dyn AlmDataSource>>) -> Result<Self, GqlClientError> {
-        Ok(Self(UniswapV3SubgraphClient::new(url, alms)?))
+    pub fn new(
+        url: String,
+        tokenized_vaults: Vec<Box<dyn TokenizedVaultDataSource>>,
+    ) -> Result<Self, GqlClientError> {
+        Ok(Self(UniswapV3SubgraphClient::new(url, tokenized_vaults)?))
     }
 }
 

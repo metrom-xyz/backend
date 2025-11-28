@@ -30,7 +30,7 @@ use crate::{
     },
     traits::{
         Update,
-        alm::TokenizedVaultUpdateEvent,
+        tokenized_vault::TokenizedVaultUpdateEvent,
         amm::concentrated_liquidity::{
             ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
             ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,

@@ -7,7 +7,7 @@ use metrom_commons::{
         positions::{BaseWeightedPosition, Positions},
     },
 };
-use metrom_data_sources::traits::{BaseUpdateEvent, Update, alm::TokenizedVaultUpdateEvent};
+use metrom_data_sources::traits::{BaseUpdateEvent, Update, tokenized_vault::TokenizedVaultUpdateEvent};
 
 use crate::{
     tasks::campaigns::process::{

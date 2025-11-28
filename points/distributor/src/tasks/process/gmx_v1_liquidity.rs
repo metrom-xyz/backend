@@ -7,7 +7,7 @@ use metrom_commons::types::{BlockNumberAndTimestamp, chain_type::ChainType};
 use metrom_data_sources::{
     humanize_i256, humanize_u256,
     registry::DataSourcesRegistry,
-    traits::{BaseUpdateEvent, alm::TokenizedVaultUpdateEvent},
+    traits::{BaseUpdateEvent, tokenized_vault::TokenizedVaultUpdateEvent},
 };
 use metrom_resolver_client::ResolverClient;
 
@@ -207,7 +207,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
                             }
                         } else {
                             let resolved_delta: U256 = delta.try_into().with_context(|| {
-                                format!("Negative delta for new ALM position for owner {owner}")
+                                format!("Negative delta for new tokenized vault position for owner {owner}")
                             })?;
 
                             tokenized_vault.insert_vault_position(
