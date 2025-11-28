@@ -391,7 +391,7 @@ impl Db {
                         AND c.id = d.campaign_id
                     JOIN average_kpi_measurement kpi ON TRUE
                     LEFT JOIN latest_api_datas lad ON TRUE
-                    LEFT JOIN latest_distributable_usd_prices ldup ON TRUE
+                    LEFT JOIN latest_distributable_usd_prices ldup ON ldup.distributable_id = d.id
                     LEFT JOIN specifications s ON c.chain_type = s.chain_type
                         AND c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
