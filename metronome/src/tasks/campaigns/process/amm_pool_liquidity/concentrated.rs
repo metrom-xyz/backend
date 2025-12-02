@@ -249,7 +249,14 @@ impl CampaignProcessor<ConcentratedAmmPoolLiquidityMarker> for AmmPoolLiquidityT
             additional_blacklist,
         } = context;
 
-        let data_source = data_sources_registry.try_get_concentrated_liquidity_processable_dex(chain_type, chain_id, &self.dex).with_context(|| format!("Could not find concentrated liquidity data source for dex {} in chain with type {} and id {}", &self.dex, chain_type, chain_id))?;
+        let data_source = data_sources_registry
+            .try_get_concentrated_liquidity_processable_dex(chain_type, chain_id, &self.dex)
+            .with_context(|| format!(
+                "Could not find concentrated liquidity data source for dex {} in chain with type {} and id {}",
+                &self.dex,
+                chain_type,
+                chain_id
+            ))?;
 
         enforce_data_source_ready(
             data_source,
@@ -260,6 +267,27 @@ impl CampaignProcessor<ConcentratedAmmPoolLiquidityMarker> for AmmPoolLiquidityT
         .await?;
 
         if distribution_period.needs_initialization {
+            tracing::info!("Activating campaign with id {}", campaign.id);
+
+            let campaign_activation_block = resolver_client
+                .resolve_block_at(chain_type, chain_id, campaign.from)
+                .await
+                .with_context(|| {
+                    format!("Could not resolve block at timestamp {}", campaign.from)
+                })?;
+
+            let pool_state = data_source
+                .fetch_pool_state_at_block(campaign_activation_block.number, self.pool)
+                .await
+                .with_context(|| {
+                    format!(
+                        "Could not fetch pool state at block number {}",
+                        campaign_activation_block.number
+                    )
+                })?;
+            self.tick = Some(pool_state.tick);
+            self.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
+
             campaign.updated_at = Some(campaign.from);
         };
 
