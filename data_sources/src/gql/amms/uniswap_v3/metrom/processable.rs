@@ -21,7 +21,7 @@ use metrom_commons::{
 };
 
 use crate::{
-    gql::{PAGE_SIZE, uniswap_v3_amm_subgraph_schema as schema},
+    gql::{PAGE_SIZE, uniswap_v3_amm_metrom_subgraph_schema as schema},
     traits::{
         Update,
         amm::concentrated_liquidity::{
@@ -32,19 +32,19 @@ use crate::{
     utils::sort_updates_by_id_asc,
 };
 
-use super::UniswapV3SubgraphClient;
+use super::UniswapV3MetromSubgraphClient;
 
 // pool information query structs
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Token")]
+#[cynic(schema = "uniswap-v3-amm-metrom-subgraph", graphql_type = "Token")]
 struct Token {
     id: SerdeAddress,
     decimals: i32,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Pool")]
+#[cynic(schema = "uniswap-v3-amm-metrom-subgraph", graphql_type = "Pool")]
 struct PoolInformation {
     tick: i32,
     sqrt_price_x96: SerdeU256,
@@ -60,7 +60,7 @@ struct PoolInformationAtBlockVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "uniswap-v3-amm-subgraph",
+    schema = "uniswap-v3-amm-metrom-subgraph",
     graphql_type = "Query",
     variables = "PoolInformationAtBlockVariables"
 )]
@@ -72,7 +72,7 @@ struct PoolInformationAtBlockQuery {
 // initial campaign positions query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Position")]
+#[cynic(schema = "uniswap-v3-amm-metrom-subgraph", graphql_type = "Position")]
 struct PositionAtBlock {
     id: SerdeBytes,
     owner: SerdeAddress,
@@ -93,7 +93,7 @@ struct PositionsAtBlockVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "uniswap-v3-amm-subgraph",
+    schema = "uniswap-v3-amm-metrom-subgraph",
     graphql_type = "Query",
     variables = "PositionsAtBlockVariables"
 )]
@@ -109,7 +109,7 @@ struct PositionsAtBlockQuery {
 // pool updates in range query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Position")]
+#[cynic(schema = "uniswap-v3-amm-metrom-subgraph", graphql_type = "Position")]
 struct LiquidityChangeEventPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
@@ -118,7 +118,10 @@ struct LiquidityChangeEventPosition {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "LiquidityChange")]
+#[cynic(
+    schema = "uniswap-v3-amm-metrom-subgraph",
+    graphql_type = "LiquidityChange"
+)]
 struct LiquidityChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
@@ -127,13 +130,16 @@ struct LiquidityChange {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Position")]
+#[cynic(schema = "uniswap-v3-amm-metrom-subgraph", graphql_type = "Position")]
 struct LiquidityTransferEventPosition {
     id: SerdeBytes,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "LiquidityTransfer")]
+#[cynic(
+    schema = "uniswap-v3-amm-metrom-subgraph",
+    graphql_type = "LiquidityTransfer"
+)]
 struct LiquidityTransfer {
     id: SerdeBytes,
     timestamp: SerdeU256,
@@ -142,7 +148,7 @@ struct LiquidityTransfer {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "SwapChange")]
+#[cynic(schema = "uniswap-v3-amm-metrom-subgraph", graphql_type = "SwapChange")]
 struct SwapChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
@@ -163,7 +169,7 @@ struct PoolEventsInRangeVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "uniswap-v3-amm-subgraph",
+    schema = "uniswap-v3-amm-metrom-subgraph",
     graphql_type = "Query",
     variables = "PoolEventsInRangeVariables"
 )]
@@ -201,7 +207,7 @@ struct PoolEventsInRangeQuery {
 }
 
 #[async_trait::async_trait]
-impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
+impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3MetromSubgraphClient {
     async fn fetch_concentrated_pool_at_block(
         &self,
         block_number: i64,
@@ -321,6 +327,10 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
         }
 
         Ok(positions)
+    }
+
+    fn supports_fetch_concentrated_updates_in_range(&self) -> bool {
+        true
     }
 
     async fn fetch_concentrated_updates_in_range(
@@ -515,7 +525,7 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let updates = UniswapV3SubgraphClient::new(mock_server.uri(), vec![])
+        let updates = UniswapV3MetromSubgraphClient::new(mock_server.uri(), vec![])
             .unwrap()
             .fetch_concentrated_updates_in_range(
                 Address::ZERO_B160.into(),

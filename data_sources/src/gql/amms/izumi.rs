@@ -12,7 +12,9 @@ use metrom_commons::types::{
 
 use crate::{
     clients::gql::GqlClientError,
-    gql::amms::uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
+    gql::amms::uniswap_v3::metrom::{
+        UniswapV3MetromPriceableSubgraphClient, UniswapV3MetromSubgraphClient,
+    },
     traits::{
         DataSource, Update,
         amm::{
@@ -30,14 +32,17 @@ use crate::{
     },
 };
 
-pub struct IzumiSubgraphClient(UniswapV3SubgraphClient);
+pub struct IzumiSubgraphClient(UniswapV3MetromSubgraphClient);
 
 impl IzumiSubgraphClient {
     pub fn new(
         url: String,
         tokenized_vaults: Vec<Box<dyn TokenizedVaultDataSource>>,
     ) -> Result<Self, GqlClientError> {
-        Ok(Self(UniswapV3SubgraphClient::new(url, tokenized_vaults)?))
+        Ok(Self(UniswapV3MetromSubgraphClient::new(
+            url,
+            tokenized_vaults,
+        )?))
     }
 }
 
@@ -68,6 +73,10 @@ impl ConcentratedLiquidityProcessableAmmDataSource for IzumiSubgraphClient {
         self.0
             .fetch_concentrated_positions_at_block(block_number, pool_id)
             .await
+    }
+
+    fn supports_fetch_concentrated_updates_in_range(&self) -> bool {
+        self.0.supports_fetch_concentrated_updates_in_range()
     }
 
     async fn fetch_concentrated_updates_in_range(
@@ -121,7 +130,7 @@ impl TicksAmmDataSource for IzumiSubgraphClient {
     }
 }
 
-pub struct IzumiPriceableSubgraphClient(UniswapV3PriceableSubgraphClient);
+pub struct IzumiPriceableSubgraphClient(UniswapV3MetromPriceableSubgraphClient);
 
 impl IzumiPriceableSubgraphClient {
     #[allow(clippy::too_many_arguments)]
@@ -132,7 +141,7 @@ impl IzumiPriceableSubgraphClient {
         pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
         fee_unit: Option<u32>,
     ) -> Result<Self, GqlClientError> {
-        Ok(Self(UniswapV3PriceableSubgraphClient::new(
+        Ok(Self(UniswapV3MetromPriceableSubgraphClient::new(
             dex,
             url,
             supports_get_all_pools_with_tvl,

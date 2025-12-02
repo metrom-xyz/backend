@@ -15,17 +15,19 @@ use metrom_commons::types::{
 };
 
 use crate::{
-    gql::{PAGE_SIZE, uniswap_v3_amm_subgraph_schema as schema, utils::convert_i32_subgraph_fee},
+    gql::{
+        PAGE_SIZE, uniswap_v3_amm_metrom_subgraph_schema as schema, utils::subgraph_fee_to_f64,
+    },
     traits::amm::{PriceableAmmDataSource, PriceableAmmPool, PriceableToken},
     utils::humanize_u256,
 };
 
-use super::UniswapV3PriceableSubgraphClient;
+use super::UniswapV3MetromPriceableSubgraphClient;
 
 // shared query structs
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Token")]
+#[cynic(schema = "uniswap-v3-amm-metrom-subgraph", graphql_type = "Token")]
 pub struct SubgraphToken {
     pub id: SerdeAddress,
     pub decimals: i32,
@@ -34,7 +36,7 @@ pub struct SubgraphToken {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Pool")]
+#[cynic(schema = "uniswap-v3-amm-metrom-subgraph", graphql_type = "Pool")]
 struct SubgraphPriceableAmmPool {
     id: SerdeAddress,
     token0: SubgraphToken,
@@ -57,7 +59,7 @@ struct PriceableAmmPoolsByAddressesQueryVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "uniswap-v3-amm-subgraph",
+    schema = "uniswap-v3-amm-metrom-subgraph",
     graphql_type = "Query",
     variables = "PriceableAmmPoolsByAddressesQueryVariables"
 )]
@@ -82,7 +84,7 @@ struct PriceableAmmPoolsByTokensQueryVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "uniswap-v3-amm-subgraph",
+    schema = "uniswap-v3-amm-metrom-subgraph",
     graphql_type = "Query",
     variables = "PriceableAmmPoolsByTokensQueryVariables"
 )]
@@ -122,7 +124,7 @@ struct PriceableAmmPoolsContainingTokensQueryVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "uniswap-v3-amm-subgraph",
+    schema = "uniswap-v3-amm-metrom-subgraph",
     graphql_type = "Query",
     variables = "PriceableAmmPoolsContainingTokensQueryVariables"
 )]
@@ -144,7 +146,7 @@ struct PriceableAmmPoolsContainingTokensQuery {
 // liquidity by owners query structs
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Pool")]
+#[cynic(schema = "uniswap-v3-amm-metrom-subgraph", graphql_type = "Pool")]
 pub struct WrappedPoolTick {
     pub tick: i32,
 }
@@ -156,7 +158,7 @@ struct PoolTickQueryVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "uniswap-v3-amm-subgraph",
+    schema = "uniswap-v3-amm-metrom-subgraph",
     graphql_type = "Query",
     variables = "PoolTickQueryVariables"
 )]
@@ -166,7 +168,7 @@ struct PoolTickQuery {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Position")]
+#[cynic(schema = "uniswap-v3-amm-metrom-subgraph", graphql_type = "Position")]
 pub struct SubgraphLiquidityPosition {
     pub id: SerdeBytes,
     pub owner: SerdeAddress,
@@ -185,7 +187,7 @@ struct LiquidityByOwnersQueryVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "uniswap-v3-amm-subgraph",
+    schema = "uniswap-v3-amm-metrom-subgraph",
     graphql_type = "Query",
     variables = "LiquidityByOwnersQueryVariables"
 )]
@@ -205,7 +207,7 @@ struct LiquidityByOwnersQuery {
 }
 
 #[async_trait::async_trait]
-impl PriceableAmmDataSource for UniswapV3PriceableSubgraphClient {
+impl PriceableAmmDataSource for UniswapV3MetromPriceableSubgraphClient {
     fn supports_get_all_pools_with_tvl(&self) -> bool {
         self.supports_get_all_pools_with_tvl
     }
@@ -485,6 +487,6 @@ fn convert_priceable_amm_pool(
             // 1 required to get 1 unit of token 0. We actually want the opposite, so we invert
             convert_subgraph_token(pool.token1, pool.token1_tvl.0, 1.0 / pool.price.0)?,
         ],
-        fee: convert_i32_subgraph_fee(pool.fee, fee_unit),
+        fee: subgraph_fee_to_f64(pool.fee, fee_unit),
     })
 }

@@ -262,6 +262,10 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
         Ok(positions.into())
     }
 
+    fn supports_fetch_concentrated_updates_in_range(&self) -> bool {
+        true
+    }
+
     async fn fetch_concentrated_updates_in_range(
         &self,
         pool_id: AmmPoolId,

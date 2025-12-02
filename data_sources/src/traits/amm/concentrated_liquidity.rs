@@ -3,11 +3,11 @@ use chrono::NaiveDateTime;
 
 use crate::traits::{
     DataSource, Update,
-    tokenized_vault::TokenizedVaultUpdateEvent,
     amm::ticks::{
         ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedLiquidityPoolState, Tick,
         TicksAmmDataSource,
     },
+    tokenized_vault::TokenizedVaultUpdateEvent,
 };
 
 use metrom_commons::types::{
@@ -63,6 +63,8 @@ pub trait ConcentratedLiquidityProcessableAmmDataSource: DataSource + TicksAmmDa
         pool_id: AmmPoolId,
     ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions>;
 
+    fn supports_fetch_concentrated_updates_in_range(&self) -> bool;
+
     async fn fetch_concentrated_updates_in_range(
         &self,
         pool_id: AmmPoolId,
@@ -87,6 +89,8 @@ mockall::mock! {
             block_number: i64,
             pool_id: AmmPoolId,
         ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions>;
+
+        fn supports_fetch_concentrated_updates_in_range(&self) -> bool;
 
         async fn fetch_concentrated_updates_in_range(
             &self,

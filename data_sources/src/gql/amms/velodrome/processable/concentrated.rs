@@ -30,11 +30,11 @@ use crate::{
     },
     traits::{
         Update,
-        tokenized_vault::TokenizedVaultUpdateEvent,
         amm::concentrated_liquidity::{
             ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
             ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
         },
+        tokenized_vault::TokenizedVaultUpdateEvent,
     },
     utils::sort_updates_by_id_asc,
 };
@@ -170,6 +170,10 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
         }
 
         Ok(positions)
+    }
+
+    fn supports_fetch_concentrated_updates_in_range(&self) -> bool {
+        true
     }
 
     async fn fetch_concentrated_updates_in_range(

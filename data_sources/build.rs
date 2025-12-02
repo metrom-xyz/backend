@@ -1,6 +1,10 @@
 fn main() {
-    cynic_codegen::register_schema("uniswap-v3-amm-subgraph")
-        .from_sdl_file("gql-schemas/amms/uniswap-v3.graphql")
+    cynic_codegen::register_schema("uniswap-v3-amm-metrom-subgraph")
+        .from_sdl_file("gql-schemas/amms/uniswap-v3/metrom.graphql")
+        .unwrap();
+    
+    cynic_codegen::register_schema("uniswap-v3-amm-official-subgraph")
+        .from_sdl_file("gql-schemas/amms/uniswap-v3/official.graphql")
         .unwrap();
 
     cynic_codegen::register_schema("algebra-integral-amm-subgraph")

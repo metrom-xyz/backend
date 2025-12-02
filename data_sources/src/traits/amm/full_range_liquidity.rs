@@ -33,7 +33,7 @@ pub trait FullRangeLiquidityProcessableAmmDataSource: DataSource {
         pool_id: AmmPoolId,
     ) -> anyhow::Result<BaseWeightedPositions>;
 
-    fn supports_fetch_updates_in_range(&self) -> bool;
+    fn supports_fetch_full_range_updates_in_range(&self) -> bool;
 
     async fn fetch_full_range_updates_in_range(
         &self,
@@ -60,7 +60,7 @@ mockall::mock! {
             pool_id: AmmPoolId,
         ) -> anyhow::Result<BaseWeightedPositions>;
 
-        fn supports_fetch_updates_in_range(&self) -> bool;
+        fn supports_fetch_full_range_updates_in_range(&self) -> bool;
 
         async fn fetch_full_range_updates_in_range(
             &self,

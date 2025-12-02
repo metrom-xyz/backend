@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 use crate::types::{address::Address, amm_pool_id::AmmPoolId};
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 #[serde(rename_all = "kebab-case")]
 pub enum AmmPoolIdAlgorithm {

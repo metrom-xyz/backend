@@ -1,25 +1,64 @@
+pub mod metrom;
+mod official;
+
+use std::collections::HashMap;
+
+use alloy::primitives::U256;
 use chrono::NaiveDateTime;
-use metrom_commons::types::amm_pool_id_algorithm::AmmPoolIdAlgorithm;
+use metrom_commons::types::{
+    address::Address, amm_pool_id::AmmPoolId, amm_pool_id_algorithm::AmmPoolIdAlgorithm,
+    positions::ConcentratedAmmPoolLiquidityPositions,
+};
+use serde::{Deserialize, Serialize};
 
 use crate::{
-    clients::gql::{GqlClient, GqlClientError},
-    gql::utils::check_subgraph_ready,
-    traits::{DataSource, tokenized_vault::TokenizedVaultDataSource},
+    clients::gql::GqlClientError,
+    gql::amms::uniswap_v3::{
+        metrom::{UniswapV3MetromPriceableSubgraphClient, UniswapV3MetromSubgraphClient},
+        official::{UniswapV3OfficialPriceableSubgraphClient, UniswapV3OfficialSubgraphClient},
+    },
+    traits::{
+        DataSource, Update,
+        amm::{
+            PriceableAmmDataSource, PriceableAmmPool, PriceableToken,
+            concentrated_liquidity::{
+                ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
+                ConcentratedLiquidityProcessableAmmDataSource,
+            },
+            ticks::{
+                ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedLiquidityPoolState, Tick,
+                TicksAmmDataSource,
+            },
+        },
+        tokenized_vault::TokenizedVaultDataSource,
+    },
 };
 
-pub struct UniswapV3SubgraphClient {
-    client: GqlClient,
-    tokenized_vaults: Vec<Box<dyn TokenizedVaultDataSource>>,
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UniswapV3SubgraphVariant {
+    Metrom,
+    Official,
+}
+
+pub enum UniswapV3SubgraphClient {
+    Metrom(UniswapV3MetromSubgraphClient),
+    Official(UniswapV3OfficialSubgraphClient),
 }
 
 impl UniswapV3SubgraphClient {
     pub fn new(
+        variant: UniswapV3SubgraphVariant,
         url: String,
         tokenized_vaults: Vec<Box<dyn TokenizedVaultDataSource>>,
     ) -> Result<Self, GqlClientError> {
-        Ok(Self {
-            client: GqlClient::new(url)?,
-            tokenized_vaults,
+        Ok(match variant {
+            UniswapV3SubgraphVariant::Metrom => {
+                Self::Metrom(UniswapV3MetromSubgraphClient::new(url, tokenized_vaults)?)
+            }
+            UniswapV3SubgraphVariant::Official => {
+                Self::Official(UniswapV3OfficialSubgraphClient::new(url)?)
+            }
         })
     }
 }
@@ -27,33 +66,183 @@ impl UniswapV3SubgraphClient {
 #[async_trait::async_trait]
 impl DataSource for UniswapV3SubgraphClient {
     async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
-        check_subgraph_ready(&self.client, timestamp).await
+        match self {
+            Self::Metrom(client) => client.ready(timestamp).await,
+            Self::Official(client) => client.ready(timestamp).await,
+        }
     }
 }
 
-pub struct UniswapV3PriceableSubgraphClient {
-    dex: String,
-    supports_get_all_pools_with_tvl: bool,
-    pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
-    fee_unit: Option<u32>,
-    client: GqlClient,
+#[async_trait::async_trait]
+impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
+    async fn fetch_concentrated_pool_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<ConcentratedLiquidityAmmPool> {
+        match self {
+            Self::Metrom(client) => {
+                client
+                    .fetch_concentrated_pool_at_block(block_number, pool_id)
+                    .await
+            }
+            Self::Official(client) => {
+                client
+                    .fetch_concentrated_pool_at_block(block_number, pool_id)
+                    .await
+            }
+        }
+    }
+
+    async fn fetch_concentrated_positions_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
+        match self {
+            Self::Metrom(client) => {
+                client
+                    .fetch_concentrated_positions_at_block(block_number, pool_id)
+                    .await
+            }
+            Self::Official(client) => {
+                client
+                    .fetch_concentrated_positions_at_block(block_number, pool_id)
+                    .await
+            }
+        }
+    }
+
+    fn supports_fetch_concentrated_updates_in_range(&self) -> bool {
+        match self {
+            Self::Metrom(client) => client.supports_fetch_concentrated_updates_in_range(),
+            Self::Official(client) => client.supports_fetch_concentrated_updates_in_range(),
+        }
+    }
+
+    async fn fetch_concentrated_updates_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
+        match self {
+            Self::Metrom(client) => {
+                client
+                    .fetch_concentrated_updates_in_range(pool_id, from, to)
+                    .await
+            }
+            Self::Official(client) => {
+                client
+                    .fetch_concentrated_updates_in_range(pool_id, from, to)
+                    .await
+            }
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TicksAmmDataSource for UniswapV3SubgraphClient {
+    async fn fetch_pool_state_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<ConcentratedLiquidityPoolState> {
+        match self {
+            Self::Metrom(client) => {
+                client
+                    .fetch_pool_state_at_block(block_number, pool_id)
+                    .await
+            }
+            Self::Official(client) => {
+                client
+                    .fetch_pool_state_at_block(block_number, pool_id)
+                    .await
+            }
+        }
+    }
+
+    async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {
+        match self {
+            Self::Metrom(client) => client.fetch_pool_active_tick(pool_id).await,
+            Self::Official(client) => client.fetch_pool_active_tick(pool_id).await,
+        }
+    }
+
+    async fn fetch_pool_ticks_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        lower_idx: i32,
+        upper_idx: i32,
+    ) -> anyhow::Result<Vec<Tick>> {
+        match self {
+            Self::Metrom(client) => {
+                client
+                    .fetch_pool_ticks_in_range(pool_id, lower_idx, upper_idx)
+                    .await
+            }
+            Self::Official(client) => {
+                client
+                    .fetch_pool_ticks_in_range(pool_id, lower_idx, upper_idx)
+                    .await
+            }
+        }
+    }
+
+    async fn fetch_active_tick_and_liquidity_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        lower_idx: i32,
+        upper_idx: i32,
+    ) -> anyhow::Result<ActiveTickAndLiquidityInRange> {
+        match self {
+            Self::Metrom(client) => {
+                client
+                    .fetch_active_tick_and_liquidity_in_range(pool_id, lower_idx, upper_idx)
+                    .await
+            }
+            Self::Official(client) => {
+                client
+                    .fetch_active_tick_and_liquidity_in_range(pool_id, lower_idx, upper_idx)
+                    .await
+            }
+        }
+    }
+}
+
+pub enum UniswapV3PriceableSubgraphClient {
+    Metrom(UniswapV3MetromPriceableSubgraphClient),
+    Official(UniswapV3OfficialPriceableSubgraphClient),
 }
 
 impl UniswapV3PriceableSubgraphClient {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
+        variant: UniswapV3SubgraphVariant,
         dex: String,
         url: String,
         supports_get_all_pools_with_tvl: bool,
         pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
         fee_unit: Option<u32>,
     ) -> Result<Self, GqlClientError> {
-        Ok(Self {
-            dex,
-            supports_get_all_pools_with_tvl,
-            pool_id_algorithm,
-            fee_unit,
-            client: GqlClient::new(url)?,
+        Ok(match variant {
+            UniswapV3SubgraphVariant::Metrom => {
+                Self::Metrom(UniswapV3MetromPriceableSubgraphClient::new(
+                    dex,
+                    url,
+                    supports_get_all_pools_with_tvl,
+                    pool_id_algorithm,
+                    fee_unit,
+                )?)
+            }
+            UniswapV3SubgraphVariant::Official => {
+                Self::Official(UniswapV3OfficialPriceableSubgraphClient::new(
+                    dex,
+                    url,
+                    supports_get_all_pools_with_tvl,
+                    pool_id_algorithm,
+                    fee_unit,
+                )?)
+            }
         })
     }
 }
@@ -61,10 +250,85 @@ impl UniswapV3PriceableSubgraphClient {
 #[async_trait::async_trait]
 impl DataSource for UniswapV3PriceableSubgraphClient {
     async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
-        check_subgraph_ready(&self.client, timestamp).await
+        match self {
+            Self::Metrom(client) => client.ready(timestamp).await,
+            Self::Official(client) => client.ready(timestamp).await,
+        }
     }
 }
 
-mod priceable;
-mod processable;
-mod ticks;
+#[async_trait::async_trait]
+impl PriceableAmmDataSource for UniswapV3PriceableSubgraphClient {
+    fn supports_get_all_pools_with_tvl(&self) -> bool {
+        match self {
+            Self::Metrom(client) => client.supports_get_all_pools_with_tvl(),
+            Self::Official(client) => client.supports_get_all_pools_with_tvl(),
+        }
+    }
+
+    async fn fetch_priceable_pools_by_ids(
+        &self,
+        ids: Vec<AmmPoolId>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
+        match self {
+            Self::Metrom(client) => client.fetch_priceable_pools_by_ids(ids).await,
+            Self::Official(client) => client.fetch_priceable_pools_by_ids(ids).await,
+        }
+    }
+
+    async fn fetch_priceable_pools_by_tokens(
+        &self,
+        base_token_addresses: Vec<Address>,
+        quote_token_addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
+        match self {
+            Self::Metrom(client) => {
+                client
+                    .fetch_priceable_pools_by_tokens(base_token_addresses, quote_token_addresses)
+                    .await
+            }
+            Self::Official(client) => {
+                client
+                    .fetch_priceable_pools_by_tokens(base_token_addresses, quote_token_addresses)
+                    .await
+            }
+        }
+    }
+
+    async fn fetch_priceable_pools_containing_tokens(
+        &self,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
+        match self {
+            Self::Metrom(client) => {
+                client
+                    .fetch_priceable_pools_containing_tokens(addresses)
+                    .await
+            }
+            Self::Official(client) => {
+                client
+                    .fetch_priceable_pools_containing_tokens(addresses)
+                    .await
+            }
+        }
+    }
+
+    async fn fetch_active_liquidity_by_addresses(
+        &self,
+        pool_id: AmmPoolId,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<Address, U256>> {
+        match self {
+            Self::Metrom(client) => {
+                client
+                    .fetch_active_liquidity_by_addresses(pool_id, addresses)
+                    .await
+            }
+            Self::Official(client) => {
+                client
+                    .fetch_active_liquidity_by_addresses(pool_id, addresses)
+                    .await
+            }
+        }
+    }
+}

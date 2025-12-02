@@ -31,7 +31,7 @@ pub trait TokenizedVaultDataSource: DataSource {
         pool_id: AmmPoolId,
     ) -> anyhow::Result<HashMap<Bytes, Vec<TokenizedVaultPosition>>>;
 
-    fn supports_fetch_updates_in_range(&self) -> bool;
+    fn supports_fetch_concentrated_updates_in_range(&self) -> bool;
 
     async fn fetch_updates_in_range(
         &self,
@@ -52,7 +52,7 @@ mockall::mock! {
             pool_id: AmmPoolId,
         ) -> anyhow::Result<HashMap<Bytes, Vec<TokenizedVaultPosition>>>;
 
-        fn supports_fetch_updates_in_range(&self) -> bool;
+        fn supports_fetch_concentrated_updates_in_range(&self) -> bool;
 
         async fn fetch_updates_in_range(
             &self,

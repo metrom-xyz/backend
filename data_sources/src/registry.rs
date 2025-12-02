@@ -1,9 +1,9 @@
-use std::{collections::HashMap, sync::LazyLock};
+use std::{collections::HashMap, fmt::Display, sync::LazyLock};
 
 use metrom_commons::{
     db::DbConnectError,
     types::{
-        ByChainTypeAndId, alm::Alm, amm::Amm, amm_pool_id::AmmPoolId,
+        ByChainTypeAndId, alm::Alm, amm_pool_id::AmmPoolId,
         amm_pool_id_algorithm::AmmPoolIdAlgorithm, chain_type::ChainType,
     },
 };
@@ -34,7 +34,9 @@ use crate::{
             nuri::{NuriPriceableSubgraphClient, NuriSubgraphClient},
             pancake_v3::{PancakeV3PriceableSubgraphClient, PancakeV3SubgraphClient},
             swaps::SwapsSubgraphClient,
-            uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
+            uniswap_v3::{
+                UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient, UniswapV3SubgraphVariant,
+            },
             velodrome::{VelodromePriceableSubgraphClient, VelodromeSubgraphClient},
         },
         aptos_indexer_api::AptosIndexerApiClient,
@@ -62,7 +64,7 @@ use crate::{
     },
 };
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(tag = "type")]
 #[serde(rename_all = "kebab-case")]
 pub enum DataSourceConfig {
@@ -83,16 +85,48 @@ pub struct PriceableDexDataSourceConfig {
     pub pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(tag = "amm", rename_all = "kebab-case")]
+pub enum AugmentedAmm {
+    UniswapV3 { variant: UniswapV3SubgraphVariant },
+    AlgebraIntegral,
+    Croc,
+    Carbon,
+    Nuri,
+    Velodrome,
+    PancakeV3,
+    Izumi,
+    Curve,
+    BalancerV3 { gauges: Option<DataSourceConfig> },
+}
+
+impl Display for AugmentedAmm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UniswapV3 { .. } => write!(f, "uniswap-v3"),
+            Self::AlgebraIntegral => write!(f, "algebra-integral"),
+            Self::Croc => write!(f, "croc"),
+            Self::Carbon => write!(f, "carbon"),
+            Self::Nuri => write!(f, "nuri"),
+            Self::Velodrome => write!(f, "velodrome"),
+            Self::PancakeV3 => write!(f, "pancake-v3"),
+            Self::Izumi => write!(f, "izumi"),
+            Self::Curve => write!(f, "curve"),
+            Self::BalancerV3 { .. } => write!(f, "balancer-v3"),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type")]
 pub struct DexDataSourceConfig {
-    pub amm: Amm,
+    #[serde[flatten]]
+    pub amm: AugmentedAmm,
     #[serde[flatten]]
     pub source: DataSourceConfig,
     #[serde[flatten]]
     pub priceable: Option<PriceableDexDataSourceConfig>,
     pub alms: Option<HashMap<Alm, DataSourceConfig>>,
-    pub gauges: Option<DataSourceConfig>,
 }
 
 #[derive(Error, Debug)]
@@ -207,10 +241,11 @@ impl DataSourcesRegistryBuilder {
         }
 
         match source.amm {
-            Amm::UniswapV3 => {
+            AugmentedAmm::UniswapV3 { variant } => {
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(UniswapV3SubgraphClient::new(
+                        variant,
                         url.clone(),
                         tokenized_vault_data_sources,
                     )?),
@@ -219,6 +254,7 @@ impl DataSourcesRegistryBuilder {
                     dexes.priceable.insert(
                         dex.clone(),
                         Box::new(UniswapV3PriceableSubgraphClient::new(
+                            variant,
                             dex,
                             url,
                             config.supports_get_all_pools_with_tvl,
@@ -228,7 +264,7 @@ impl DataSourcesRegistryBuilder {
                     );
                 }
             }
-            Amm::AlgebraIntegral => {
+            AugmentedAmm::AlgebraIntegral => {
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(AlgebraIntegralSubgraphClient::new(
@@ -249,7 +285,7 @@ impl DataSourcesRegistryBuilder {
                     );
                 }
             }
-            Amm::Croc => {
+            AugmentedAmm::Croc => {
                 dexes
                     .processable
                     .concentrated_liquidity
@@ -267,7 +303,7 @@ impl DataSourcesRegistryBuilder {
                     );
                 }
             }
-            Amm::Carbon => {
+            AugmentedAmm::Carbon => {
                 dexes.processable.carbon_liquidity.insert(
                     dex.clone(),
                     Box::new(CarbonSubgraphClient::new(url.clone())?),
@@ -283,7 +319,7 @@ impl DataSourcesRegistryBuilder {
                     );
                 }
             }
-            Amm::Nuri => {
+            AugmentedAmm::Nuri => {
                 dexes
                     .processable
                     .mixed_liquidity
@@ -301,7 +337,7 @@ impl DataSourcesRegistryBuilder {
                     );
                 }
             }
-            Amm::Velodrome => {
+            AugmentedAmm::Velodrome => {
                 dexes.processable.mixed_liquidity.insert(
                     dex.clone(),
                     Box::new(VelodromeSubgraphClient::new(url.clone())?),
@@ -319,7 +355,7 @@ impl DataSourcesRegistryBuilder {
                     );
                 }
             }
-            Amm::PancakeV3 => {
+            AugmentedAmm::PancakeV3 => {
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(PancakeV3SubgraphClient::new(
@@ -340,7 +376,7 @@ impl DataSourcesRegistryBuilder {
                     );
                 }
             }
-            Amm::Izumi => {
+            AugmentedAmm::Izumi => {
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(IzumiSubgraphClient::new(
@@ -361,14 +397,14 @@ impl DataSourcesRegistryBuilder {
                     );
                 }
             }
-            Amm::Curve => {
+            AugmentedAmm::Curve => {
                 dexes.base_tokens.insert(
                     dex.clone(),
                     Box::new(CurveBaseTokenSubgraphClient::new(dex, url)?),
                 );
             }
-            Amm::BalancerV3 => {
-                if let Some(source) = source.gauges {
+            AugmentedAmm::BalancerV3 { gauges } => {
+                if let Some(source) = gauges {
                     let url = match source {
                         DataSourceConfig::Api { url, .. } => url,
                         DataSourceConfig::Db { .. } => {

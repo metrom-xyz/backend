@@ -82,7 +82,7 @@ pub async fn start() {
             }
 
             for (brand, config) in chain_config.data_sources.dexes.into_iter() {
-                let amm = config.amm;
+                let amm = config.amm.clone();
                 data_sources_registry_builder
                     .with_dex(chain_type, chain_id, brand.clone(), config)
                     .unwrap_or_else(|err| {

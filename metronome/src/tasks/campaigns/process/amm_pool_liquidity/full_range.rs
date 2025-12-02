@@ -153,7 +153,14 @@ impl CampaignProcessor<FullRangeAmmPoolLiquidityMarker> for AmmPoolLiquidityTarg
             additional_blacklist,
         } = context;
 
-        let data_source = data_sources_registry.try_get_full_range_liquidity_processable_dex(chain_type, chain_id, &self.dex).with_context(|| format!("Could not find full range liquidity data source for dex {} in chain with type {} and id {}", &self.dex, chain_type, chain_id))?;
+        let data_source = data_sources_registry
+            .try_get_full_range_liquidity_processable_dex(chain_type, chain_id, &self.dex)
+            .with_context(|| format!(
+                "Could not find full range liquidity data source for dex {} in chain with type {} and id {}",
+                &self.dex,
+                chain_type,
+                chain_id
+            ))?;
 
         enforce_data_source_ready(
             data_source,
@@ -217,7 +224,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
         additional_blacklist.clone(),
     );
 
-    let positions = if !data_source.supports_fetch_updates_in_range() {
+    let positions = if !data_source.supports_fetch_full_range_updates_in_range() {
         let to_block = resolver_client
             .resolve_block_at(chain_type, chain_id, distribution_period.to)
             .await
@@ -259,7 +266,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     )
     .await?;
 
-    if data_source.supports_fetch_updates_in_range() {
+    if data_source.supports_fetch_full_range_updates_in_range() {
         let updates = data_source
             .fetch_full_range_updates_in_range(
                 campaign_pool_id,
@@ -283,7 +290,12 @@ mod test {
     use alloy::primitives::{B256, Bytes};
     use chrono::{DateTime, NaiveDateTime};
     use metrom_commons::types::{
-        amm::Amm, amm_pool_id::AmmPoolId, chain_type::ChainType, distributable::Distributable, positions::BaseWeightedPositions, specification::{KpiGoal, KpiSpecification, Specification}
+        amm::Amm,
+        amm_pool_id::AmmPoolId,
+        chain_type::ChainType,
+        distributable::Distributable,
+        positions::BaseWeightedPositions,
+        specification::{KpiGoal, KpiSpecification, Specification},
     };
 
     #[mockall_double::double]

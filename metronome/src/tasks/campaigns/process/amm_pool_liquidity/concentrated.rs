@@ -5,19 +5,18 @@ use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
-        address::Address,
-        campaign_target::AmmPoolLiquidityTarget,
-        chain_type::ChainType,
-        positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions},
+        address::Address, campaign_target::AmmPoolLiquidityTarget, chain_type::ChainType,
+        positions::ConcentratedAmmPoolLiquidityPosition,
     },
 };
 use metrom_data_sources::traits::{
     Update,
-    tokenized_vault::TokenizedVaultUpdateEvent,
     amm::concentrated_liquidity::{
         ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityProcessableAmmDataSource,
     },
+    tokenized_vault::TokenizedVaultUpdateEvent,
 };
+use metrom_resolver_client::ResolverClient;
 
 use crate::{
     tasks::campaigns::process::{
@@ -260,48 +259,8 @@ impl CampaignProcessor<ConcentratedAmmPoolLiquidityMarker> for AmmPoolLiquidityT
         )
         .await?;
 
-        let positions = if !distribution_period.needs_initialization {
-            db.get_campaign_concentrated_amm_pool_liquidity_positions(
-                chain_type,
-                chain_id,
-                campaign.id,
-            )
-            .await?
-        } else {
-            tracing::info!("Activating campaign with id {}", campaign.id);
-
-            let campaign_activation_block = resolver_client
-                .resolve_block_at(chain_type, chain_id, campaign.from)
-                .await
-                .with_context(|| {
-                    format!("Could not resolve block at timestamp {}", campaign.from)
-                })?;
-
-            let pool_state = data_source
-                .fetch_pool_state_at_block(campaign_activation_block.number, self.pool)
-                .await
-                .with_context(|| {
-                    format!(
-                        "Could not fetch pool state at block number {}",
-                        campaign_activation_block.number
-                    )
-                })?;
-            self.tick = Some(pool_state.tick);
-            self.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
-
-            let positions = data_source
-                .fetch_concentrated_positions_at_block(campaign_activation_block.number, self.pool)
-                .await
-                .with_context(|| {
-                    format!(
-                        "Could not fetch initial campaign positions at block number number {}",
-                        campaign_activation_block.number
-                    )
-                })?;
-
+        if distribution_period.needs_initialization {
             campaign.updated_at = Some(campaign.from);
-
-            positions
         };
 
         let campaign_id = campaign.id;
@@ -309,11 +268,11 @@ impl CampaignProcessor<ConcentratedAmmPoolLiquidityMarker> for AmmPoolLiquidityT
             chain_type,
             chain_id,
             db,
+            resolver_client,
             campaign,
             self,
             distribution_period,
             data_source,
-            positions,
             additional_whitelist,
             additional_blacklist,
         )
@@ -327,11 +286,11 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
+    resolver_client: Arc<ResolverClient>,
     campaign: Campaign,
     target: AmmPoolLiquidityTarget,
     distribution_period: DistributionPeriod,
     data_source: &dyn ConcentratedLiquidityProcessableAmmDataSource,
-    positions: ConcentratedAmmPoolLiquidityPositions,
     additional_whitelist: Option<Vec<Address>>,
     additional_blacklist: Option<Vec<Address>>,
 ) -> anyhow::Result<ProcessedBundle> {
@@ -371,6 +330,41 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
         [U256::ZERO, U256::ZERO, U256_1_000_000]
     };
 
+    let positions = if !data_source.supports_fetch_concentrated_updates_in_range() {
+        let to_block = resolver_client
+            .resolve_block_at(chain_type, chain_id, distribution_period.to)
+            .await
+            .with_context(|| format!(
+                "Could not resolve block at the end of the distribution period with timestamp {}",
+                distribution_period.to
+            ))?;
+
+        data_source
+            .fetch_concentrated_positions_at_block(to_block.number, target.pool)
+            .await?
+    } else {
+        if !distribution_period.needs_initialization {
+            db.get_campaign_concentrated_amm_pool_liquidity_positions(
+                chain_type,
+                chain_id,
+                campaign.id,
+            )
+            .await?
+            .into()
+        } else {
+            let campaign_activation_block = resolver_client
+                .resolve_block_at(chain_type, chain_id, campaign.from)
+                .await?;
+
+            data_source
+                .fetch_concentrated_positions_at_block(
+                    campaign_activation_block.number,
+                    target.pool,
+                )
+                .await?
+        }
+    };
+
     let mut distributor = Distributor::new(
         chain_type,
         campaign,
@@ -384,24 +378,26 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     )
     .await?;
 
-    let updates = data_source
-        .fetch_concentrated_updates_in_range(
-            campaign_pool_id,
-            distribution_period.from,
-            distribution_period.to,
-        )
-        .await
-        .with_context(|| {
-            format!(
-                "Could not fetch pool updates in range {} to {}",
-                distribution_period.from, distribution_period.to
+    if data_source.supports_fetch_concentrated_updates_in_range() {
+        let updates = data_source
+            .fetch_concentrated_updates_in_range(
+                campaign_pool_id,
+                distribution_period.from,
+                distribution_period.to,
             )
-        })?;
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not fetch pool updates in range {} to {}",
+                    distribution_period.from, distribution_period.to
+                )
+            })?;
 
-    for update in updates.into_iter() {
-        distributor
-            .process(update)
-            .context("Could not process update")?;
+        for update in updates.into_iter() {
+            distributor
+                .process(update)
+                .context("Could not process update")?;
+        }
     }
 
     distributor.finalize()
@@ -415,7 +411,7 @@ mod test {
     use chrono::DateTime;
     use metrom_commons::types::{
         amm::Amm,
-        positions::TokenizedVaultPosition,
+        positions::{ConcentratedAmmPoolLiquidityPositions, TokenizedVaultPosition},
         specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
     };
 

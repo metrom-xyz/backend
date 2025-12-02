@@ -1,7 +1,6 @@
 use anyhow::Context;
-use metrom_commons::types::{
-    campaign_target::AmmPoolLiquidityTarget, positions::MixedAmmPoolLiquidityPositions,
-};
+use metrom_commons::types::campaign_target::AmmPoolLiquidityTarget;
+use metrom_data_sources::traits::amm::mixed_liquidity::MixedLiquidityAmmPool;
 
 use crate::{
     tasks::campaigns::process::enforce_data_source_ready,
@@ -44,78 +43,57 @@ impl CampaignProcessor<MixedAmmPoolLiquidityMarker> for AmmPoolLiquidityTarget {
         )
         .await?;
 
-        let positions = if !distribution_period.needs_initialization {
-            let positions = db
-                .get_campaign_concentrated_amm_pool_liquidity_positions(
-                    chain_type,
-                    chain_id,
-                    campaign.id,
-                )
-                .await?;
-            if !positions.is_empty() {
-                MixedAmmPoolLiquidityPositions::Concentrated(positions)
-            } else {
-                MixedAmmPoolLiquidityPositions::FullRange(
-                    db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
-                        .await?
-                        .into(),
-                )
-            }
-        } else {
+        if distribution_period.needs_initialization {
             tracing::info!("Activating campaign with id {}", campaign.id);
 
             let campaign_activation_block = resolver_client
                 .resolve_block_at(chain_type, chain_id, campaign.from)
                 .await?;
 
-            let positions = data_source
-                .fetch_mixed_positions_at_block(campaign_activation_block.number, self.pool)
-                .await?;
-
-            if let MixedAmmPoolLiquidityPositions::Concentrated(_) = positions {
-                let pool_state = data_source
-                    .fetch_pool_state_at_block(campaign_activation_block.number, self.pool)
-                    .await?;
-                self.tick = Some(pool_state.tick);
-                self.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
-            }
+            match data_source
+                .fetch_mixed_pool_at_block(campaign_activation_block.number, self.pool)
+                .await?
+            {
+                MixedLiquidityAmmPool::Concentrated(pool) => {
+                    self.tick = Some(pool.tick);
+                    self.sqrt_price_x96 = Some(pool.sqrt_price_x96);
+                }
+                MixedLiquidityAmmPool::FullRange(_) => {
+                    // nothing needs to be done
+                }
+            };
 
             campaign.updated_at = Some(campaign.from);
+        }
 
-            positions
-        };
-
-        match positions {
-            MixedAmmPoolLiquidityPositions::Concentrated(positions) => {
-                process_initialized_concentrated_amm_pool_liquidity_campaign(
-                    chain_type,
-                    chain_id,
-                    db,
-                    campaign,
-                    self,
-                    distribution_period,
-                    data_source,
-                    positions,
-                    additional_whitelist,
-                    additional_blacklist,
-                )
-                .await
-            }
-            MixedAmmPoolLiquidityPositions::FullRange(_) => {
-                process_initialized_full_range_amm_pool_liquidity_campaign(
-                    chain_type,
-                    chain_id,
-                    db,
-                    resolver_client,
-                    campaign,
-                    self,
-                    distribution_period,
-                    data_source,
-                    additional_whitelist,
-                    additional_blacklist,
-                )
-                .await
-            }
+        if self.tick.is_some() {
+            process_initialized_concentrated_amm_pool_liquidity_campaign(
+                chain_type,
+                chain_id,
+                db,
+                resolver_client,
+                campaign,
+                self,
+                distribution_period,
+                data_source,
+                additional_whitelist,
+                additional_blacklist,
+            )
+            .await
+        } else {
+            process_initialized_full_range_amm_pool_liquidity_campaign(
+                chain_type,
+                chain_id,
+                db,
+                resolver_client,
+                campaign,
+                self,
+                distribution_period,
+                data_source,
+                additional_whitelist,
+                additional_blacklist,
+            )
+            .await
         }
     }
 }

@@ -13,31 +13,31 @@ use metrom_commons::{
 };
 
 use crate::{
-    gql::uniswap_v3_amm_subgraph_schema as schema,
+    gql::{uniswap_v3_amm_official_subgraph_schema as schema, utils::serde_i256_to_i32},
     traits::amm::ticks::{
         ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedLiquidityPoolState,
         LiquidityInRange, Tick, TicksAmmDataSource,
     },
 };
 
-use super::UniswapV3SubgraphClient;
+use super::UniswapV3OfficialSubgraphClient;
 
 // common query structs
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Tick")]
+#[cynic(schema = "uniswap-v3-amm-official-subgraph", graphql_type = "Tick")]
 pub struct SubgraphTick {
-    pub idx: i32,
+    pub tick_idx: SerdeI256,
     pub liquidity_net: SerdeI256,
 }
 
 // pool tick at block query structs
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Pool")]
+#[cynic(schema = "uniswap-v3-amm-official-subgraph", graphql_type = "Pool")]
 struct PoolStateAtBlock {
-    tick: i32,
-    sqrt_price_x96: SerdeU256,
+    tick: Option<SerdeI256>,
+    sqrt_price: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -48,7 +48,7 @@ struct PoolStateAtBlockVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "uniswap-v3-amm-subgraph",
+    schema = "uniswap-v3-amm-official-subgraph",
     graphql_type = "Query",
     variables = "PoolStateAtBlockVariables"
 )]
@@ -60,9 +60,9 @@ struct PoolStateAtBlockQuery {
 // current tick query structs
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Pool")]
+#[cynic(schema = "uniswap-v3-amm-official-subgraph", graphql_type = "Pool")]
 struct SubgraphPool {
-    tick: i32,
+    tick: Option<SerdeI256>,
     liquidity: SerdeU256,
 }
 
@@ -73,7 +73,7 @@ struct PoolTickVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "uniswap-v3-amm-subgraph",
+    schema = "uniswap-v3-amm-official-subgraph",
     graphql_type = "Query",
     variables = "PoolTickVariables"
 )]
@@ -87,14 +87,14 @@ struct PoolTickQuery {
 #[derive(QueryVariables, Debug)]
 struct PoolTicksInRangeVariables {
     pool: Option<String>,
-    lower_idx: Option<i32>,
-    upper_idx: Option<i32>,
+    lower_idx: Option<SerdeI256>,
+    upper_idx: Option<SerdeI256>,
     liquidity_net_not: Option<SerdeI256>,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "uniswap-v3-amm-subgraph",
+    schema = "uniswap-v3-amm-official-subgraph",
     graphql_type = "Query",
     variables = "PoolTicksInRangeVariables"
 )]
@@ -103,8 +103,8 @@ struct PoolTicksInRangeQuery {
         first: 1000,
         where: {
             pool: $pool,
-            idx_gte: $lower_idx,
-            idx_lte: $upper_idx,
+            tickIdx_gte: $lower_idx,
+            tickIdx_lte: $upper_idx,
             liquidityNet_not: $liquidity_net_not
         }
     )]
@@ -112,7 +112,7 @@ struct PoolTicksInRangeQuery {
 }
 
 #[async_trait::async_trait]
-impl TicksAmmDataSource for UniswapV3SubgraphClient {
+impl TicksAmmDataSource for UniswapV3OfficialSubgraphClient {
     async fn fetch_pool_state_at_block(
         &self,
         block_number: i64,
@@ -131,8 +131,8 @@ impl TicksAmmDataSource for UniswapV3SubgraphClient {
             .with_context(|| format!("No pool {pool}"))?;
 
         Ok(ConcentratedLiquidityPoolState {
-            tick: state.tick,
-            sqrt_price_x96: state.sqrt_price_x96.0,
+            tick: serde_i256_to_i32(state.tick.unwrap_or(SerdeI256(I256::ZERO)))?,
+            sqrt_price_x96: state.sqrt_price.0,
         })
     }
 
@@ -147,7 +147,7 @@ impl TicksAmmDataSource for UniswapV3SubgraphClient {
 
         if let Some(pool) = pool {
             Ok(ActiveTick {
-                idx: pool.tick,
+                idx: serde_i256_to_i32(pool.tick.unwrap_or(SerdeI256(I256::ZERO)))?,
                 liquidity: pool.liquidity.0,
             })
         } else {
@@ -161,12 +161,19 @@ impl TicksAmmDataSource for UniswapV3SubgraphClient {
         lower_idx: i32,
         upper_idx: i32,
     ) -> anyhow::Result<Vec<Tick>> {
+        let lower_idx: I256 = lower_idx
+            .try_into()
+            .with_context(|| format!("Could not convert lower tick {lower_idx} to I256"))?;
+        let upper_idx: I256 = lower_idx
+            .try_into()
+            .with_context(|| format!("Could not convert lower tick {upper_idx} to I256"))?;
+
         let subgraph_ticks = self
             .client
             .query(PoolTicksInRangeQuery::build(PoolTicksInRangeVariables {
                 pool: pool_id.encode_hex_with_prefix().into(),
-                lower_idx: Some(lower_idx),
-                upper_idx: Some(upper_idx),
+                lower_idx: Some(SerdeI256(lower_idx)),
+                upper_idx: Some(SerdeI256(upper_idx)),
                 liquidity_net_not: Some(SerdeI256(I256::ZERO)),
             }))
             .await?
@@ -175,7 +182,7 @@ impl TicksAmmDataSource for UniswapV3SubgraphClient {
         let mut ticks = Vec::with_capacity(subgraph_ticks.len());
         for subgraph_tick in subgraph_ticks.into_iter() {
             ticks.push(Tick {
-                idx: subgraph_tick.idx,
+                idx: serde_i256_to_i32(subgraph_tick.tick_idx)?,
                 liquidity_net: subgraph_tick.liquidity_net.0,
             });
         }

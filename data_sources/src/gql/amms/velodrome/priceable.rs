@@ -14,7 +14,7 @@ use metrom_commons::types::{
 };
 
 use crate::{
-    gql::{PAGE_SIZE, utils::convert_i32_subgraph_fee, velodrome_amm_subgraph_schema as schema},
+    gql::{PAGE_SIZE, utils::subgraph_fee_to_f64, velodrome_amm_subgraph_schema as schema},
     traits::amm::{PriceableAmmDataSource, PriceableAmmPool, PriceableToken},
     utils::humanize_u256,
 };
@@ -663,7 +663,7 @@ macro_rules! impl_convert_priceable_amm_pool {
                     // 1 required to get 1 unit of token 0. We actually want the opposite, so we invert
                     convert_subgraph_token(pool.token1, pool.token1_tvl.0, 1.0 / pool.price.0)?,
                 ],
-                fee: convert_i32_subgraph_fee(pool.fee, fee_unit),
+                fee: subgraph_fee_to_f64(pool.fee, fee_unit),
             })
         }
     };

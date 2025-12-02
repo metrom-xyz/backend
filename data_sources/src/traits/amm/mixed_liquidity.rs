@@ -95,6 +95,8 @@ mockall::mock! {
             pool_id: AmmPoolId,
         ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions>;
 
+        fn supports_fetch_concentrated_updates_in_range(&self) -> bool;
+
         async fn fetch_concentrated_updates_in_range(
             &self,
             pool_id: AmmPoolId,
@@ -117,7 +119,7 @@ mockall::mock! {
             pool_id: AmmPoolId,
         ) -> anyhow::Result<BaseWeightedPositions>;
 
-        fn supports_fetch_updates_in_range(&self) -> bool;
+        fn supports_fetch_full_range_updates_in_range(&self) -> bool;
 
         async fn fetch_full_range_updates_in_range(
             &self,

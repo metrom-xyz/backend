@@ -198,7 +198,7 @@ impl TokenizedVaultDataSource for SteerSubgraphClient {
         Ok(positions)
     }
 
-    fn supports_fetch_updates_in_range(&self) -> bool {
+    fn supports_fetch_concentrated_updates_in_range(&self) -> bool {
         true
     }
 

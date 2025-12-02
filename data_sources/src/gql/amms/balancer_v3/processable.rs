@@ -216,7 +216,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for BalancerV3SubgraphClient {
         Ok(positions.into())
     }
 
-    fn supports_fetch_updates_in_range(&self) -> bool {
+    fn supports_fetch_full_range_updates_in_range(&self) -> bool {
         false
     }
 
