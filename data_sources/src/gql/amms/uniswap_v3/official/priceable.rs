@@ -42,7 +42,7 @@ struct SubgraphPriceableAmmPool {
     token1: SubgraphToken,
     total_value_locked_token0: SerdeF64,
     total_value_locked_token1: SerdeF64,
-    token_1_price: SerdeF64,
+    token_0_price: SerdeF64,
     liquidity: SerdeU256,
     fee_tier: SerdeU256,
 }
@@ -524,12 +524,10 @@ fn convert_priceable_amm_pool(
         id,
         tokens: vec![
             convert_subgraph_token(pool.token0, pool.total_value_locked_token0.0, 1.0)?,
-            // notice the price is inverted here because it represents the amount of token
-            // 1 required to get 1 unit of token 0. We actually want the opposite, so we invert
             convert_subgraph_token(
                 pool.token1,
                 pool.total_value_locked_token1.0,
-                1.0 / pool.token_1_price.0,
+                pool.token_0_price.0,
             )?,
         ],
         fee: subgraph_fee_to_f64(fee_tier, fee_unit),
