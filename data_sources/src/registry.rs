@@ -34,9 +34,7 @@ use crate::{
             nuri::{NuriPriceableSubgraphClient, NuriSubgraphClient},
             pancake_v3::{PancakeV3PriceableSubgraphClient, PancakeV3SubgraphClient},
             swaps::SwapsSubgraphClient,
-            uniswap_v3::{
-                UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient, UniswapV3SubgraphVariant,
-            },
+            uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
             velodrome::{VelodromePriceableSubgraphClient, VelodromeSubgraphClient},
         },
         aptos_indexer_api::AptosIndexerApiClient,
@@ -85,11 +83,18 @@ pub struct PriceableDexDataSourceConfig {
     pub pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SubgraphSchemaVariant {
+    Metrom,
+    Official,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(tag = "amm", rename_all = "kebab-case")]
 pub enum AugmentedAmm {
-    UniswapV3 { variant: UniswapV3SubgraphVariant },
-    AlgebraIntegral,
+    UniswapV3 { variant: SubgraphSchemaVariant },
+    AlgebraIntegral { variant: SubgraphSchemaVariant },
     Croc,
     Carbon,
     Nuri,
@@ -104,7 +109,7 @@ impl Display for AugmentedAmm {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UniswapV3 { .. } => write!(f, "uniswap-v3"),
-            Self::AlgebraIntegral => write!(f, "algebra-integral"),
+            Self::AlgebraIntegral { .. } => write!(f, "algebra-integral"),
             Self::Croc => write!(f, "croc"),
             Self::Carbon => write!(f, "carbon"),
             Self::Nuri => write!(f, "nuri"),
@@ -264,10 +269,11 @@ impl DataSourcesRegistryBuilder {
                     );
                 }
             }
-            AugmentedAmm::AlgebraIntegral => {
+            AugmentedAmm::AlgebraIntegral { variant } => {
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(AlgebraIntegralSubgraphClient::new(
+                        variant,
                         url.clone(),
                         tokenized_vault_data_sources,
                     )?),
@@ -276,6 +282,7 @@ impl DataSourcesRegistryBuilder {
                     dexes.priceable.insert(
                         dex.clone(),
                         Box::new(AlgebraIntegralPriceableSubgraphClient::new(
+                            variant,
                             dex,
                             url,
                             config.supports_get_all_pools_with_tvl,

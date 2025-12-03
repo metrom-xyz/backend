@@ -181,7 +181,7 @@ struct LiquidityByOwnersQueryVariables {
     last_id: Option<cynic::Id>,
     liquidity_gt: Option<SerdeU256>,
     addresses: Option<Vec<SerdeAddress>>,
-    tick: Option<String>,
+    tick: Option<SerdeI256>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -198,8 +198,8 @@ struct LiquidityByOwnersQuery {
             pool: $pool,
             liquidity_gt: $liquidity_gt,
             owner_in: $addresses,
-            tickLower_lte: $tick,
-            tickUpper_gte: $tick
+            tickLower_: { tickIdx_lte: $tick },
+            tickUpper_: { tickIdx_gte: $tick }
         }
     )]
     positions: Vec<SubgraphLiquidityPosition>,
@@ -424,7 +424,7 @@ impl PriceableAmmDataSource for UniswapV3OfficialPriceableSubgraphClient {
 
         let mut last_id: cynic::Id = "".into();
 
-        let tick = self
+        let tick: SerdeI256 = self
             .client
             .query(PoolTickQuery::build(PoolTickQueryVariables {
                 pool: pool_id.encode_hex_with_prefix().into(),
@@ -435,7 +435,7 @@ impl PriceableAmmDataSource for UniswapV3OfficialPriceableSubgraphClient {
             .tick
             .unwrap_or(SerdeI256(I256::ZERO))
             .0
-            .to_string();
+            .into();
 
         loop {
             let positions = self
@@ -447,7 +447,7 @@ impl PriceableAmmDataSource for UniswapV3OfficialPriceableSubgraphClient {
                         liquidity_gt: Some(U256::ZERO.into()),
                         last_id: Some(last_id.clone()),
                         addresses: Some(addresses.clone()),
-                        tick: Some(tick.clone()),
+                        tick: Some(tick),
                     },
                 ))
                 .await?

@@ -7,8 +7,8 @@ fn main() {
         .from_sdl_file("gql-schemas/amms/uniswap-v3/official.graphql")
         .unwrap();
 
-    cynic_codegen::register_schema("algebra-integral-amm-subgraph")
-        .from_sdl_file("gql-schemas/amms/algebra-integral.graphql")
+    cynic_codegen::register_schema("algebra-integral-amm-official-subgraph")
+        .from_sdl_file("gql-schemas/amms/algebra-integral-official.graphql")
         .unwrap();
 
     cynic_codegen::register_schema("croc-amm-subgraph")
@@ -60,10 +60,10 @@ fn main() {
         .unwrap();
 
     cynic_codegen::register_schema("balancer-v3-pools-amm-subgraph")
-        .from_sdl_file("gql-schemas/amms/balancer-v3-pools.graphql")
+        .from_sdl_file("gql-schemas/amms/balancer-v3/pools.graphql")
         .unwrap();
 
     cynic_codegen::register_schema("balancer-v3-gauges-amm-subgraph")
-        .from_sdl_file("gql-schemas/amms/balancer-v3-gauges.graphql")
+        .from_sdl_file("gql-schemas/amms/balancer-v3/gauges.graphql")
         .unwrap();
 }

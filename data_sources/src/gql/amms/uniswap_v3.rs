@@ -9,7 +9,6 @@ use metrom_commons::types::{
     address::Address, amm_pool_id::AmmPoolId, amm_pool_id_algorithm::AmmPoolIdAlgorithm,
     positions::ConcentratedAmmPoolLiquidityPositions,
 };
-use serde::{Deserialize, Serialize};
 
 use crate::{
     clients::gql::GqlClientError,
@@ -17,6 +16,7 @@ use crate::{
         metrom::{UniswapV3MetromPriceableSubgraphClient, UniswapV3MetromSubgraphClient},
         official::{UniswapV3OfficialPriceableSubgraphClient, UniswapV3OfficialSubgraphClient},
     },
+    registry::SubgraphSchemaVariant,
     traits::{
         DataSource, Update,
         amm::{
@@ -34,13 +34,6 @@ use crate::{
     },
 };
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum UniswapV3SubgraphVariant {
-    Metrom,
-    Official,
-}
-
 pub enum UniswapV3SubgraphClient {
     Metrom(UniswapV3MetromSubgraphClient),
     Official(UniswapV3OfficialSubgraphClient),
@@ -48,15 +41,15 @@ pub enum UniswapV3SubgraphClient {
 
 impl UniswapV3SubgraphClient {
     pub fn new(
-        variant: UniswapV3SubgraphVariant,
+        variant: SubgraphSchemaVariant,
         url: String,
         tokenized_vaults: Vec<Box<dyn TokenizedVaultDataSource>>,
     ) -> Result<Self, GqlClientError> {
         Ok(match variant {
-            UniswapV3SubgraphVariant::Metrom => {
+            SubgraphSchemaVariant::Metrom => {
                 Self::Metrom(UniswapV3MetromSubgraphClient::new(url, tokenized_vaults)?)
             }
-            UniswapV3SubgraphVariant::Official => {
+            SubgraphSchemaVariant::Official => {
                 Self::Official(UniswapV3OfficialSubgraphClient::new(url)?)
             }
         })
@@ -217,7 +210,7 @@ pub enum UniswapV3PriceableSubgraphClient {
 
 impl UniswapV3PriceableSubgraphClient {
     pub fn new(
-        variant: UniswapV3SubgraphVariant,
+        variant: SubgraphSchemaVariant,
         dex: String,
         url: String,
         supports_get_all_pools_with_tvl: bool,
@@ -225,7 +218,7 @@ impl UniswapV3PriceableSubgraphClient {
         fee_unit: Option<u32>,
     ) -> Result<Self, GqlClientError> {
         Ok(match variant {
-            UniswapV3SubgraphVariant::Metrom => {
+            SubgraphSchemaVariant::Metrom => {
                 Self::Metrom(UniswapV3MetromPriceableSubgraphClient::new(
                     dex,
                     url,
@@ -234,7 +227,7 @@ impl UniswapV3PriceableSubgraphClient {
                     fee_unit,
                 )?)
             }
-            UniswapV3SubgraphVariant::Official => {
+            SubgraphSchemaVariant::Official => {
                 Self::Official(UniswapV3OfficialPriceableSubgraphClient::new(
                     dex,
                     url,

@@ -20,8 +20,8 @@ pub mod uniswap_v3_amm_metrom_subgraph_schema {}
 #[cynic::schema("uniswap-v3-amm-official-subgraph")]
 pub mod uniswap_v3_amm_official_subgraph_schema {}
 
-#[cynic::schema("algebra-integral-amm-subgraph")]
-pub mod algebra_integral_amm_subgraph_schema {}
+#[cynic::schema("algebra-integral-amm-official-subgraph")]
+pub mod algebra_integral_amm_official_subgraph_schema {}
 
 #[cynic::schema("croc-amm-subgraph")]
 pub mod croc_amm_subgraph_schema {}
@@ -82,7 +82,7 @@ macro_rules! impl_subgraph_scalars {
 
 impl_subgraph_scalars!(uniswap_v3_amm_metrom_subgraph_schema);
 impl_subgraph_scalars!(uniswap_v3_amm_official_subgraph_schema);
-impl_subgraph_scalars!(algebra_integral_amm_subgraph_schema);
+impl_subgraph_scalars!(algebra_integral_amm_official_subgraph_schema);
 impl_subgraph_scalars!(croc_amm_subgraph_schema);
 impl_subgraph_scalars!(curve_amm_subgraph_schema);
 impl_subgraph_scalars!(carbon_amm_subgraph_schema);
