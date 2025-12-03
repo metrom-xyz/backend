@@ -4929,7 +4929,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-metronome"
-version = "1.76.1"
+version = "1.76.2"
 dependencies = [
  "alloy",
  "anyhow",
@@ -4998,7 +4998,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-points-distributor"
-version = "2.26.1"
+version = "2.26.2"
 dependencies = [
  "alloy",
  "anyhow",
