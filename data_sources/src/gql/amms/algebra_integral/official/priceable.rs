@@ -536,7 +536,7 @@ fn convert_priceable_amm_pool(
             convert_subgraph_token(
                 pool.token1,
                 pool.total_value_locked_token1.0,
-                pool.token_1_price.0,
+                1.0 / pool.token_1_price.0,
             )?,
         ],
         fee: subgraph_fee_to_f64(fee_tier, fee_unit),
