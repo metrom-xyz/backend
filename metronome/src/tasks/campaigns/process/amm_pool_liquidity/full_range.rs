@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use alloy::primitives::{I256, U256};
 use anyhow::Context;
@@ -17,7 +17,8 @@ use metrom_resolver_client::ResolverClient;
 
 use crate::{
     tasks::campaigns::process::{
-        DistributionPeriod, ProcessedWhitelistAndBlacklist, distributor::Distributor,
+        DistributionPeriod, ProcessedWhitelistAndBlacklist,
+        distributor::{Distributor, ProcessedKpi},
         enforce_data_source_ready, process_whitelist_and_blacklist,
     },
     types::campaigns::{
@@ -30,6 +31,8 @@ use crate::{
 use crate::db::Db;
 
 use super::process_kpi;
+
+const DURATION_7_MINUTES_AND_A_HALF_SECONDS: Duration = Duration::from_secs(450);
 
 impl DistributablePosition<AmmPoolLiquidityTarget, 1> for BaseWeightedPosition {
     fn weights(
@@ -203,8 +206,6 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     additional_whitelist: Option<Vec<Address>>,
     additional_blacklist: Option<Vec<Address>>,
 ) -> anyhow::Result<ProcessedBundle> {
-    let campaign_pool_id = target.pool;
-
     let processed_kpi = process_kpi(
         db.clone(),
         chain_type,
@@ -224,40 +225,78 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
         additional_blacklist.clone(),
     );
 
-    let positions = if !data_source.supports_fetch_full_range_updates_in_range() {
-        let to_block = resolver_client
-            .resolve_block_at(chain_type, chain_id, distribution_period.to)
-            .await
-            .with_context(|| format!(
-                "Could not resolve block at the end of the distribution period with timestamp {}",
-                distribution_period.to
-            ))?;
+    let campaign_id = campaign.id;
+
+    if data_source.supports_fetch_full_range_updates_in_range() {
+        process_events_campaign(
+            chain_type,
+            chain_id,
+            data_source,
+            db,
+            resolver_client,
+            distribution_period,
+            target,
+            campaign,
+            processed_kpi,
+            whitelist,
+            blacklist,
+        )
+        .await
+        .with_context(|| {
+            format!("Could not process realtime events campaign with id {campaign_id}")
+        })
+    } else {
+        process_no_events_campaign(
+            chain_type,
+            chain_id,
+            data_source,
+            resolver_client,
+            distribution_period,
+            target,
+            campaign,
+            processed_kpi,
+            whitelist,
+            blacklist,
+        )
+        .await
+        .with_context(|| format!("Could not process no events campaign with id {campaign_id}"))
+    }
+}
+
+async fn process_events_campaign(
+    chain_type: ChainType,
+    chain_id: i32,
+    data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
+    db: Arc<Db>,
+    resolver_client: Arc<ResolverClient>,
+    distribution_period: DistributionPeriod,
+    target: AmmPoolLiquidityTarget,
+    campaign: Campaign,
+    processed_kpi: ProcessedKpi,
+    whitelist: Option<Vec<Address>>,
+    blacklist: Option<Vec<Address>>,
+) -> anyhow::Result<ProcessedBundle> {
+    let positions = if !distribution_period.needs_initialization {
+        db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
+            .await?
+            .into()
+    } else {
+        let campaign_activation_block = resolver_client
+            .resolve_block_at(chain_type, chain_id, campaign.from)
+            .await?;
 
         data_source
-            .fetch_full_range_positions_at_block(to_block.number, target.pool)
+            .fetch_full_range_positions_at_block(campaign_activation_block.number, target.pool)
             .await?
-    } else {
-        if !distribution_period.needs_initialization {
-            db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
-                .await?
-                .into()
-        } else {
-            let campaign_activation_block = resolver_client
-                .resolve_block_at(chain_type, chain_id, campaign.from)
-                .await?;
-
-            data_source
-                .fetch_full_range_positions_at_block(campaign_activation_block.number, target.pool)
-                .await?
-        }
     };
+
+    let pool_id = target.pool;
 
     let mut distributor = Distributor::new(
         chain_type,
         campaign,
         target,
         distribution_period,
-        // just one partition, i.e. no partitioning supported for this campaign type
         [U256_1_000_000],
         positions,
         Some(processed_kpi),
@@ -266,17 +305,88 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     )
     .await?;
 
-    if data_source.supports_fetch_full_range_updates_in_range() {
-        let updates = data_source
-            .fetch_full_range_updates_in_range(
-                campaign_pool_id,
-                distribution_period.from,
-                distribution_period.to,
+    let updates = data_source
+        .fetch_full_range_updates_in_range(
+            pool_id,
+            distribution_period.from,
+            distribution_period.to,
+        )
+        .await
+        .with_context(|| {
+            format!(
+                "Could not fetch pool updates in range {} to {}",
+                distribution_period.from, distribution_period.to
             )
+        })?;
+
+    for update in updates {
+        distributor
+            .process(update)
+            .context("Could not process update")?;
+    }
+
+    distributor.finalize()
+}
+
+async fn process_no_events_campaign(
+    chain_type: ChainType,
+    chain_id: i32,
+    data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
+    resolver_client: Arc<ResolverClient>,
+    distribution_period: DistributionPeriod,
+    target: AmmPoolLiquidityTarget,
+    campaign: Campaign,
+    processed_kpi: ProcessedKpi,
+    whitelist: Option<Vec<Address>>,
+    blacklist: Option<Vec<Address>>,
+) -> anyhow::Result<ProcessedBundle> {
+    // Here we use a mechanism to avoid temporary data source interruprions to mess up the campaign's distributions.
+    // With realtime events we don't have this issue, because as soon as the data source comes back, we can simply
+    // fetch the events that happened "meanwhile" and replay the pool's history, not losing anything.
+    // If we can't use events though, and we just fetch spot positions, and the data source goes away for any period of
+    // time, we would lose that period of time. As such, we need to have a sort of maximum time cutoff to subdivide this
+    // lost time and fetch positions state there, "in between".
+
+    let mut distributor = Distributor::new(
+        chain_type,
+        campaign,
+        target,
+        distribution_period,
+        [U256_1_000_000],
+        vec![].into(), // this will be set later on
+        Some(processed_kpi),
+        whitelist,
+        blacklist,
+    )
+    .await?;
+
+    loop {
+        let current_updated_at = distributor.campaign().updated_at.with_context(|| {
+            format!(
+                "No update at is set for campaign with id {}",
+                distributor.campaign().id
+            )
+        })?;
+
+        let new_updated_at = (current_updated_at + DURATION_7_MINUTES_AND_A_HALF_SECONDS)
+            .min(distribution_period.to);
+
+        let block = resolver_client
+            .resolve_block_at(chain_type, chain_id, new_updated_at)
+            .await
+            .with_context(|| format!("Could not resolve block at timestamp {new_updated_at}"))?;
+        let block = block.number;
+
+        let positions = data_source
+            .fetch_full_range_positions_at_block(block, distributor.target().pool)
             .await?;
 
-        for update in updates.into_iter() {
-            distributor.process(update)?;
+        distributor.set_positions(positions);
+        distributor.distribute(new_updated_at)?;
+        distributor.campaign().updated_at = Some(new_updated_at);
+
+        if new_updated_at == distribution_period.to {
+            break;
         }
     }
 

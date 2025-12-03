@@ -119,12 +119,20 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
         })
     }
 
+    pub fn campaign(&mut self) -> &mut Campaign {
+        &mut self.campaign
+    }
+
     pub fn target(&mut self) -> &mut T {
         &mut self.target
     }
 
     pub fn positions(&mut self) -> &mut Positions<P> {
         &mut self.positions
+    }
+
+    pub fn set_positions(&mut self, positions: Positions<P>) {
+        self.positions = positions;
     }
 
     pub fn distribute(&mut self, timestamp: NaiveDateTime) -> anyhow::Result<()> {

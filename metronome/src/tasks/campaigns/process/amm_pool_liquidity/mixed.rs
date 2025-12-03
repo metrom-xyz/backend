@@ -1,6 +1,7 @@
 use anyhow::Context;
-use metrom_commons::types::campaign_target::AmmPoolLiquidityTarget;
-use metrom_data_sources::traits::amm::mixed_liquidity::MixedLiquidityAmmPool;
+use metrom_commons::types::{
+    amm_pool_liquidity_type::AmmPoolLiquidityType, campaign_target::AmmPoolLiquidityTarget,
+};
 
 use crate::{
     tasks::campaigns::process::enforce_data_source_ready,
@@ -26,7 +27,7 @@ impl CampaignProcessor<MixedAmmPoolLiquidityMarker> for AmmPoolLiquidityTarget {
             chain_id,
             db,
             distribution_period,
-            mut campaign,
+            campaign,
             resolver_client,
             data_sources_registry,
             additional_whitelist,
@@ -43,30 +44,21 @@ impl CampaignProcessor<MixedAmmPoolLiquidityMarker> for AmmPoolLiquidityTarget {
         )
         .await?;
 
-        if distribution_period.needs_initialization {
-            tracing::info!("Activating campaign with id {}", campaign.id);
+        let is_concentrated = if distribution_period.needs_initialization {
+            let pool = resolver_client
+                .resolve_amm_pool_without_tvl(chain_type, chain_id, self.pool)
+                .await
+                .with_context(|| format!(
+                    "Could not resolve mixed pool with id {} while trying to understand liquidity type",
+                    self.pool
+                ))?;
 
-            let campaign_activation_block = resolver_client
-                .resolve_block_at(chain_type, chain_id, campaign.from)
-                .await?;
+            pool.liquidity_type == AmmPoolLiquidityType::Concentrated
+        } else {
+            self.tick.is_some()
+        };
 
-            match data_source
-                .fetch_mixed_pool_at_block(campaign_activation_block.number, self.pool)
-                .await?
-            {
-                MixedLiquidityAmmPool::Concentrated(pool) => {
-                    self.tick = Some(pool.tick);
-                    self.sqrt_price_x96 = Some(pool.sqrt_price_x96);
-                }
-                MixedLiquidityAmmPool::FullRange(_) => {
-                    // nothing needs to be done
-                }
-            };
-
-            campaign.updated_at = Some(campaign.from);
-        }
-
-        if self.tick.is_some() {
+        if is_concentrated {
             process_initialized_concentrated_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
