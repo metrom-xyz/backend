@@ -157,7 +157,7 @@ pub async fn get_amm_pool(
     if processed_pools.amm_pools.len() != 1 {
         api_error!(
             StatusCode::NOT_FOUND,
-            "No pool with id {id} in chain with type {chain_type} and id {chain_id}"
+            "Pool with id {id} in chain with type {chain_type} and id {chain_id} is not eligible: a minimum liquidity of {pools_minimum_usd_tvl} USD is required"
         );
     }
 
