@@ -44,6 +44,8 @@ struct SubgraphPriceableAmmPool {
     id: cynic::Id,
     token0: SubgraphToken,
     token1: SubgraphToken,
+    volume_token0: SerdeF64,
+    volume_token1: SerdeF64,
     total_value_locked_token0: SerdeF64,
     total_value_locked_token1: SerdeF64,
     token_0_price: SerdeF64,
@@ -482,6 +484,8 @@ impl PriceableAmmDataSource for AlgebraIntegralOfficialPriceableSubgraphClient {
 fn convert_subgraph_token(
     token: SubgraphToken,
     tvl: f64,
+    volume: f64,
+    fee: Option<f64>,
     token0_price: f64,
 ) -> anyhow::Result<PriceableToken> {
     let address: Address = token
@@ -489,12 +493,21 @@ fn convert_subgraph_token(
         .inner()
         .parse()
         .with_context(|| format!("Could not parse token address {}", token.id.inner()))?;
+
     let decimals: i32 = token.decimals.0.try_into().with_context(|| {
         format!(
             "Could not convert token decimals {} to i32",
             token.decimals.0
         )
     })?;
+
+    let tvl = if let Some(fee) = fee {
+        // this adjustment comes from the fact that the official subgraph
+        // is counting fees as part of the pool's overall TVL
+        tvl - (volume * fee / 100.0 / 2.0)
+    } else {
+        tvl
+    };
 
     Ok(PriceableToken {
         address,
@@ -523,6 +536,8 @@ fn convert_priceable_amm_pool(
         .try_into()
         .with_context(|| format!("Could not parse fee tier {} to i32", pool.fee.0))?;
 
+    let fee = subgraph_fee_to_f64(fee_tier, fee_unit);
+
     Ok(PriceableAmmPool {
         dex,
         amm: Amm::AlgebraIntegral,
@@ -530,15 +545,21 @@ fn convert_priceable_amm_pool(
         liquidity: pool.liquidity.0,
         id,
         tokens: vec![
-            convert_subgraph_token(pool.token0, pool.total_value_locked_token0.0, 1.0)?,
-            // notice the price is inverted here because it represents the amount of token
-            // 1 required to get 1 unit of token 0. We actually want the opposite, so we invert
+            convert_subgraph_token(
+                pool.token0,
+                pool.total_value_locked_token0.0,
+                pool.volume_token0.0,
+                fee,
+                1.0,
+            )?,
             convert_subgraph_token(
                 pool.token1,
                 pool.total_value_locked_token1.0,
+                pool.volume_token1.0,
+                fee,
                 pool.token_0_price.0,
             )?,
         ],
-        fee: subgraph_fee_to_f64(fee_tier, fee_unit),
+        fee,
     })
 }
