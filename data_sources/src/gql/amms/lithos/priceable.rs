@@ -460,7 +460,7 @@ fn convert_priceable_amm_pair(
     Ok(PriceableAmmPool {
         dex,
         amm: Amm::Lithos,
-        liquidity_type: AmmPoolLiquidityType::Concentrated,
+        liquidity_type: AmmPoolLiquidityType::FullRange,
         liquidity: dehumanize_u256(pair.total_supply.0, 18)?,
         id,
         tokens: vec![
