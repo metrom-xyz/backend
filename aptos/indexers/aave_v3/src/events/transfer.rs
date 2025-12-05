@@ -100,7 +100,7 @@ pub async fn handle_transfer<'a>(context: EventHandlerContext<'a>) -> anyhow::Re
         .db
         .create_liquidity_transfer_event(
             &token_info,
-            &context.transaction,
+            context.transaction,
             context.event_index,
             event_data.from.0,
             event_data.to.0,

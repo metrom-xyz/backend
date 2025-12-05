@@ -263,6 +263,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn process_events_campaign(
     chain_type: ChainType,
     chain_id: i32,
@@ -328,6 +329,7 @@ async fn process_events_campaign(
     distributor.finalize()
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn process_no_events_campaign(
     chain_type: ChainType,
     chain_id: i32,

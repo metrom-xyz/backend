@@ -68,7 +68,7 @@ pub async fn handle_mint<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
         .db
         .create_liquidity_change_event(
             &token_info,
-            &context.transaction,
+            context.transaction,
             context.event_index,
             event_data.on_behalf_of.0,
             scaled_value,

@@ -274,6 +274,7 @@ impl AaveV3Resolver {
         }
 
         let mut collateral_addresses = HashSet::new();
+        #[allow(clippy::type_complexity)]
         let mut partially_resolved: HashMap<
             String,
             HashMap<

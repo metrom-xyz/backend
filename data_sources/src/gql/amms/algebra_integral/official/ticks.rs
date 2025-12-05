@@ -173,9 +173,9 @@ impl TicksAmmDataSource for AlgebraIntegralOfficialSubgraphClient {
         let lower_idx: I256 = lower_idx
             .try_into()
             .with_context(|| format!("Could not convert lower tick {lower_idx} to I256"))?;
-        let upper_idx: I256 = lower_idx
+        let upper_idx: I256 = upper_idx
             .try_into()
-            .with_context(|| format!("Could not convert lower tick {upper_idx} to I256"))?;
+            .with_context(|| format!("Could not convert upper tick {upper_idx} to I256"))?;
 
         let subgraph_ticks = self
             .client

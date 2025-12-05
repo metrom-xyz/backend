@@ -200,7 +200,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for LithosSubgraphClient {
                         block: block_number as i32,
                         page_size: PAGE_SIZE as i32,
                         pair: pool_id.encode_hex_with_prefix(),
-                        last_id: Some(last_id.into()),
+                        last_id: Some(last_id.clone()),
                         balance_gt: Some(SerdeU256(U256::ZERO)),
                     },
                 ))
@@ -240,7 +240,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for LithosSubgraphClient {
                         block: block_number as i32,
                         page_size: PAGE_SIZE as i32,
                         pair: pool_id.encode_hex_with_prefix(),
-                        last_id: Some(last_id.into()),
+                        last_id: Some(last_id.clone()),
                         balance_gt: Some(SerdeF64(0.0)),
                     },
                 ))

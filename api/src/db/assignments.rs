@@ -215,7 +215,7 @@ impl Db {
                     .distributed
                     .push(ReceivedReward {
                         address: asset,
-                        amount: amount.into(),
+                        amount,
                         usd_price,
                     });
             }
@@ -377,7 +377,7 @@ impl Db {
                 account: row.try_get("account")?,
                 weight: row.try_get("weight")?,
                 position: row.try_get("rank")?,
-                distributed: distributed.into(),
+                distributed,
             });
         }
 

@@ -92,7 +92,7 @@ impl TokenizedVaultDataSource for BalancerV3GaugesSubgraphClient {
                         block: block_number as i32,
                         page_size: PAGE_SIZE as i32,
                         pool: Some(pool_id.clone()),
-                        last_id: Some(last_id.into()),
+                        last_id: Some(last_id.clone()),
                         balance_gt: Some(SerdeF64(0.0)),
                     },
                 ))

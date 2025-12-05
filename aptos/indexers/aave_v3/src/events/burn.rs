@@ -57,7 +57,7 @@ pub async fn handle_burn<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
         .db
         .create_liquidity_change_event(
             &token_info,
-            &context.transaction,
+            context.transaction,
             context.event_index,
             event_data.from.0,
             -scaled_value,

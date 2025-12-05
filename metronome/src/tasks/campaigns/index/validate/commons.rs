@@ -44,7 +44,7 @@ pub async fn validate_aave_v3_data(
         .with_context(|| format!("Could not resolve collaterals in market {market}"))?;
 
     for collateral in collaterals {
-        if let None = resolved.get(&collateral) {
+        if !resolved.contains_key(&collateral) {
             anyhow::bail!("Could not resolve candidate Aave v3 collateral {collateral}")
         }
     }

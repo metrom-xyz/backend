@@ -161,7 +161,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3OfficialSubgraph
                     block: block_number as i32,
                     page_size: PAGE_SIZE as i32,
                     pool: pool_id.encode_hex_with_prefix(),
-                    last_id: Some(last_id.into()),
+                    last_id: Some(last_id.clone()),
                     liquidity_gt: Some(U256::ZERO.into()),
                 }))
                 .await?

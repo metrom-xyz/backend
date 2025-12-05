@@ -26,7 +26,6 @@ use crate::{
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "curve-amm-subgraph", graphql_type = "Token")]
-
 pub struct SubgraphToken {
     pub id: SerdeAddress,
     pub decimals: SerdeU256,
@@ -36,7 +35,6 @@ pub struct SubgraphToken {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "curve-amm-subgraph", graphql_type = "Pool")]
-
 struct SubgraphPriceableAmmPool {
     id: SerdeAddress,
     tokens: Vec<SubgraphToken>,
@@ -47,7 +45,6 @@ struct SubgraphPriceableAmmPool {
 // priceable pools by addresses query structs
 
 #[derive(QueryVariables, Debug)]
-
 struct PriceableAmmPoolsByAddressesQueryVariables {
     page_size: Option<i32>,
     last_id: Option<SerdeAddress>,
@@ -60,7 +57,6 @@ struct PriceableAmmPoolsByAddressesQueryVariables {
     graphql_type = "Query",
     variables = "PriceableAmmPoolsByAddressesQueryVariables"
 )]
-
 struct PriceableAmmPoolsByAddressesQuery {
     #[arguments(
         first: $page_size,
@@ -73,14 +69,12 @@ struct PriceableAmmPoolsByAddressesQuery {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "curve-amm-subgraph", graphql_type = "Position")]
-
 pub struct SubgraphLiquidityPosition {
     pub owner: SerdeAddress,
     pub liquidity: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
-
 struct LiquidityByOwnersQueryVariables {
     page_size: Option<i32>,
     pool: Option<String>,
@@ -95,7 +89,6 @@ struct LiquidityByOwnersQueryVariables {
     graphql_type = "Query",
     variables = "LiquidityByOwnersQueryVariables"
 )]
-
 struct LiquidityByOwnersQuery {
     #[arguments(
         first: $page_size,

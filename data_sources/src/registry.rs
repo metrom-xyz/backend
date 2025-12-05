@@ -710,6 +710,7 @@ pub struct DataSourcesRegistry {
 }
 
 impl DataSourcesRegistry {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         metrom: ByChainTypeAndId<Option<Box<dyn MetromDataSource>>>,
         dexes: ByChainTypeAndId<DexesDataSourcesRegistry>,

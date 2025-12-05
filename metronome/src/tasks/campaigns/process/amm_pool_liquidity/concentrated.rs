@@ -378,6 +378,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn process_events_campaign(
     chain_type: ChainType,
     chain_id: i32,
@@ -395,7 +396,6 @@ async fn process_events_campaign(
     let positions = if !distribution_period.needs_initialization {
         db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_type, chain_id, campaign.id)
             .await?
-            .into()
     } else {
         let campaign_activation_block = resolver_client
             .resolve_block_at(chain_type, chain_id, campaign.from)
@@ -446,6 +446,7 @@ async fn process_events_campaign(
     distributor.finalize()
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn process_no_events_campaign(
     chain_type: ChainType,
     chain_id: i32,

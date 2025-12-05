@@ -1,4 +1,4 @@
-use std::{collections::HashMap, i64, time::Duration};
+use std::{collections::HashMap, time::Duration};
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
@@ -246,10 +246,10 @@ impl TurtleApiClient {
             .get(format!("{URL}/turtle/products"))
             .send()
             .await
-            .with_context(|| format!("Could not fetch Turtle products"))?
+            .context("Could not fetch Turtle products")?
             .json()
             .await
-            .with_context(|| format!("Could not deserialize Turtle products"))?;
+            .context("Could not deserialize Turtle products")?;
 
         for product in response.products {
             if product.id != filtered_product_id {
@@ -380,7 +380,7 @@ impl TurtleApiClient {
             updated_at: Some(opportunity.updated_at.naive_utc()),
             snapshotted_at: None,
             target: ExtendedCampaignTarget::Turtle {
-                product_id: product_id,
+                product_id,
                 opportunity_id: opportunity.id,
                 name: opportunity.name,
                 description: opportunity.description,
@@ -392,7 +392,7 @@ impl TurtleApiClient {
                 withdrawal_fee: vault_config.withdrawal_fee,
             },
             distributables: None,
-            apr: apr,
+            apr,
             usd_tvl: if opportunity.deposit_disabled {
                 None
             } else {
@@ -424,7 +424,7 @@ impl TurtleApiClient {
             return false;
         }
 
-        if let Some(ref statuses) = statuses {
+        if let Some(statuses) = statuses {
             let now = Utc::now().naive_utc();
 
             let matches_status = statuses.iter().any(|status| match status {
@@ -446,7 +446,7 @@ impl TurtleApiClient {
             return false;
         }
 
-        return true;
+        true
     }
 }
 

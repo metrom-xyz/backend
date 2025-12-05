@@ -183,19 +183,13 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
                     continue;
                 }
 
-                let amount: U256 = fetched_balance
-                    .amount
-                    .0
-                    .try_into()
-                    .context("Could not convert balance's amount to U256")?;
-
                 positions
                     .entry(owner_address)
                     .or_insert_with(|| FungibleAssetsPosition {
                         is_contract: false,
                         balance: U256::ZERO,
                     })
-                    .balance += amount;
+                    .balance += fetched_balance.amount.0;
             }
 
             if should_break {
@@ -239,13 +233,7 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
             };
 
             for balance in balances.into_iter() {
-                let amount: U256 = balance
-                    .amount
-                    .0
-                    .try_into()
-                    .context("Could not convert balance's amount to U256")?;
-
-                blacklisted_balance += amount;
+                blacklisted_balance += balance.amount.0;
             }
 
             if last_storage_id.is_empty() {
@@ -271,12 +259,10 @@ impl FungibleAssetsDataSource for AptosIndexerApiClient {
             .parse()
             .context("Could not parse asset address")?;
 
-        let amount: U256 = fetched_supply
+        let amount = fetched_supply
             .supply_v2
             .with_context(|| format!("No supply returned for asset {asset_address}"))?
-            .0
-            .try_into()
-            .context("Could not convert asset's supply to U256")?;
+            .0;
 
         Ok(amount - blacklisted_balance)
     }

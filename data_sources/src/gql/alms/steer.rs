@@ -276,7 +276,7 @@ impl TokenizedVaultDataSource for SteerSubgraphClient {
             }
         }
 
-        updates.sort_by(|a, b| sort_events(a, b));
+        updates.sort_by(sort_events);
 
         Ok(updates)
     }

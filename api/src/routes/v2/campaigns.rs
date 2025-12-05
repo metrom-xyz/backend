@@ -3,7 +3,6 @@ pub mod rewards;
 
 use std::{
     collections::{HashMap, HashSet},
-    i32,
     sync::Arc,
 };
 
