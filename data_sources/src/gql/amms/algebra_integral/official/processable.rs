@@ -141,7 +141,9 @@ impl ConcentratedLiquidityProcessableAmmDataSource for AlgebraIntegralOfficialSu
             .await?
             .pool
             .with_context(|| {
-                format!("No pool with id {pool_id} on Uniswap v3 at block number {block_number}")
+                format!(
+                    "No pool with id {pool_id} on Algebra Integral at block number {block_number}"
+                )
             })?;
 
         Ok(ConcentratedLiquidityAmmPool {

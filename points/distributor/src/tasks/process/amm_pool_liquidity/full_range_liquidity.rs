@@ -5,8 +5,8 @@ use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{BlockNumberAndTimestamp, address::Address, amm_pool_id::AmmPoolId};
 use metrom_data_sources::traits::{
-    BaseUpdateEvent, tokenized_vault::TokenizedVaultUpdateEvent,
-    amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
+    BaseUpdateEvent, amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
+    tokenized_vault::TokenizedVaultUpdateEvent,
 };
 use tokio::try_join;
 

@@ -2,7 +2,10 @@ use alloy::primitives::Bytes;
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime};
 use cynic::{QueryBuilder, QueryFragment};
-use metrom_commons::types::{address::Address, serde::{SerdeI256, SerdeU256}};
+use metrom_commons::types::{
+    address::Address,
+    serde::{SerdeI256, SerdeU256},
+};
 
 use crate::{clients::gql::GqlClient, gql::gmx_v1_subgraph_schema as schema};
 

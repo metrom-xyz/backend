@@ -2,7 +2,7 @@ fn main() {
     cynic_codegen::register_schema("uniswap-v3-amm-metrom-subgraph")
         .from_sdl_file("gql-schemas/amms/uniswap-v3/metrom.graphql")
         .unwrap();
-    
+
     cynic_codegen::register_schema("uniswap-v3-amm-official-subgraph")
         .from_sdl_file("gql-schemas/amms/uniswap-v3/official.graphql")
         .unwrap();
@@ -65,5 +65,9 @@ fn main() {
 
     cynic_codegen::register_schema("balancer-v3-gauges-amm-subgraph")
         .from_sdl_file("gql-schemas/amms/balancer-v3/gauges.graphql")
+        .unwrap();
+
+    cynic_codegen::register_schema("lithos-amm-subgraph")
+        .from_sdl_file("gql-schemas/amms/lithos.graphql")
         .unwrap();
 }

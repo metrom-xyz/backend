@@ -5,7 +5,6 @@ use metrom_commons::types::address::Address;
 use crate::traits::tokenized_vault::TokenizedVaultUpdateEvent;
 
 pub mod aave_v3;
-pub mod tokenized_vault;
 pub mod amm;
 pub mod bridge;
 pub mod fungible_assets;
@@ -13,6 +12,7 @@ pub mod gmx_v1;
 pub mod liquity_v2;
 pub mod metrom;
 pub mod multisigs;
+pub mod tokenized_vault;
 
 #[async_trait::async_trait]
 pub trait DataSource: Send + Sync + 'static {

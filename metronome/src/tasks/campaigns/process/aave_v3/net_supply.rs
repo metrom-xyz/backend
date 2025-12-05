@@ -6,14 +6,16 @@ use std::{
 use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::{
-    constants::U256_1_000_000, get_nested, nested_entry_or_default, remove_nested, types::{
+    constants::U256_1_000_000,
+    get_nested, nested_entry_or_default, remove_nested,
+    types::{
         ByChainTypeAndId,
         address::Address,
         campaign_target::{AaveV3NetSupplyTarget, CampaignTarget},
         chain_type::ChainType,
         positions::{BaseWeightedPosition, BaseWeightedPositions},
         specification::{KpiGoal, Specification},
-    }
+    },
 };
 use metrom_data_sources::dehumanize_i256;
 
@@ -93,7 +95,12 @@ impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
             resolved_collateral_prices,
             chain_type,
             chain_id
-        ).with_context(|| format!("No resolved USD prices found for chain with type {chain_type} and id {chain_id}"))?;
+        )
+        .with_context(|| {
+            format!(
+                "No resolved USD prices found for chain with type {chain_type} and id {chain_id}"
+            )
+        })?;
 
         let collateral_usd_price = get_nested!(resolved_collateral_prices, self.collateral)
             .with_context(|| {

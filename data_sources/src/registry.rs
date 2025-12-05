@@ -31,6 +31,7 @@ use crate::{
             croc::{CrocPriceableSubgraphClient, CrocSubgraphClient},
             curve::CurveBaseTokenSubgraphClient,
             izumi::{IzumiPriceableSubgraphClient, IzumiSubgraphClient},
+            lithos::{LithosPriceableSubgraphClient, LithosSubgraphClient},
             nuri::{NuriPriceableSubgraphClient, NuriSubgraphClient},
             pancake_v3::{PancakeV3PriceableSubgraphClient, PancakeV3SubgraphClient},
             swaps::SwapsSubgraphClient,
@@ -103,6 +104,7 @@ pub enum AugmentedAmm {
     Izumi,
     Curve,
     BalancerV3 { gauges: Option<DataSourceConfig> },
+    Lithos,
 }
 
 impl Display for AugmentedAmm {
@@ -118,6 +120,7 @@ impl Display for AugmentedAmm {
             Self::Izumi => write!(f, "izumi"),
             Self::Curve => write!(f, "curve"),
             Self::BalancerV3 { .. } => write!(f, "balancer-v3"),
+            Self::Lithos { .. } => write!(f, "lithos"),
         }
     }
 }
@@ -435,6 +438,22 @@ impl DataSourcesRegistryBuilder {
                     dex.clone(),
                     Box::new(BalancerV3BaseTokenSubgraphClient::new(dex, url)?),
                 );
+            }
+            AugmentedAmm::Lithos => {
+                dexes.processable.full_range_liquidity.insert(
+                    dex.clone(),
+                    Box::new(LithosSubgraphClient::new(url.clone())?),
+                );
+                if let Some(config) = source.priceable {
+                    dexes.priceable.insert(
+                        dex.clone(),
+                        Box::new(LithosPriceableSubgraphClient::new(
+                            dex,
+                            url,
+                            config.supports_get_all_pools_with_tvl,
+                        )?),
+                    );
+                }
             }
         };
 

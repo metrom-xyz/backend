@@ -4,6 +4,7 @@ pub mod carbon;
 pub mod croc;
 pub mod curve;
 pub mod izumi;
+pub mod lithos;
 pub mod nuri;
 pub mod pancake_v3;
 pub mod swaps;

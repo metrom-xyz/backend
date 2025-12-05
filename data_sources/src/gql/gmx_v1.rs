@@ -17,8 +17,8 @@ use crate::{
     gql::{PAGE_SIZE, gmx_v1_subgraph_schema as schema, utils::check_subgraph_ready},
     traits::{
         BaseUpdateEvent, DataSource, Update,
-        tokenized_vault::TokenizedVaultUpdateEvent,
         gmx_v1::{GmxV1Collateral, GmxV1DataSource},
+        tokenized_vault::TokenizedVaultUpdateEvent,
     },
     utils::sort_updates_by_id_asc,
 };

@@ -39,7 +39,6 @@ pub struct AlgebraIntegralOfficialPriceableSubgraphClient {
 }
 
 impl AlgebraIntegralOfficialPriceableSubgraphClient {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         dex: String,
         url: String,
