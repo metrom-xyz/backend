@@ -106,9 +106,16 @@ struct LiquidityPositionsAtBlockQuery {
 }
 
 #[derive(QueryFragment, Debug)]
+#[cynic(schema = "lithos-amm-subgraph", graphql_type = "Gauge")]
+struct WrappedGauge {
+    id: cynic::Id,
+}
+
+#[derive(QueryFragment, Debug)]
 #[cynic(schema = "lithos-amm-subgraph", graphql_type = "GaugePosition")]
 struct GaugePositionAtBlock {
     id: cynic::Id,
+    gauge: WrappedGauge,
     user: WrappedUser,
     staked_balance: SerdeU256,
 }
@@ -214,7 +221,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for LithosSubgraphClient {
             };
 
             for gauge_position in subgraph_positions {
-                let id = cynic_id_to_bytes(gauge_position.user.id.clone())?;
+                let id = cynic_id_to_bytes(gauge_position.gauge.id)?;
 
                 gauge_positions
                     .entry(id.clone())
@@ -302,3 +309,22 @@ impl FullRangeLiquidityProcessableAmmDataSource for LithosSubgraphClient {
         anyhow::bail!("Balancer v3 does not support real-time events processing")
     }
 }
+
+// #[cfg(test)]
+// mod test {
+//     use super::*;
+
+//     #[tokio::test]
+//     async fn test_fetch_positions() {
+//         let client = LithosSubgraphClient::new("https://api.goldsky.com/api/public/project_cmfuu39qbys1j01009omjbmts/subgraphs/lithos-subgraph-mainnet/v1.0.15/gn".into()).unwrap();
+//         client
+//             .fetch_full_range_positions_at_block(
+//                 8348667,
+//                 "0x4388dca346165fdc6cbc9e1e388779c66c026d27"
+//                     .parse()
+//                     .unwrap(),
+//             )
+//             .await
+//             .unwrap();
+//     }
+// }
