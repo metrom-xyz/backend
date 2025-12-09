@@ -69,12 +69,22 @@ pub async fn process_amm_pool_liquidity_campaign(
             .await
         }
         SupportedAmm::Curve | SupportedAmm::Lithos | SupportedAmm::BalancerV3 => {
-            process_full_range_amm_pool_liquidity_campaign(
-                db.clone(),
+            let data_source = if amm == SupportedAmm::Curve {
                 curves_registry
                     .get(dex)
-                    .with_context(|| format!("No Curve subgraph client for dex {dex}"))?
-                    .as_ref(),
+                    .with_context(|| format!("No subgraph client for dex {dex}"))?
+                    .as_ref()
+            } else {
+                data_sources_registry.try_get_full_range_liquidity_processable_dex(
+                    campaign.chain_type,
+                    campaign.chain_id,
+                    dex,
+                )?
+            };
+
+            process_full_range_amm_pool_liquidity_campaign(
+                db.clone(),
+                data_source,
                 campaign,
                 resolver_client.clone(),
                 resolved_token_prices,

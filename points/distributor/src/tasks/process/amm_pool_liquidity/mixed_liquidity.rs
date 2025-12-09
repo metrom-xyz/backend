@@ -48,7 +48,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             "Could not resolve mixed pool with id {pool_id} while trying to understand liquidity type"
         ))?;
 
-    if pool.liquidity_type == AmmPoolLiquidityType::Concentrated {
+    if pool.liquidity_type == AmmPoolLiquidityType::FullRange {
         process_full_range_amm_pool_liquidity_campaign(
             db,
             data_source,
