@@ -24,6 +24,7 @@ pub struct Booster {
 }
 
 pub struct FinalizedDistributions<D, P: TokenizedVaultUnderlyingPosition<D>> {
+    pub campaign: Campaign,
     pub data: D,
     pub positions: Positions<D, P>,
     pub distributions: HashMap<Address, f64>,
@@ -31,13 +32,13 @@ pub struct FinalizedDistributions<D, P: TokenizedVaultUnderlyingPosition<D>> {
 }
 
 pub struct Distributor<'a, D, P: TokenizedVaultUnderlyingPosition<D>> {
-    pub campaign: &'a Campaign,
-    pub positions: Positions<D, P>,
-    pub booster: Option<&'a Booster>,
-    pub points_by_owner: HashMap<Address, f64>,
-    pub distribution_snapshots: Vec<DistributionSnapshot>,
-    pub data: D,
-    pub reset_after_assignment: bool,
+    campaign: Campaign,
+    positions: Positions<D, P>,
+    booster: Option<&'a Booster>,
+    points_by_owner: HashMap<Address, f64>,
+    distribution_snapshots: Vec<DistributionSnapshot>,
+    data: D,
+    reset_after_assignment: bool,
 }
 
 impl<D, P: TokenizedVaultUnderlyingPosition<D>> Distributor<'_, D, P> {
@@ -100,6 +101,14 @@ impl<D, P: TokenizedVaultUnderlyingPosition<D>> Distributor<'_, D, P> {
         Ok(())
     }
 
+    pub fn set_data(&mut self, data: D) {
+        self.data = data;
+    }
+
+    pub fn campaign(&mut self) -> &mut Campaign {
+        &mut self.campaign
+    }
+
     pub fn positions_with_data_mut(&mut self) -> (&mut Positions<D, P>, &mut D) {
         (&mut self.positions, &mut self.data)
     }
@@ -108,6 +117,7 @@ impl<D, P: TokenizedVaultUnderlyingPosition<D>> Distributor<'_, D, P> {
         self.distribute_points(time)?;
 
         Ok(FinalizedDistributions {
+            campaign: self.campaign,
             data: self.data,
             positions: self.positions,
             distributions: self.points_by_owner,
@@ -118,7 +128,7 @@ impl<D, P: TokenizedVaultUnderlyingPosition<D>> Distributor<'_, D, P> {
 
 impl<'a> Distributor<'a, (), BasePosition> {
     pub fn from_base_positions(
-        campaign: &'a Campaign,
+        campaign: Campaign,
         positions: BasePositions,
         booster: Option<&'a Booster>,
         reset_after_assignment: bool,
@@ -139,7 +149,7 @@ impl<'a>
     Distributor<'a, ConcentratedAmmPoolPositionWeightData, ConcentratedLiquidityAmmPoolPosition>
 {
     pub fn from_concentrated_liquidity_amm_pool_positions(
-        campaign: &'a Campaign,
+        campaign: Campaign,
         data: ConcentratedAmmPoolPositionWeightData,
         positions: ConcentratedLiquidityAmmPoolPositions,
     ) -> Self {
@@ -157,7 +167,7 @@ impl<'a>
 
 impl<'a> Distributor<'a, FullRangeAmmPoolPositionWeightData, FullRangeLiquidityAmmPoolPosition> {
     pub fn from_full_range_liquidity_amm_pool_positions(
-        campaign: &'a Campaign,
+        campaign: Campaign,
         data: FullRangeAmmPoolPositionWeightData,
         positions: Positions<FullRangeAmmPoolPositionWeightData, FullRangeLiquidityAmmPoolPosition>,
     ) -> Self {

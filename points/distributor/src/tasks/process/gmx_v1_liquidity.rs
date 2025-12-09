@@ -31,7 +31,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
     chain_id: i32,
     resolver: Arc<ResolverClient>,
     data_sources_registry: Arc<DataSourcesRegistry>,
-    campaign: &Campaign,
+    campaign: Campaign,
     activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
     to: NaiveDateTime,
@@ -113,6 +113,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
 
     positions.update_weights(None, campaign.from, &())?;
 
+    let campaign_from = campaign.from;
     let mut distributor = Distributor::from_base_positions(campaign, positions, None, false);
 
     let updates = data_source.fetch_updates_in_range(from, to).await?;
@@ -148,7 +149,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
 
                         positions.insert_base_position(BasePosition {
                             id: position_id,
-                            last_accrued_at: campaign.from,
+                            last_accrued_at: campaign_from,
                             minimum_weight: resolved_delta,
                             weight: resolved_delta,
                             owner,
@@ -171,7 +172,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
                         None => {
                             positions.insert_base_position(BasePosition {
                                 id: to_bytes,
-                                last_accrued_at: campaign.from,
+                                last_accrued_at: campaign_from,
                                 minimum_weight: amount,
                                 weight: amount,
                                 owner: to,
@@ -212,7 +213,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
 
                             tokenized_vault.insert_vault_position(
                                 owner,
-                                campaign.from,
+                                campaign_from,
                                 None,
                                 None,
                                 resolved_delta,
@@ -245,7 +246,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
                         } else {
                             tokenized_vault.insert_vault_position(
                                 owner,
-                                campaign.from,
+                                campaign_from,
                                 None,
                                 None,
                                 amount,
@@ -261,6 +262,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
     let finalized_bundle = distributor.finalize(to)?;
 
     Ok(ProcessedCampaign {
+        campaign: finalized_bundle.campaign,
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: None,
         base_positions: finalized_bundle.positions,

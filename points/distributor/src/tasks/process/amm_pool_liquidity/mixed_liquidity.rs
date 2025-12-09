@@ -1,10 +1,12 @@
 use std::{collections::HashMap, sync::Arc};
 
+use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{BlockNumberAndTimestamp, address::Address, amm_pool_id::AmmPoolId};
-use metrom_data_sources::traits::amm::mixed_liquidity::{
-    MixedLiquidityAmmPool, MixedLiquidityProcessableAmmDataSource,
+use metrom_commons::types::{
+    BlockNumberAndTimestamp, address::Address, amm_pool_id::AmmPoolId,
+    amm_pool_liquidity_type::AmmPoolLiquidityType,
 };
+use metrom_data_sources::traits::amm::mixed_liquidity::MixedLiquidityProcessableAmmDataSource;
 use metrom_points_commons::SupportedAmm;
 use metrom_resolver_client::ResolverClient;
 
@@ -12,19 +14,12 @@ use crate::{
     db::Queryable,
     tasks::process::{
         amm_pool_liquidity::{
-            concentrated_liquidity::process_initialized_concentrated_amm_pool_liquidity_campaign,
-            full_range_liquidity::process_initialized_full_range_amm_pool_liquidity_campaign,
+            concentrated_liquidity::process_concentrated_amm_pool_liquidity_campaign,
+            full_range_liquidity::process_full_range_amm_pool_liquidity_campaign,
         },
         enforce_data_source_ready,
     },
-    types::{
-        campaign::{Campaign, PriceRange, ProcessedCampaign},
-        positions::{
-            ConcentratedLiquidityAmmPoolPosition, ConcentratedLiquidityAmmPoolPositions,
-            FullRangeLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPositions, Positions,
-        },
-    },
-    utils::{ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData},
+    types::campaign::{Campaign, PriceRange, ProcessedCampaign},
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -32,7 +27,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     db: Arc<dyn Queryable>,
     resolver_client: Arc<ResolverClient>,
     data_source: &dyn MixedLiquidityProcessableAmmDataSource,
-    campaign: &Campaign,
+    campaign: Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
     activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
@@ -46,218 +41,45 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
 ) -> anyhow::Result<ProcessedCampaign> {
     enforce_data_source_ready(data_source, to, "Mixed liquidity AMM", dex).await?;
 
-    enum AmmPoolAndPositions {
-        Concentrated(
-            (
-                ConcentratedAmmPoolPositionWeightData,
-                ConcentratedLiquidityAmmPoolPositions,
-            ),
-        ),
-        FullRange(
-            (
-                FullRangeAmmPoolPositionWeightData,
-                FullRangeLiquidityAmmPoolPositions,
-            ),
-        ),
-    }
+    let pool = resolver_client
+        .resolve_amm_pool_without_tvl(campaign.chain_type, campaign.chain_id, pool_id)
+        .await
+        .with_context(|| format!(
+            "Could not resolve mixed pool with id {pool_id} while trying to understand liquidity type"
+        ))?;
 
-    let amm_pool_and_positions = if let Some(activation_block) = activation_block {
-        let amm_pool = data_source
-            .fetch_mixed_pool_at_block(activation_block.number, pool_id)
-            .await?;
-
-        match amm_pool {
-            MixedLiquidityAmmPool::Concentrated(amm_pool) => {
-                let data = ConcentratedAmmPoolPositionWeightData {
-                    amm,
-                    amm_pool,
-                    invert_tokens,
-                    weight_target_token,
-                    resolved_token_prices: resolved_token_prices.clone(),
-                    price_range,
-                };
-
-                let raw_positions = data_source
-                    .as_concentrated_liquidity()
-                    .fetch_concentrated_positions_at_block(activation_block.number, pool_id)
-                    .await?;
-
-                let mut positions = Positions::<
-                    ConcentratedAmmPoolPositionWeightData,
-                    ConcentratedLiquidityAmmPoolPosition,
-                >::default();
-
-                for (_, raw_position) in raw_positions.standalone {
-                    positions.insert_base_position(
-                        ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
-                            raw_position.id.clone(),
-                            raw_position.owner,
-                            campaign.from,
-                            raw_position.lower_tick,
-                            raw_position.upper_tick,
-                            raw_position.liquidity,
-                            raw_position.tokenized_vault_id,
-                            &data,
-                        )?,
-                    );
-                }
-
-                for tokenized_vault in raw_positions.tokenized_vaults.into_values() {
-                    for raw_position in tokenized_vault.underlying_positions_iter() {
-                        positions.insert_base_position(
-                            ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
-                                raw_position.id.clone(),
-                                raw_position.owner,
-                                campaign.from,
-                                raw_position.lower_tick,
-                                raw_position.upper_tick,
-                                raw_position.liquidity,
-                                raw_position.tokenized_vault_id.clone(),
-                                &data,
-                            )?,
-                        );
-                    }
-
-                    for position in tokenized_vault.positions_iter() {
-                        positions.insert_tokenized_vault_position(
-                            position.owner,
-                            campaign.from,
-                            None,
-                            None,
-                            position.shares,
-                            position.vault_id.clone(),
-                        )?;
-                    }
-                }
-
-                positions.update_weights(None, campaign.from, &data)?;
-
-                AmmPoolAndPositions::Concentrated((data, positions))
-            }
-            MixedLiquidityAmmPool::FullRange(amm_pool) => {
-                let raw_positions = data_source
-                    .as_full_range_liquidity()
-                    .fetch_full_range_positions_at_block(activation_block.number, pool_id)
-                    .await?;
-
-                let data = FullRangeAmmPoolPositionWeightData {
-                    amm_pool,
-                    weight_target_token,
-                    resolved_token_prices: resolved_token_prices.clone(),
-                };
-
-                let mut positions = Positions::<
-                    FullRangeAmmPoolPositionWeightData,
-                    FullRangeLiquidityAmmPoolPosition,
-                >::default();
-                for (_, raw_position) in raw_positions.standalone {
-                    positions.insert_base_position(
-                        FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
-                            raw_position.owner,
-                            campaign.from,
-                            raw_position.virtual_weight(),
-                            raw_position.tokenized_vault_id,
-                            &data,
-                        )?,
-                    );
-                }
-
-                for tokenized_vault in raw_positions.tokenized_vaults.into_values() {
-                    for raw_position in tokenized_vault.underlying_positions_iter() {
-                        positions.insert_base_position(
-                            FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
-                                raw_position.owner,
-                                campaign.from,
-                                raw_position.virtual_weight(),
-                                raw_position.tokenized_vault_id.clone(),
-                                &data,
-                            )?,
-                        );
-                    }
-
-                    for position in tokenized_vault.positions_iter() {
-                        positions.insert_tokenized_vault_position(
-                            position.owner,
-                            campaign.from,
-                            None,
-                            None,
-                            position.shares,
-                            position.vault_id.clone(),
-                        )?;
-                    }
-                }
-
-                positions.update_weights(None, campaign.from, &data)?;
-
-                AmmPoolAndPositions::FullRange((data, positions))
-            }
-        }
-    } else if let Some((amm_pool, positions)) = db
-        .get_campaign_concentrated_liquidity_amm_pool_and_positions(
-            campaign.chain_type,
-            campaign.chain_id,
-            campaign.id,
+    if pool.liquidity_type == AmmPoolLiquidityType::Concentrated {
+        process_full_range_amm_pool_liquidity_campaign(
+            db,
+            data_source,
+            campaign,
+            resolver_client,
+            resolved_token_prices,
+            activation_block,
+            from,
+            to,
+            dex,
+            pool_id,
+            weight_target_token,
         )
-        .await?
-    {
-        let data = ConcentratedAmmPoolPositionWeightData {
+        .await
+    } else {
+        process_concentrated_amm_pool_liquidity_campaign(
+            db,
+            resolver_client,
+            data_source,
+            campaign,
+            resolved_token_prices,
+            activation_block,
+            from,
+            to,
+            dex,
             amm,
-            amm_pool,
+            pool_id,
             invert_tokens,
             weight_target_token,
-            resolved_token_prices: resolved_token_prices.clone(),
             price_range,
-        };
-
-        AmmPoolAndPositions::Concentrated((data, positions))
-    } else if let Some((amm_pool, positions)) = db
-        .get_campaign_full_range_liquidity_amm_pool_and_positions(
-            campaign.chain_type,
-            campaign.chain_id,
-            campaign.id,
         )
-        .await?
-    {
-        let data = FullRangeAmmPoolPositionWeightData {
-            amm_pool,
-            weight_target_token,
-            resolved_token_prices: resolved_token_prices.clone(),
-        };
-
-        AmmPoolAndPositions::FullRange((data, positions))
-    } else {
-        anyhow::bail!(
-            "No concentrated nor full range AMM pool and positions for campaign {} in chain with id {}",
-            campaign.id,
-            campaign.chain_id
-        );
-    };
-
-    match amm_pool_and_positions {
-        AmmPoolAndPositions::Concentrated((data, positions)) => {
-            process_initialized_concentrated_amm_pool_liquidity_campaign(
-                data_source.as_concentrated_liquidity(),
-                resolver_client,
-                campaign,
-                from,
-                to,
-                pool_id,
-                data,
-                positions,
-            )
-            .await
-        }
-        AmmPoolAndPositions::FullRange((data, positions)) => {
-            process_initialized_full_range_amm_pool_liquidity_campaign(
-                data_source.as_full_range_liquidity(),
-                campaign,
-                from,
-                to,
-                pool_id,
-                data,
-                positions,
-            )
-            .await
-        }
+        .await
     }
 }

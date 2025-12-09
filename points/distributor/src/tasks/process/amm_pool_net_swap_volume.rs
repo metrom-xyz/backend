@@ -25,7 +25,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     db: Arc<dyn Queryable>,
     data_sources_registry: Arc<DataSourcesRegistry>,
     _resolver_client: Arc<ResolverClient>,
-    campaign: &Campaign,
+    campaign: Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
     from: NaiveDateTime,
     to: NaiveDateTime,
@@ -69,9 +69,13 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     )
     .await?;
 
+    let campaign_chain_type = campaign.chain_type;
+    let campaign_chain_id = campaign.chain_id;
+    let campaign_id = campaign.id;
+
     let mut distributor = Distributor::from_base_positions(
         campaign,
-        db.get_campaign_base_positions(campaign.chain_type, campaign.chain_id, campaign.id)
+        db.get_campaign_base_positions(campaign_chain_type, campaign_chain_id, campaign_id)
             .await?,
         None,
         true,
@@ -106,6 +110,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     let finalized_bundle = distributor.finalize(to)?;
 
     Ok(ProcessedCampaign {
+        campaign: finalized_bundle.campaign,
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: None,
         base_positions: finalized_bundle.positions,
@@ -260,7 +265,7 @@ mod test {
                 Arc::new(db),
                 Arc::new(data_sources_registry),
                 Arc::new(mocked_resolver),
-                &Campaign {
+                Campaign {
                     chain_type,
                     chain_id,
                     id: campaign_id,

@@ -13,7 +13,7 @@ use crate::types::positions::{
     BasePositions, ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPoolPositions,
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct LiquityCollateralTarget {
     pub collateral: Address,
 }
@@ -24,7 +24,7 @@ pub struct PriceRange {
     pub to: i32,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct AmmPoolLiquidityTarget {
     pub amm: SupportedAmm,
     pub dex: String,
@@ -35,19 +35,19 @@ pub struct AmmPoolLiquidityTarget {
     pub price_range: Option<PriceRange>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct AmmPoolNetSwapVolumeTarget {
     pub pool_id: AmmPoolId,
     pub token_address: Address,
     pub token_decimals: i32,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct GmxV1Target {
     pub brand: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "type")]
 pub enum CampaignTarget {
@@ -80,6 +80,7 @@ pub struct DistributionSnapshot {
 }
 
 pub struct ProcessedCampaign {
+    pub campaign: Campaign,
     pub concentrated_liquidity_amm_pool: Option<ConcentratedLiquidityAmmPool>,
     pub full_range_liquidity_amm_pool: Option<FullRangeLiquidityAmmPool>,
     pub base_positions: BasePositions,

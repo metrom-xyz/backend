@@ -12,6 +12,8 @@ pub enum SupportedAmm {
     Nuri,
     Velodrome,
     UniswapV3,
+    Lithos,
+    BalancerV3,
 }
 
 impl FromStr for SupportedAmm {
@@ -24,6 +26,8 @@ impl FromStr for SupportedAmm {
             "nuri" => Ok(Self::Nuri),
             "velodrome" => Ok(Self::Velodrome),
             "uniswap-v3" => Ok(Self::UniswapV3),
+            "lithos" => Ok(Self::Lithos),
+            "balancer-v3" => Ok(Self::BalancerV3),
             _ => anyhow::bail!("String {value} cannot be converted to a valid AMM"),
         }
     }
@@ -37,6 +41,8 @@ impl Display for SupportedAmm {
             SupportedAmm::Nuri => write!(f, "nuri"),
             SupportedAmm::Velodrome => write!(f, "velodrome"),
             SupportedAmm::UniswapV3 => write!(f, "uniswap-v3"),
+            SupportedAmm::Lithos => write!(f, "lithos"),
+            SupportedAmm::BalancerV3 => write!(f, "balancer-v3"),
         }
     }
 }

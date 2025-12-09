@@ -32,7 +32,7 @@ pub async fn process_base_campaign(
     resolver: Arc<ResolverClient>,
     data_sources_registry: Arc<DataSourcesRegistry>,
     liquidity_land_boosters: Arc<HashMap<String, Booster>>,
-    campaign: &Campaign,
+    campaign: Campaign,
     activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
     to: NaiveDateTime,
@@ -130,14 +130,11 @@ pub async fn process_base_campaign(
             })?
     };
 
-    let mut distributor = Distributor::<'_, (), BasePosition>::from_base_positions(
-        campaign,
-        positions,
-        liquidity_land_boosters.get(&campaign.brand),
-        false,
-    );
+    let booster = liquidity_land_boosters.get(&campaign.brand);
+    let mut distributor =
+        Distributor::<(), BasePosition>::from_base_positions(campaign, positions, booster, false);
 
-    let usd_tvl = if let CampaignTarget::LiquityV2Debt(_) = campaign.target {
+    let usd_tvl = if let CampaignTarget::LiquityV2Debt(_) = distributor.campaign().target {
         fetch_and_process_debt_updates(data_source, from, to, target.collateral, &mut distributor)
             .await
             .context("Could not fetch and process the campaign's debt updates")?;
@@ -160,6 +157,7 @@ pub async fn process_base_campaign(
     let finalized_bundle = distributor.finalize(to)?;
 
     Ok(ProcessedCampaign {
+        campaign: finalized_bundle.campaign,
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: None,
         base_positions: finalized_bundle.positions,
@@ -481,7 +479,7 @@ mod test {
                 Arc::new(mocked_resolver),
                 Arc::new(data_sources_registry),
                 Arc::new(liquidity_land_boosters),
-                &Campaign {
+                Campaign {
                     chain_type,
                     chain_id,
                     id: campaign_id,

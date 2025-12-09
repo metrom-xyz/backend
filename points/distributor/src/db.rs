@@ -91,7 +91,6 @@ pub trait Queryable: Send + Sync + 'static {
 
     async fn save_processed_campaign(
         &self,
-        updated_campaign: Campaign,
         processed_campaign: ProcessedCampaign,
     ) -> anyhow::Result<()>;
 }
@@ -1051,7 +1050,6 @@ impl Queryable for Db {
 
     async fn save_processed_campaign(
         &self,
-        updated_campaign: Campaign,
         processed_campaign: ProcessedCampaign,
     ) -> anyhow::Result<()> {
         let mut client = self
@@ -1094,9 +1092,9 @@ impl Queryable for Db {
                     DO UPDATE
                     SET amount = distributions.amount + EXCLUDED.amount",
                     &[
-                        &updated_campaign.chain_type,
-                        &updated_campaign.chain_id,
-                        &updated_campaign.id,
+                        &processed_campaign.campaign.chain_type,
+                        &processed_campaign.campaign.chain_id,
+                        &processed_campaign.campaign.id,
                         &params.accounts,
                         &params.amounts,
                     ],
@@ -1159,9 +1157,9 @@ impl Queryable for Db {
                     ON CONFLICT (chain_type, chain_id, campaign_id, \"timestamp\")
                     DO NOTHING",
                     &[
-                        &updated_campaign.chain_type,
-                        &updated_campaign.chain_id,
-                        &updated_campaign.id,
+                        &processed_campaign.campaign.chain_type,
+                        &processed_campaign.campaign.chain_id,
+                        &processed_campaign.campaign.id,
                         &params.timestamps,
                         &params.accounts,
                         &params.amounts,
@@ -1255,9 +1253,9 @@ impl Queryable for Db {
                         weight = EXCLUDED.weight,
                         minimum_weight = EXCLUDED.minimum_weight",
                     &[
-                        &updated_campaign.chain_type,
-                        &updated_campaign.chain_id,
-                        &updated_campaign.id,
+                        &processed_campaign.campaign.chain_type,
+                        &processed_campaign.campaign.chain_id,
+                        &processed_campaign.campaign.id,
                         &params.ids,
                         &params.owners,
                         &params.last_accrued_ats,
@@ -1376,9 +1374,9 @@ impl Queryable for Db {
                         minimum_weight = EXCLUDED.minimum_weight,
                         tokenized_vault_id = EXCLUDED.tokenized_vault_id",
                     &[
-                        &updated_campaign.chain_type,
-                        &updated_campaign.chain_id,
-                        &updated_campaign.id,
+                        &processed_campaign.campaign.chain_type,
+                        &processed_campaign.campaign.chain_id,
+                        &processed_campaign.campaign.id,
                         &params.ids,
                         &params.owners,
                         &params.last_accrued_ats,
@@ -1478,9 +1476,9 @@ impl Queryable for Db {
                         weight = EXCLUDED.weight,
                         minimum_weight = EXCLUDED.minimum_weight",
                     &[
-                        &updated_campaign.chain_type,
-                        &updated_campaign.chain_id,
-                        &updated_campaign.id,
+                        &processed_campaign.campaign.chain_type,
+                        &processed_campaign.campaign.chain_id,
+                        &processed_campaign.campaign.id,
                         &params.ids,
                         &params.owners,
                         &params.last_accrued_ats,
@@ -1577,9 +1575,9 @@ impl Queryable for Db {
                         minimum_weight = EXCLUDED.minimum_weight,
                         vault_id = EXCLUDED.vault_id",
                     &[
-                        &updated_campaign.chain_type,
-                        &updated_campaign.chain_id,
-                        &updated_campaign.id,
+                        &processed_campaign.campaign.chain_type,
+                        &processed_campaign.campaign.chain_id,
+                        &processed_campaign.campaign.id,
                         &params.owners,
                         &params.last_accrued_ats,
                         &params.weights,
@@ -1609,9 +1607,9 @@ impl Queryable for Db {
                     ON CONFLICT (chain_type, chain_id, campaign_id)
                     DO UPDATE SET tick = EXCLUDED.tick, sqrt_price_x96 = EXCLUDED.sqrt_price_x96",
                     &[
-                        &updated_campaign.chain_type,
-                        &updated_campaign.chain_id,
-                        &updated_campaign.id,
+                        &processed_campaign.campaign.chain_type,
+                        &processed_campaign.campaign.chain_id,
+                        &processed_campaign.campaign.id,
                         &amm_pool.token0.address,
                         &amm_pool.token0.decimals,
                         &amm_pool.token1.address,
@@ -1631,9 +1629,9 @@ impl Queryable for Db {
                     VALUES ($1, $2, $3, $4)
                     ON CONFLICT (chain_type, chain_id, campaign_id) DO UPDATE SET liquidity = EXCLUDED.liquidity",
                     &[
-                        &updated_campaign.chain_type,
-                        &updated_campaign.chain_id,
-                        &updated_campaign.id,
+                        &processed_campaign.campaign.chain_type,
+                        &processed_campaign.campaign.chain_id,
+                        &processed_campaign.campaign.id,
                         &amm_pool.liquidity
                     ],
                 )
@@ -1656,9 +1654,9 @@ impl Queryable for Db {
                     ON CONFLICT (chain_type, chain_id, campaign_id, address)
                     DO UPDATE SET tvl = EXCLUDED.tvl;",
                     &[
-                        &updated_campaign.chain_type,
-                        &updated_campaign.chain_id,
-                        &updated_campaign.id,
+                        &processed_campaign.campaign.chain_type,
+                        &processed_campaign.campaign.chain_id,
+                        &processed_campaign.campaign.id,
                         &addresses,
                         &tvls,
                     ],
@@ -1671,9 +1669,9 @@ impl Queryable for Db {
             .execute(
                 "INSERT INTO api_datas(chain_type, chain_id, campaign_id, usd_tvl) VALUES ($1, $2, $3, $4)",
                 &[
-                    &updated_campaign.chain_type,
-                    &updated_campaign.chain_id,
-                    &updated_campaign.id,
+                    &processed_campaign.campaign.chain_type,
+                    &processed_campaign.campaign.chain_id,
+                    &processed_campaign.campaign.id,
                     &processed_campaign.usd_tvl,
                 ],
             )
@@ -1684,10 +1682,10 @@ impl Queryable for Db {
             .execute(
                 "UPDATE campaigns SET updated_at = $1 WHERE chain_type = $2 AND chain_id = $3 AND id = $4",
                 &[
-                    &updated_campaign.updated_at,
-                    &updated_campaign.chain_type,
-                    &updated_campaign.chain_id,
-                    &updated_campaign.id,
+                    &processed_campaign.campaign.updated_at,
+                    &processed_campaign.campaign.chain_type,
+                    &processed_campaign.campaign.chain_id,
+                    &processed_campaign.campaign.id,
                 ],
             )
             .await

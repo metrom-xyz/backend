@@ -30,7 +30,7 @@ pub async fn process_amm_pool_liquidity_campaign(
     data_sources_registry: Arc<DataSourcesRegistry>,
     resolver_client: Arc<ResolverClient>,
     curves_registry: Arc<HashMap<String, Box<dyn FullRangeLiquidityProcessableAmmDataSource>>>,
-    campaign: &Campaign,
+    campaign: Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
     activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
@@ -68,7 +68,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             )
             .await
         }
-        SupportedAmm::Curve => {
+        SupportedAmm::Curve | SupportedAmm::Lithos | SupportedAmm::BalancerV3 => {
             process_full_range_amm_pool_liquidity_campaign(
                 db.clone(),
                 curves_registry
@@ -76,6 +76,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                     .with_context(|| format!("No Curve subgraph client for dex {dex}"))?
                     .as_ref(),
                 campaign,
+                resolver_client.clone(),
                 resolved_token_prices,
                 activation_block,
                 from,
@@ -334,7 +335,7 @@ mod test {
                 Arc::new(data_sources_registry),
                 Arc::new(mocked_resolver),
                 Arc::new(HashMap::new()),
-                &Campaign {
+                Campaign {
                     chain_type,
                     chain_id,
                     id: campaign_id,

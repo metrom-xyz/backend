@@ -162,7 +162,9 @@ async fn update_campaign(
         return Ok(());
     }
 
-    let processed_campaign = match campaign.target {
+    let campaign_id = campaign.id;
+
+    let mut processed_campaign = match campaign.target.clone() {
         CampaignTarget::LiquityV2Debt(ref target)
         | CampaignTarget::LiquityV2StabilityPool(ref target) => process_base_campaign(
             db.clone(),
@@ -171,20 +173,20 @@ async fn update_campaign(
             resolver.clone(),
             data_sources_registry.clone(),
             liquidity_land_boosters.clone(),
-            &campaign,
+            campaign,
             activation_block,
             from,
             to,
             target,
         )
         .await
-        .with_context(|| format!("Could not process base campaign with id {}", campaign.id))?,
+        .with_context(|| format!("Could not process base campaign with id {campaign_id}"))?,
         CampaignTarget::AmmPoolLiquidity(ref target) => process_amm_pool_liquidity_campaign(
             db.clone(),
             data_sources_registry.clone(),
             resolver.clone(),
             curves_registry.clone(),
-            &campaign,
+            campaign,
             resolved_token_prices,
             activation_block,
             from,
@@ -198,17 +200,14 @@ async fn update_campaign(
         )
         .await
         .with_context(|| {
-            format!(
-                "Could not process AMM pool liquidity campaign with id {}",
-                campaign.id
-            )
+            format!("Could not process AMM pool liquidity campaign with id {campaign_id}")
         })?,
         CampaignTarget::AmmPoolNetSwapVolume(ref target) => {
             process_amm_pool_net_swap_volume_campaign(
                 db.clone(),
                 data_sources_registry.clone(),
                 resolver.clone(),
-                &campaign,
+                campaign,
                 resolved_token_prices,
                 from,
                 to,
@@ -218,10 +217,7 @@ async fn update_campaign(
             )
             .await
             .with_context(|| {
-                format!(
-                    "Could not process AMM pool net swap volume campaign with id {}",
-                    campaign.id
-                )
+                format!("Could not process AMM pool net swap volume campaign with id {campaign_id}")
             })?
         }
         CampaignTarget::GmxV1Liquidity(ref target) => process_gmx_v1_liquidity_campaign(
@@ -230,7 +226,7 @@ async fn update_campaign(
             chain_id,
             resolver.clone(),
             data_sources_registry.clone(),
-            &campaign,
+            campaign,
             activation_block,
             from,
             to,
@@ -238,17 +234,13 @@ async fn update_campaign(
         )
         .await
         .with_context(|| {
-            format!(
-                "Could not process GMX v1 liquidity campaign with id {}",
-                campaign.id
-            )
+            format!("Could not process GMX v1 liquidity campaign with id {campaign_id}")
         })?,
     };
 
-    campaign.updated_at = Some(to);
+    processed_campaign.campaign.updated_at = Some(to);
 
-    db.save_processed_campaign(campaign, processed_campaign)
-        .await
+    db.save_processed_campaign(processed_campaign).await
 }
 
 async fn fetch_token_prices(

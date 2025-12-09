@@ -1,4 +1,8 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use alloy::primitives::{Bytes, U256};
 use anyhow::Context;
@@ -8,6 +12,7 @@ use metrom_data_sources::traits::{
     BaseUpdateEvent, amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
     tokenized_vault::TokenizedVaultUpdateEvent,
 };
+use metrom_resolver_client::ResolverClient;
 use tokio::try_join;
 
 use crate::{
@@ -18,7 +23,7 @@ use crate::{
         campaign::{Campaign, ProcessedCampaign},
         positions::{
             BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
-            FullRangeLiquidityAmmPoolPositions, Positions,
+            FullRangeLiquidityAmmPoolPositions, Position, Positions,
         },
     },
     utils::{
@@ -27,11 +32,14 @@ use crate::{
     },
 };
 
+const DURATION_7_MINUTES_AND_A_HALF_SECONDS: Duration = Duration::from_secs(450);
+
 #[allow(clippy::too_many_arguments)]
 pub async fn process_full_range_amm_pool_liquidity_campaign(
     db: Arc<dyn Queryable>,
     data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
-    campaign: &Campaign,
+    campaign: Campaign,
+    resolver_client: Arc<ResolverClient>,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
     activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
@@ -42,66 +50,35 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
 ) -> anyhow::Result<ProcessedCampaign> {
     enforce_data_source_ready(data_source, to, "Full range liquidity AMM", dex).await?;
 
+    let campaign_id = campaign.id;
+
     let (data, positions) = if let Some(activation_block) = activation_block {
-        let (amm_pool, raw_positions) = try_join!(
-            data_source.fetch_full_range_pool_at_block(activation_block.number, pool_id),
-            data_source.fetch_full_range_positions_at_block(activation_block.number, pool_id)
-        )?;
-
-        let data = FullRangeAmmPoolPositionWeightData {
-            amm_pool,
-            resolved_token_prices: resolved_token_prices.clone(),
+        let (data, mut positions) = fetch_full_range_amm_pool_liquidity_positions_and_data(
+            data_source,
+            activation_block,
+            campaign.from,
+            pool_id,
+            resolved_token_prices.clone(),
             weight_target_token,
-        };
-
-        let mut positions = Positions::<
-            FullRangeAmmPoolPositionWeightData,
-            FullRangeLiquidityAmmPoolPosition,
-        >::default();
-
-        for (_, position) in raw_positions.standalone.into_iter() {
-            positions.insert_base_position(
-                FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
-                    position.owner,
-                    campaign.from,
-                    position.virtual_weight(),
-                    position.tokenized_vault_id,
-                    &data,
-                )?,
-            );
-        }
-
-        for tokenized_vault in raw_positions.tokenized_vaults.into_values() {
-            for position in tokenized_vault.underlying_positions_iter() {
-                positions.insert_base_position(
-                    FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
-                        position.owner,
-                        campaign.from,
-                        position.virtual_weight(),
-                        position.tokenized_vault_id.clone(),
-                        &data,
-                    )?,
-                );
-            }
-
-            for position in tokenized_vault.positions_iter() {
-                positions.insert_tokenized_vault_position(
-                    position.owner,
-                    campaign.from,
-                    None,
-                    None,
-                    position.shares,
-                    position.vault_id.clone(),
-                )?;
-            }
-        }
+        )
+        .await
+        .context("Could not fetch full range AMM pool liquidity positions and data")?;
 
         positions.update_weights(None, campaign.from, &data)?;
 
         (data, positions)
     } else {
-        let (amm_pool, positions) = db.get_campaign_full_range_liquidity_amm_pool_and_positions(campaign.chain_type, campaign.chain_id, campaign.id)
-            .await?.with_context(|| format!("No full range AMM pool and positions for campaign with id {} in chain with id {}", campaign.id, campaign.chain_id))?;
+        let (amm_pool, positions) = db.get_campaign_full_range_liquidity_amm_pool_and_positions(
+            campaign.chain_type,
+            campaign.chain_id,
+            campaign.id
+        )
+            .await?
+            .with_context(|| format!(
+                "No full range AMM pool and positions for campaign with id {} in chain with id {}",
+                campaign.id,
+                campaign.chain_id
+            ))?;
 
         let data = FullRangeAmmPoolPositionWeightData {
             amm_pool,
@@ -112,22 +89,31 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
         (data, positions)
     };
 
-    process_initialized_full_range_amm_pool_liquidity_campaign(
-        data_source,
-        campaign,
-        from,
-        to,
-        pool_id,
-        data,
-        positions,
-    )
-    .await
+    if data_source.supports_fetch_full_range_updates_in_range() {
+        process_events_campaign(data_source, campaign, from, to, pool_id, data, positions)
+            .await
+            .with_context(|| format!("Could not process events campaign with id {campaign_id}"))
+    } else {
+        process_no_events_campaign(
+            data_source,
+            resolver_client.clone(),
+            campaign,
+            resolved_token_prices,
+            to,
+            pool_id,
+            weight_target_token,
+            data,
+            positions,
+        )
+        .await
+        .with_context(|| format!("Could not process no events campaign with id {campaign_id}"))
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
-pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
+async fn process_events_campaign(
     data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
-    campaign: &Campaign,
+    campaign: Campaign,
     from: NaiveDateTime,
     to: NaiveDateTime,
     pool_id: AmmPoolId,
@@ -143,6 +129,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
         usd_tvl += token.tvl * usd_price;
     }
 
+    let campaign_from = campaign.from;
     let mut distributor =
         Distributor::from_full_range_liquidity_amm_pool_positions(campaign, data, positions);
 
@@ -173,12 +160,12 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
 
                         if delta.is_negative() {
                             position.liquidity =
-                                position.liquidity.checked_sub(absolute_delta).with_context(|| format!(
-                                    "Removed more than allowed on position owned by {} (has {}, removed {})",
-                                    owner,
-                                    position.liquidity,
-                                    absolute_delta
-                                ))?;
+                                    position.liquidity.checked_sub(absolute_delta).with_context(|| format!(
+                                        "Removed more than allowed on position owned by {} (has {}, removed {})",
+                                        owner,
+                                        position.liquidity,
+                                        absolute_delta
+                                    ))?;
                         } else {
                             position.liquidity += absolute_delta;
                         }
@@ -251,24 +238,24 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
                             let absolute_delta: U256 = delta.abs().try_into()?;
                             if delta.is_negative() {
                                 position.shares = position
-                                    .shares
-                                    .checked_sub(absolute_delta)
-                                    .with_context(|| {
-                                        format!(
-                                            "Tried to burn more than allowed on tokenized vault position for owner {owner}"
-                                        )
-                                    })?;
+                                        .shares
+                                        .checked_sub(absolute_delta)
+                                        .with_context(|| {
+                                            format!(
+                                                "Tried to burn more than allowed on tokenized vault position for owner {owner}"
+                                            )
+                                        })?;
                             } else {
                                 position.shares += absolute_delta;
                             }
                         } else {
                             let resolved_delta: U256 = delta.try_into().with_context(|| {
-                                format!("Negative delta for new tokenized vault position for owner {owner}")
-                            })?;
+                                    format!("Negative delta for new tokenized vault position for owner {owner}")
+                                })?;
 
                             tokenized_vault.insert_vault_position(
                                 owner,
-                                campaign.from,
+                                campaign_from,
                                 None,
                                 None,
                                 resolved_delta,
@@ -301,7 +288,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
                         } else {
                             tokenized_vault.insert_vault_position(
                                 owner,
-                                campaign.from,
+                                campaign_from,
                                 None,
                                 None,
                                 amount,
@@ -317,6 +304,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     let finalized_bundle = distributor.finalize(to)?;
 
     Ok(ProcessedCampaign {
+        campaign: finalized_bundle.campaign,
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: Some(finalized_bundle.data.amm_pool),
         base_positions: Positions::<(), BasePosition>::default(),
@@ -329,4 +317,227 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
         usd_tvl,
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn process_no_events_campaign(
+    data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
+    resolver_client: Arc<ResolverClient>,
+    campaign: Campaign,
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
+    to: NaiveDateTime,
+    pool_id: AmmPoolId,
+    weight_target_token: Option<Address>,
+    data: FullRangeAmmPoolPositionWeightData,
+    positions: FullRangeLiquidityAmmPoolPositions,
+) -> anyhow::Result<ProcessedCampaign> {
+    // Here we use a mechanism to avoid temporary data source interruprions to mess up the campaign's distributions.
+    // With realtime events we don't have this issue, because as soon as the data source comes back, we can simply
+    // fetch the events that happened "meanwhile" and replay the pool's history, not losing anything.
+    // If we can't use events though, and we just fetch spot positions, and the data source goes away for any period of
+    // time, we would lose that period of time. As such, we need to have a sort of maximum time cutoff to subdivide this
+    // lost time and fetch positions state there, "in between".
+
+    let campaign_chain_type = campaign.chain_type;
+    let campaign_chain_id = campaign.chain_id;
+    let campaign_id = campaign.id;
+
+    let mut distributor =
+        Distributor::from_full_range_liquidity_amm_pool_positions(campaign, data, positions);
+
+    let mut usd_tvl;
+    loop {
+        let current_updated_at = distributor
+            .campaign()
+            .updated_at
+            .with_context(|| format!("No update at is set for campaign with id {campaign_id}"))?;
+
+        let new_updated_at = (current_updated_at + DURATION_7_MINUTES_AND_A_HALF_SECONDS).min(to);
+
+        let block = resolver_client
+            .resolve_block_at(campaign_chain_type, campaign_chain_id, new_updated_at)
+            .await
+            .with_context(|| format!("Could not resolve block at timestamp {new_updated_at}"))?;
+
+        let (data, new_positions) = fetch_full_range_amm_pool_liquidity_positions_and_data(
+            data_source,
+            block,
+            block.timestamp,
+            pool_id,
+            resolved_token_prices.clone(),
+            weight_target_token,
+        )
+        .await
+        .context("Could not fetch full range AMM pool liquidity positions and data")?;
+
+        usd_tvl = 0.0;
+        for token in &data.amm_pool.tokens {
+            let usd_price = data.resolved_token_prices.get(&token.address).with_context(|| format!(
+            "Could not find priced token for address {} while calculating full range AMM pool USD TVL",
+            token.address
+        ))?;
+            usd_tvl += token.tvl * usd_price;
+        }
+
+        let (positions, _) = distributor.positions_with_data_mut();
+
+        merge_positions_snapshot(positions, new_positions);
+
+        distributor.set_data(data);
+        distributor.distribute_points(new_updated_at)?;
+        distributor.campaign().updated_at = Some(new_updated_at);
+
+        if new_updated_at == to {
+            break;
+        }
+    }
+
+    let finalized_bundle = distributor.finalize(to)?;
+
+    Ok(ProcessedCampaign {
+        campaign: finalized_bundle.campaign,
+        concentrated_liquidity_amm_pool: None,
+        full_range_liquidity_amm_pool: Some(finalized_bundle.data.amm_pool),
+        base_positions: Positions::<(), BasePosition>::default(),
+        concentrated_liquidity_amm_pool_positions: Positions::<
+            ConcentratedAmmPoolPositionWeightData,
+            ConcentratedLiquidityAmmPoolPosition,
+        >::default(),
+        full_range_liquidity_amm_pool_positions: finalized_bundle.positions,
+        point_distributions: finalized_bundle.distributions,
+        point_distribution_snapshots: finalized_bundle.distribution_snapshots,
+        usd_tvl,
+    })
+}
+
+async fn fetch_full_range_amm_pool_liquidity_positions_and_data(
+    data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
+    block: BlockNumberAndTimestamp,
+    last_accrued_at: NaiveDateTime,
+    pool_id: AmmPoolId,
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
+    weight_target_token: Option<Address>,
+) -> anyhow::Result<(
+    FullRangeAmmPoolPositionWeightData,
+    Positions<FullRangeAmmPoolPositionWeightData, FullRangeLiquidityAmmPoolPosition>,
+)> {
+    let (amm_pool, raw_positions) = try_join!(
+        data_source.fetch_full_range_pool_at_block(block.number, pool_id),
+        data_source.fetch_full_range_positions_at_block(block.number, pool_id)
+    )?;
+
+    let data = FullRangeAmmPoolPositionWeightData {
+        amm_pool,
+        resolved_token_prices: resolved_token_prices.clone(),
+        weight_target_token,
+    };
+
+    let mut positions = Positions::<
+        FullRangeAmmPoolPositionWeightData,
+        FullRangeLiquidityAmmPoolPosition,
+    >::default();
+
+    for (_, position) in raw_positions.standalone.into_iter() {
+        positions.insert_base_position(FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
+            position.owner,
+            last_accrued_at,
+            position.virtual_weight(),
+            position.tokenized_vault_id,
+            &data,
+        )?);
+    }
+
+    for tokenized_vault in raw_positions.tokenized_vaults.into_values() {
+        for position in tokenized_vault.underlying_positions_iter() {
+            positions.insert_base_position(
+                FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
+                    position.owner,
+                    last_accrued_at,
+                    position.virtual_weight(),
+                    position.tokenized_vault_id.clone(),
+                    &data,
+                )?,
+            );
+        }
+
+        for position in tokenized_vault.positions_iter() {
+            positions.insert_tokenized_vault_position(
+                position.owner,
+                last_accrued_at,
+                None,
+                None,
+                position.shares,
+                position.vault_id.clone(),
+            )?;
+        }
+    }
+
+    Ok((data, positions))
+}
+
+pub fn merge_positions_snapshot(
+    previous: &mut FullRangeLiquidityAmmPoolPositions,
+    next: FullRangeLiquidityAmmPoolPositions,
+) {
+    let next_ids: HashSet<Bytes> = next.standalone.keys().cloned().collect();
+    for (id, new) in next.standalone {
+        match previous.standalone.get_mut(&id) {
+            Some(old) => old.liquidity = new.liquidity,
+            None => {
+                previous.standalone.insert(id, new);
+            }
+        }
+    }
+    for (id, old) in &mut previous.standalone {
+        if !next_ids.contains(id) {
+            old.fully_reset();
+        }
+    }
+
+    let next_vaults: HashSet<Bytes> = next.tokenized_vaults.keys().cloned().collect();
+    for (vault_id, new_vault) in next.tokenized_vaults {
+        let entry = previous.tokenized_vaults.entry(vault_id).or_default();
+
+        let next_underlying: HashSet<Bytes> =
+            new_vault.underlying_positions.keys().cloned().collect();
+        for (id, new) in new_vault.underlying_positions {
+            match entry.underlying_positions.get_mut(&id) {
+                Some(old) => old.liquidity = new.liquidity,
+                None => {
+                    entry.underlying_positions.insert(id, new);
+                }
+            }
+        }
+        for (id, old) in entry.underlying_positions.iter_mut() {
+            if !next_underlying.contains(id) {
+                old.fully_reset();
+            }
+        }
+
+        let next_positions: HashSet<Address> = new_vault.positions.keys().cloned().collect();
+        for (owner, new) in new_vault.positions {
+            match entry.positions.get_mut(&owner) {
+                Some(old) => old.shares = new.shares,
+                None => {
+                    entry.positions.insert(owner, new);
+                }
+            }
+        }
+        for (owner, old) in entry.positions.iter_mut() {
+            if !next_positions.contains(owner) {
+                old.shares = U256::ZERO;
+            }
+        }
+    }
+
+    for (vault_id, vault) in previous.tokenized_vaults.iter_mut() {
+        if !next_vaults.contains(vault_id) {
+            for (_, pos) in vault.underlying_positions.iter_mut() {
+                pos.fully_reset();
+            }
+            for (_, pos) in vault.positions.iter_mut() {
+                pos.shares = U256::ZERO;
+            }
+        }
+    }
 }
