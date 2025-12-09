@@ -482,7 +482,10 @@ pub fn merge_positions_snapshot(
     let next_ids: HashSet<Bytes> = next.standalone.keys().cloned().collect();
     for (id, new) in next.standalone {
         match previous.standalone.get_mut(&id) {
-            Some(old) => old.liquidity = new.liquidity,
+            Some(old) => {
+                old.base.owner = new.base.owner;
+                old.liquidity = new.liquidity;
+            }
             None => {
                 previous.standalone.insert(id, new);
             }
@@ -502,7 +505,10 @@ pub fn merge_positions_snapshot(
             new_vault.underlying_positions.keys().cloned().collect();
         for (id, new) in new_vault.underlying_positions {
             match entry.underlying_positions.get_mut(&id) {
-                Some(old) => old.liquidity = new.liquidity,
+                Some(old) => {
+                    old.base.owner = new.base.owner;
+                    old.liquidity = new.liquidity;
+                }
                 None => {
                     entry.underlying_positions.insert(id, new);
                 }
@@ -517,7 +523,10 @@ pub fn merge_positions_snapshot(
         let next_positions: HashSet<Address> = new_vault.positions.keys().cloned().collect();
         for (owner, new) in new_vault.positions {
             match entry.positions.get_mut(&owner) {
-                Some(old) => old.shares = new.shares,
+                Some(old) => {
+                    old.base.owner = new.base.owner;
+                    old.shares = new.shares;
+                }
                 None => {
                     entry.positions.insert(owner, new);
                 }

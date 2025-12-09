@@ -1399,6 +1399,7 @@ impl Queryable for Db {
             weights: Vec<f64>,
             minimum_weights: Vec<f64>,
             liquidities: Vec<U256>,
+            tokenized_vault_ids: Vec<Option<&'a [u8]>>,
         }
 
         let (full_range_liquidity_amm_pool_positions, full_range_tokenized_vault_positions) =
@@ -1416,6 +1417,7 @@ impl Queryable for Db {
                     weights: vec![],
                     minimum_weights: vec![],
                     liquidities: vec![],
+                    tokenized_vault_ids: vec![],
                 },
                 |mut acc, position| {
                     acc.ids.push(&position.base.id);
@@ -1424,6 +1426,8 @@ impl Queryable for Db {
                     acc.weights.push(position.base.weight);
                     acc.minimum_weights.push(position.base.minimum_weight);
                     acc.liquidities.push(position.liquidity);
+                    acc.tokenized_vault_ids
+                        .push(position.base.tokenized_vault_id.as_ref().map(|id| &*id.0));
 
                     acc
                 },
@@ -1440,7 +1444,8 @@ impl Queryable for Db {
                         last_accrued_at,
                         weight,
                         minimum_weight,
-                        liquidity
+                        liquidity,
+                        tokenized_vault_id
                     )
                     SELECT
                         $1,
@@ -1451,14 +1456,16 @@ impl Queryable for Db {
                         last_accrued_at,
                         weight,
                         minimum_weight,
-                        liquidity
+                        liquidity,
+                        tokenized_vault_id
                     FROM UNNEST (
                         $4::BYTEA[],
                         $5::BYTEA[],
                         $6::TIMESTAMP[],
                         $7::DOUBLE PRECISION[],
                         $8::DOUBLE PRECISION[],
-                        $9::NUMERIC[]
+                        $9::NUMERIC[],
+                        $10::BYTEA[]
                     )
                     AS t(
                         id,
@@ -1466,7 +1473,8 @@ impl Queryable for Db {
                         last_accrued_at,
                         weight,
                         minimum_weight,
-                        liquidity
+                        liquidity,
+                        tokenized_vault_id
                     )
                     ON CONFLICT (chain_type, chain_id, campaign_id, id)
                     DO UPDATE SET
@@ -1485,6 +1493,7 @@ impl Queryable for Db {
                         &params.weights,
                         &params.minimum_weights,
                         &params.liquidities,
+                        &params.tokenized_vault_ids,
                     ],
                 )
                 .await
