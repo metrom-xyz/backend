@@ -1045,6 +1045,43 @@ impl Queryable for Db {
             })
         }
 
+        let rows = self
+            .0
+            .get()
+            .await?
+            .query_typed(
+                "SELECT
+                    owner,
+                    last_accrued_at,
+                    weight,
+                    minimum_weight,
+                    shares,
+                    vault_id
+                FROM tokenized_vault_positions
+                WHERE chain_type = $1
+                    AND chain_id = $2
+                    AND campaign_id = $3",
+                &[
+                    (&chain_type, Type::VARCHAR),
+                    (&chain_id, Type::INT4),
+                    (&campaign_id, Type::INT4),
+                ],
+            )
+            .await?;
+
+        for row in rows.into_iter() {
+            let tokenized_vault_id: Vec<u8> = row.try_get("vault_id")?;
+
+            positions.insert_tokenized_vault_position(
+                row.try_get("owner")?,
+                row.try_get("last_accrued_at")?,
+                Some(row.try_get("weight")?),
+                Some(row.try_get("minimum_weight")?),
+                row.try_get("shares")?,
+                Bytes::from(tokenized_vault_id),
+            )?;
+        }
+
         Ok(Some((amm_pool, positions)))
     }
 
