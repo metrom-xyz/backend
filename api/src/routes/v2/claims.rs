@@ -211,7 +211,10 @@ pub async fn get_reimbursements(
                 .map_ok(|ids| {
                     ids.into_iter()
                         .map(|id| (*context_chain_type, *chain_id, id))
-                }),
+                })
+                .map_err(move |err| anyhow::anyhow!(
+                    "Could not fetch campaign ids by owner in chain with type {context_chain_type} and id {chain_id}: {err:?}"
+                )),
             );
         }
     }
