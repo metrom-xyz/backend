@@ -379,7 +379,7 @@ async fn process_no_events_campaign(
 
         let (positions, _) = distributor.positions_with_data_mut();
 
-        merge_positions_snapshot(positions, new_positions);
+        merge_positions_snapshot(positions, new_positions, &data, block.timestamp)?;
 
         distributor.set_data(data);
         distributor.distribute_points(new_updated_at)?;
@@ -491,11 +491,20 @@ async fn fetch_concentrated_amm_pool_liquidity_positions_and_data(
 pub fn merge_positions_snapshot(
     previous: &mut ConcentratedLiquidityAmmPoolPositions,
     next: ConcentratedLiquidityAmmPoolPositions,
-) {
+    data: &ConcentratedAmmPoolPositionWeightData,
+    next_snapshot_timestamp: NaiveDateTime,
+) -> anyhow::Result<()> {
     let next_ids: HashSet<Bytes> = next.standalone.keys().cloned().collect();
     for (id, new) in next.standalone {
         match previous.standalone.get_mut(&id) {
-            Some(old) => old.liquidity = new.liquidity,
+            Some(updated) => {
+                updated.base.owner = new.base.owner;
+
+                let new_liquidity_signed: I256 = new.liquidity.try_into()?;
+                let old_liquidity_signed: I256 = updated.liquidity.try_into()?;
+                let delta = new_liquidity_signed - old_liquidity_signed;
+                updated.update_weight(Some(delta), next_snapshot_timestamp, data)?;
+            }
             None => {
                 previous.standalone.insert(id, new);
             }
@@ -515,7 +524,14 @@ pub fn merge_positions_snapshot(
             new_vault.underlying_positions.keys().cloned().collect();
         for (id, new) in new_vault.underlying_positions {
             match entry.underlying_positions.get_mut(&id) {
-                Some(old) => old.liquidity = new.liquidity,
+                Some(updated) => {
+                    updated.base.owner = new.base.owner;
+
+                    let new_liquidity_signed: I256 = new.liquidity.try_into()?;
+                    let old_liquidity_signed: I256 = updated.liquidity.try_into()?;
+                    let delta = new_liquidity_signed - old_liquidity_signed;
+                    updated.update_weight(Some(delta), next_snapshot_timestamp, data)?;
+                }
                 None => {
                     entry.underlying_positions.insert(id, new);
                 }
@@ -553,4 +569,6 @@ pub fn merge_positions_snapshot(
             }
         }
     }
+
+    Ok(())
 }

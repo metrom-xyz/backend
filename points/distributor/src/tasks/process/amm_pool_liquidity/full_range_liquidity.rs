@@ -381,7 +381,7 @@ async fn process_no_events_campaign(
 
         let (positions, _) = distributor.positions_with_data_mut();
 
-        merge_positions_snapshot(positions, new_positions);
+        merge_positions_snapshot(positions, new_positions, &data, block.timestamp)?;
 
         distributor.set_data(data);
         distributor.distribute_points(new_updated_at)?;
@@ -478,13 +478,28 @@ async fn fetch_full_range_amm_pool_liquidity_positions_and_data(
 pub fn merge_positions_snapshot(
     previous: &mut FullRangeLiquidityAmmPoolPositions,
     next: FullRangeLiquidityAmmPoolPositions,
-) {
+    data: &FullRangeAmmPoolPositionWeightData,
+    next_snapshot_timestamp: NaiveDateTime,
+) -> anyhow::Result<()> {
     let next_ids: HashSet<Bytes> = next.standalone.keys().cloned().collect();
     for (id, new) in next.standalone {
         match previous.standalone.get_mut(&id) {
-            Some(old) => {
-                old.base.owner = new.base.owner;
-                old.liquidity = new.liquidity;
+            Some(updated) => {
+                updated.base.owner = new.base.owner;
+                updated.liquidity = new.liquidity;
+
+                let previous_weight = updated.base.weight;
+
+                updated.base.weight = full_range_amm_pool_position_weight(updated, data)?;
+
+                if previous_weight == 0.0 && updated.base.weight > 0.0 {
+                    // the position is now ready to accrue points
+                    // again, let's reset every counter
+                    updated.base.minimum_weight = updated.base.weight;
+                    updated.base.last_accrued_at = next_snapshot_timestamp;
+                } else if updated.base.weight < updated.base.minimum_weight {
+                    updated.base.minimum_weight = updated.base.weight;
+                }
             }
             None => {
                 previous.standalone.insert(id, new);
@@ -505,9 +520,22 @@ pub fn merge_positions_snapshot(
             new_vault.underlying_positions.keys().cloned().collect();
         for (id, new) in new_vault.underlying_positions {
             match entry.underlying_positions.get_mut(&id) {
-                Some(old) => {
-                    old.base.owner = new.base.owner;
-                    old.liquidity = new.liquidity;
+                Some(updated) => {
+                    updated.base.owner = new.base.owner;
+                    updated.liquidity = new.liquidity;
+
+                    let previous_weight = updated.base.weight;
+
+                    updated.base.weight = full_range_amm_pool_position_weight(updated, data)?;
+
+                    if previous_weight == 0.0 && updated.base.weight > 0.0 {
+                        // the position is now ready to accrue points
+                        // again, let's reset every counter
+                        updated.base.minimum_weight = updated.base.weight;
+                        updated.base.last_accrued_at = next_snapshot_timestamp;
+                    } else if updated.base.weight < updated.base.minimum_weight {
+                        updated.base.minimum_weight = updated.base.weight;
+                    }
                 }
                 None => {
                     entry.underlying_positions.insert(id, new);
@@ -549,4 +577,6 @@ pub fn merge_positions_snapshot(
             }
         }
     }
+
+    Ok(())
 }
