@@ -4,6 +4,7 @@ use std::{
     time::Duration,
 };
 
+use alloy::primitives::address;
 use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
@@ -17,6 +18,9 @@ use warp::reject::Rejection;
 use crate::resolvers::{coingecko::CoingeckoResolver, defillama::DefiLlamaResolver};
 
 use super::utils::resolve_priceable_pool_token_prices;
+
+const OPRO_BASE_TOKEN_ADDRESS: Address =
+    Address::B160(address!("2924fF6Be6eBBcdB7ff251CddA4563069b1AA931"));
 
 pub struct PricesResolver {
     chain_type: ChainType,
@@ -85,7 +89,12 @@ impl PricesResolver {
 
         let mut unresolved_addresses = vec![];
         for address in addresses.into_iter() {
-            if let Some(cached_price) = self.cache.get(&address).await {
+            // TODO: this is a special hardcoding to allow Hydrex to create test, mocked campaigns
+            // using their dummy oPRO tokens. As soon as these campaigns end, this condition should
+            // be removed too
+            if address == OPRO_BASE_TOKEN_ADDRESS {
+                resolved.insert(address, 0.000001);
+            } else if let Some(cached_price) = self.cache.get(&address).await {
                 resolved.insert(address, cached_price);
             } else {
                 unresolved_addresses.push(address);
