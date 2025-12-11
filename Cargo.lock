@@ -4835,6 +4835,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "metrom-aptos-hyperion-indexer"
+version = "0.1.0"
+dependencies = [
+ "alloy",
+ "anyhow",
+ "aptos-indexer-processor-sdk 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2)",
+ "async-trait",
+ "chrono",
+ "deadpool-postgres",
+ "metrom-aptos-indexer-sdk",
+ "metrom-chain-adapter-client",
+ "metrom-commons",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+ "tracing",
+]
+
+[[package]]
 name = "metrom-aptos-indexer"
 version = "1.9.4"
 dependencies = [
@@ -5160,7 +5180,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-server"
-version = "2.61.2"
+version = "2.61.3"
 dependencies = [
  "alloy",
  "anyhow",
