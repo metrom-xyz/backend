@@ -93,7 +93,7 @@ impl PricesResolver {
             // using their dummy oPRO tokens. As soon as these campaigns end, this condition should
             // be removed too
             if address == OPRO_BASE_TOKEN_ADDRESS {
-                resolved.insert(address, 0.000001);
+                resolved.insert(address, 0.0000000001);
             } else if let Some(cached_price) = self.cache.get(&address).await {
                 resolved.insert(address, cached_price);
             } else {
