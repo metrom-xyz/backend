@@ -1,0 +1,12 @@
+chain_adapter_url: http://localhost:1000
+db:
+  connection_string: postgresql://postgres:@localhost:5432/example
+  pool_size: 1
+health_check_port: 8085
+indexers:
+  mainnet:
+    address: "0x39ddcd9e1a39fa14f25e3f9ec8a86074d05cc0881cbf667df8a6ee70942016fb"
+    indexer_grpc_data_service_address: "https://grpc.mainnet.aptoslabs.com:443"
+    auth_token: "AUTH_TOKEN"
+    request_name_header: "metrom-events-processor"
+    starting_version: 0

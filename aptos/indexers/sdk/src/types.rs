@@ -1,5 +1,6 @@
 use aptos_indexer_processor_sdk::{
-    aptos_indexer_transaction_stream::TransactionStreamConfig, aptos_protos::transaction::v1::Event,
+    aptos_indexer_transaction_stream::TransactionStreamConfig,
+    aptos_protos::transaction::v1::{Event, WriteSetChange},
 };
 use chrono::NaiveDateTime;
 use metrom_commons::types::{address::Address, serde::SerdeB256};
@@ -31,6 +32,7 @@ pub struct ProcessableTransaction {
     pub block_number: u64,
     pub sender: Address,
     pub events: Vec<Event>,
+    pub changes: Vec<WriteSetChange>,
 }
 
 pub struct EventHandlerContext<D: AptosIndexerDb, A> {

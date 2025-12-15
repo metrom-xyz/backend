@@ -56,3 +56,11 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
       POSTGRES_DB: aptos-layer-zero-indexer
+  aptos-hyperion-indexer-pg:
+    image: postgres:latest
+    ports:
+      - 55440:5432
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: aptos-hyperion-indexer

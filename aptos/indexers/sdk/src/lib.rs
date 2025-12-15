@@ -122,6 +122,11 @@ where
                             .parse()
                             .context("Could not parse transaction sender")?;
 
+                        let changes = transaction
+                            .info
+                            .context("Could not get transaction info")?
+                            .changes;
+
                         let timestamp = transaction.timestamp.with_context(|| {
                             format!(
                                 "No timestamp for transaction with version {}",
@@ -143,6 +148,7 @@ where
                             block_number: transaction.block_height,
                             sender,
                             events: user_transaction_data.events,
+                            changes,
                         });
                     };
                 }

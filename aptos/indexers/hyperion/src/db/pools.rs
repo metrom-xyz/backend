@@ -1,0 +1,173 @@
+use std::sync::Arc;
+
+use alloy::primitives::{B256, U64, U256};
+use anyhow::Context;
+use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
+use metrom_chain_adapter_client::ChainAdapterClient;
+use metrom_commons::types::address::Address;
+
+use super::Db;
+
+pub struct PoolToken {
+    pub tvl: U256,
+}
+
+pub struct Pool {
+    pub id: B256,
+    pub token_a: PoolToken,
+    pub token_b: PoolToken,
+    pub tick: i32,
+    pub sqrt_price_x96: U256,
+    pub liquidity: U256,
+}
+
+impl Db {
+    #[allow(clippy::too_many_arguments)]
+    pub async fn insert_pool(
+        &self,
+        chain_id: i32,
+        transaction: &ProcessableTransaction,
+        chain_adapter_client: Arc<ChainAdapterClient>,
+        id: B256,
+        token_a: Address,
+        token_b: Address,
+        fee: U64,
+        tick: i32,
+        sqrt_price_x96: U256,
+    ) -> anyhow::Result<()> {
+        self.ensure_tokens_exist(chain_adapter_client, chain_id, vec![token_a, token_b])
+            .await
+            .context("Could not ensure token a and b exist in the database")?;
+
+        self.pool
+            .get()
+            .await?
+            .execute(
+                "INSERT INTO pools(chain_id, id, token_a, token_b, fee)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT DO NOTHING",
+                &[&chain_id, &id, &token_a, &token_b, &fee],
+            )
+            .await?;
+
+        self.pool
+            .get()
+            .await?
+            .execute(
+                "INSERT INTO pool_versions(
+                    chain_id,
+                    pool_id,
+                    block_number,
+                    token_a_tvl,
+                    token_b_tvl,
+                    tick,
+                    sqrt_price_x96,
+                    liquidity
+                ) VALUES ($1, $2, $3, 0, 0, $4, $5, 0)
+                ON CONFLICT DO NOTHING",
+                &[
+                    &chain_id,
+                    &id,
+                    &native_u64_to_wrapped_u64(transaction.block_number)?,
+                    &tick,
+                    &sqrt_price_x96,
+                ],
+            )
+            .await?;
+
+        Ok(())
+    }
+
+    pub async fn get_pool_or_throw(&self, chain_id: i32, id: B256) -> anyhow::Result<Pool> {
+        let row = self
+            .pool
+            .get()
+            .await?
+            .query_opt(
+                "SELECT
+                    token_a_tvl,
+                    token_b_tvl,
+                    tick,
+                    sqrt_price_x96,
+                    liquidity
+                FROM pool_versions
+                WHERE chain_id = $1 AND pool_id = $2
+                ORDER BY block_number DESC
+                LIMIT 1",
+                &[&chain_id, &id],
+            )
+            .await?;
+
+        let row = match row {
+            Some(row) => row,
+            None => {
+                anyhow::bail!(
+                    "Could not find pool in chain with id {chain_id} with id {id} in the database"
+                );
+            }
+        };
+
+        Ok(Pool {
+            id,
+            token_a: PoolToken {
+                tvl: row.try_get("token_a_tvl")?,
+            },
+            token_b: PoolToken {
+                tvl: row.try_get("token_b_tvl")?,
+            },
+            tick: row.try_get("tick")?,
+            sqrt_price_x96: row.try_get("sqrt_price_x96")?,
+            liquidity: row.try_get("liquidity")?,
+        })
+    }
+
+    pub async fn update_pool(
+        &self,
+        chain_id: i32,
+        transaction: &ProcessableTransaction,
+        pool: Pool,
+    ) -> anyhow::Result<()> {
+        self.pool
+            .get()
+            .await?
+            .execute(
+                "INSERT INTO pool_versions(
+                    chain_id,
+                    pool_id,
+                    block_number,
+                    token_a_tvl,
+                    token_b_tvl,
+                    tick,
+                    sqrt_price_x96,
+                    liquidity
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                ON CONFLICT (chain_id, pool_id, block_number)
+                DO UPDATE
+                SET
+                    token_a_tvl = EXCLUDED.token_a_tvl,
+                    token_b_tvl = EXCLUDED.token_b_tvl,
+                    tick = EXCLUDED.tick,
+                    sqrt_price_x96 = EXCLUDED.sqrt_price_x96,
+                    liquidity = EXCLUDED.liquidity",
+                &[
+                    &chain_id,
+                    &pool.id,
+                    &native_u64_to_wrapped_u64(transaction.block_number)?,
+                    &pool.token_a.tvl,
+                    &pool.token_b.tvl,
+                    &pool.tick,
+                    &pool.sqrt_price_x96,
+                    &pool.liquidity,
+                ],
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not update pool with id {} in chain with id {}",
+                    pool.id, chain_id
+                )
+            })?;
+
+        Ok(())
+    }
+}
