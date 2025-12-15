@@ -323,9 +323,10 @@ impl TurtleApiClient {
                 ..Default::default()
             });
 
-            entry.campaigns.total += 1;
+            let entry = entry.campaigns.entry(ChainType::Evm).or_default();
+            entry.total += 1;
             if !bundle.opportunity.deposit_disabled {
-                entry.campaigns.active += 1;
+                entry.active += 1;
             }
         }
 

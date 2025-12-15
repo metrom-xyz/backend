@@ -1,7 +1,7 @@
 mod points;
 mod rewards;
 
-use std::str::FromStr;
+use std::{collections::HashMap, str::FromStr};
 
 use alloy::{
     hex::ToHexExt,
@@ -198,7 +198,7 @@ impl Db {
     pub async fn count_campaigns_by_protocol(
         &self,
         protocol: String,
-    ) -> anyhow::Result<CountedCampaigns> {
+    ) -> anyhow::Result<HashMap<ChainType, CountedCampaigns>> {
         let metronome_campaigns = self
             .count_metronome_campaigns_by_protocol(protocol.clone())
             .await
@@ -219,22 +219,30 @@ impl Db {
                 )
             })?;
 
-        Ok(CountedCampaigns {
-            total: metronome_campaigns.total + points_distributor_campaigns.total,
-            active: metronome_campaigns.active + points_distributor_campaigns.active,
-        })
+        let mut out = metronome_campaigns;
+        for (chain_type, counts) in points_distributor_campaigns {
+            out.entry(chain_type)
+                .and_modify(|c| {
+                    c.active += counts.active;
+                    c.total += counts.total;
+                })
+                .or_insert(counts);
+        }
+
+        Ok(out)
     }
 
     async fn count_metronome_campaigns_by_protocol(
         &self,
         protocol: String,
-    ) -> anyhow::Result<CountedCampaigns> {
-        let row = self
+    ) -> anyhow::Result<HashMap<ChainType, CountedCampaigns>> {
+        let rows = self
             .metronome
             .get()
             .await?
-            .query_one(
+            .query_typed(
                 "SELECT
+                    c.chain_type,
                     COUNT(*) as total_items,
                     COUNT(*) FILTER (WHERE c.\"from\" <= NOW() AND c.\"to\" >= NOW()) AS active_items
                 FROM campaigns c
@@ -242,45 +250,64 @@ impl Db {
                         AND c.chain_id = t.chain_id
                         AND c.id = t.campaign_id
                 WHERE c.valid = TRUE
-                    AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = $1",
-                &[&protocol],
+                    AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = $1
+                GROUP BY c.chain_type",
+                &[(&protocol, Type::VARCHAR)],
             )
             .await
             .with_context(|| {
                 format!("Could not count Metronome campaigns for protocol {protocol}")
             })?;
 
-        Ok(CountedCampaigns {
-            total: row.try_get("total_items").unwrap_or(0),
-            active: row.try_get("active_items").unwrap_or(0),
-        })
+        let mut out = HashMap::new();
+        for row in rows {
+            out.insert(
+                row.try_get("chain_type")?,
+                CountedCampaigns {
+                    total: row.try_get("total_items").unwrap_or(0),
+                    active: row.try_get("active_items").unwrap_or(0),
+                },
+            );
+        }
+
+        Ok(out)
     }
 
     async fn count_points_distributor_campaigns_by_protocol(
         &self,
         protocol: String,
-    ) -> anyhow::Result<CountedCampaigns> {
-        let row = self
+    ) -> anyhow::Result<HashMap<ChainType, CountedCampaigns>> {
+        let rows = self
             .points_distributor
             .get()
             .await?
-            .query_one(
+            .query_typed(
                 "SELECT
-                COUNT(*) as total_items,
-                COUNT(*) FILTER (WHERE c.\"from\" <= NOW() AND c.\"to\" >= NOW()) AS active_items
-            FROM campaigns c
-            WHERE c.brand = $1",
-                &[&protocol],
+                    chain_type,
+                    COUNT(*) as total_items,
+                    COUNT(*) FILTER (WHERE c.\"from\" <= NOW() AND c.\"to\" >= NOW()) AS active_items
+                FROM campaigns c
+                WHERE c.brand = $1
+                GROUP BY c.chain_type",
+                &[(&protocol, Type::VARCHAR)],
             )
             .await
             .with_context(|| {
                 format!("Could not count points distributor campaigns for protocol {protocol}")
             })?;
 
-        Ok(CountedCampaigns {
-            total: row.try_get("total_items").unwrap_or(0),
-            active: row.try_get("active_items").unwrap_or(0),
-        })
+        let mut out = HashMap::new();
+        for row in rows {
+            out.insert(
+                row.try_get("chain_type")?,
+                CountedCampaigns {
+                    total: row.try_get("total_items").unwrap_or(0),
+                    active: row.try_get("active_items").unwrap_or(0),
+                },
+            );
+        }
+
+        Ok(out)
     }
 
     pub async fn get_campaign_by_id(

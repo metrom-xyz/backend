@@ -1,7 +1,7 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
-use metrom_commons::unwrap_or_api_error;
+use metrom_commons::{types::chain_type::ChainType, unwrap_or_api_error};
 use reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -15,7 +15,7 @@ pub struct Project {
     /// The project's slug
     pub slug: String,
     /// The campaigns count metadata
-    pub campaigns: CountedCampaigns,
+    pub campaigns: HashMap<ChainType, CountedCampaigns>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -79,8 +79,6 @@ pub async fn get_projects(call_context: Arc<CallContext>) -> Result<impl Reply, 
             campaigns: count,
         });
     }
-
-    projects.sort_by(|a, b| b.campaigns.total.cmp(&a.campaigns.total));
 
     Ok(warp::reply::json(&GetProjectsResponse { projects }))
 }
