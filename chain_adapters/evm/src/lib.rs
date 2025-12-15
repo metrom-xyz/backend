@@ -79,10 +79,7 @@ pub async fn start() {
             db.clone(),
             updater_wallet,
             metrom.clone(),
-            chain_config
-                .transactions_manager
-                .force_legacy
-                .unwrap_or(false),
+            chain_config.transactions_manager.transaction_type,
             chain_config
                 .transactions_manager
                 .max_campaign_updates_per_transaction,

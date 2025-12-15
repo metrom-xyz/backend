@@ -18,8 +18,16 @@ pub struct RpcConfig {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TransactionType {
+    Legacy,
+    Eip1557,
+    SagaEvm,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct TransactionsManagerConfig {
-    pub force_legacy: Option<bool>,
+    pub transaction_type: TransactionType,
     pub refresh_schedule: String,
     pub min_resubmission_time_seconds: i64,
     pub max_campaign_updates_per_transaction: usize,

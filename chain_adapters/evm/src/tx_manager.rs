@@ -17,6 +17,7 @@ use tokio::sync::Mutex;
 use tracing::Instrument;
 
 use crate::types::{
+    config::TransactionType,
     contracts::{
         Metrom::{
             DistributeRewardsBundle as ContractDistributeRewardsBundle,
@@ -36,7 +37,7 @@ pub struct TransactionsManager {
     db: Arc<Db>,
     updater_wallet: EthereumWallet,
     metrom: Arc<MetromClient>,
-    force_legacy: bool,
+    transaction_type: TransactionType,
     max_campaign_updates_per_transaction: usize,
     min_resubmission_time_seconds: i64,
     min_confirmations: u64,
@@ -49,7 +50,7 @@ impl TransactionsManager {
         db: Arc<Db>,
         updater_wallet: EthereumWallet,
         metrom: Arc<MetromClient>,
-        force_legacy: bool,
+        transaction_type: TransactionType,
         max_campaign_updates_per_transaction: usize,
         min_resubmission_time_seconds: i64,
         min_confirmations: u64,
@@ -60,7 +61,7 @@ impl TransactionsManager {
             db,
             updater_wallet,
             metrom,
-            force_legacy,
+            transaction_type,
             max_campaign_updates_per_transaction,
             min_resubmission_time_seconds,
             min_confirmations,
@@ -303,18 +304,23 @@ impl TransactionsManager {
                     .context("Could not estimate the required transaction gas using the blockchain provider")?,
             );
 
-            if self.force_legacy {
-                transaction.set_gas_price(provider.get_gas_price().await.context(
-                    "Could not get the current gas price using the blockchain provider",
-                )?);
-            } else {
-                let estimate = provider
-                    .estimate_eip1559_fees()
-                    .await
-                    .context("Could not estimate EIP-1559 fees unsing the blockchain provider")?;
-                transaction.set_max_fee_per_gas(estimate.max_fee_per_gas);
-                transaction.set_max_priority_fee_per_gas(estimate.max_priority_fee_per_gas);
-            }
+            match self.transaction_type {
+                TransactionType::Legacy => {
+                    transaction.set_gas_price(provider.get_gas_price().await.context(
+                        "Could not get the current gas price using the blockchain provider",
+                    )?);
+                }
+                TransactionType::Eip1557 => {
+                    let estimate = provider.estimate_eip1559_fees().await.context(
+                        "Could not estimate EIP-1559 fees unsing the blockchain provider",
+                    )?;
+                    transaction.set_max_fee_per_gas(estimate.max_fee_per_gas);
+                    transaction.set_max_priority_fee_per_gas(estimate.max_priority_fee_per_gas);
+                }
+                TransactionType::SagaEvm => {
+                    transaction.set_gas_price(0);
+                }
+            };
 
             let filled_transaction = &provider.fill(transaction).await?;
             let filled_transaction = filled_transaction
@@ -550,7 +556,7 @@ mod test {
             Arc::new(db),
             updater_wallet,
             Arc::new(metrom),
-            false,
+            TransactionType::Eip1557,
             1,
             0,
             0,
@@ -573,7 +579,7 @@ mod test {
             Arc::new(db),
             updater_wallet,
             Arc::new(metrom),
-            false,
+            TransactionType::Eip1557,
             1,
             0,
             0,
@@ -615,7 +621,7 @@ mod test {
             Arc::new(db),
             updater_wallet,
             Arc::new(metrom),
-            false,
+            TransactionType::Eip1557,
             1,
             0,
             0,
@@ -680,7 +686,7 @@ mod test {
             Arc::new(db),
             updater_wallet,
             Arc::new(metrom),
-            false,
+            TransactionType::Eip1557,
             1,
             0,
             10,
@@ -728,7 +734,7 @@ mod test {
             Arc::new(db),
             updater_wallet,
             Arc::new(metrom),
-            false,
+            TransactionType::Eip1557,
             1,
             0,
             min_confirmations,
@@ -786,7 +792,7 @@ mod test {
             Arc::new(db),
             updater_wallet,
             Arc::new(metrom),
-            false,
+            TransactionType::Eip1557,
             1,
             0,
             min_confirmations,
@@ -882,7 +888,7 @@ mod test {
             Arc::new(db),
             updater_wallet,
             Arc::new(metrom),
-            true,
+            TransactionType::Legacy,
             1,
             0,
             0,
@@ -984,7 +990,7 @@ mod test {
             Arc::new(db),
             updater_wallet,
             Arc::new(metrom),
-            false,
+            TransactionType::Eip1557,
             1,
             0,
             0,
@@ -1028,7 +1034,7 @@ mod test {
             Arc::new(db),
             updater_wallet,
             Arc::new(metrom),
-            false,
+            TransactionType::Eip1557,
             1,
             100000,
             0,
@@ -1112,7 +1118,7 @@ mod test {
             Arc::new(db),
             updater_wallet,
             Arc::new(metrom),
-            false,
+            TransactionType::Eip1557,
             1,
             100000,
             0,
