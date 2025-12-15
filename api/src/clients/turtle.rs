@@ -100,7 +100,7 @@ pub struct TurtleApiClient {
     supported_chains: Vec<i32>,
     supported_products: Vec<String>,
     all_opportunities_cache: Cache<u8, Vec<OpportunityBundle>>,
-    all_campaigns_cache: Cache<u8, PaginatedCampaigns>,
+    all_campaigns_cache: Cache<u8, Vec<Campaign>>,
     single_campaigns_cache: Cache<String, Campaign>,
 }
 
@@ -183,7 +183,24 @@ impl TurtleApiClient {
         tvl_range: Option<(f64, f64)>,
     ) -> anyhow::Result<PaginatedCampaigns> {
         if let Some(campaigns) = self.all_campaigns_cache.get(&1).await {
-            return Ok(campaigns);
+            let mut filtered_campaigns = vec![];
+
+            for campaign in campaigns {
+                if self.filter_campaign(
+                    &campaign,
+                    chain_types.as_ref(),
+                    chain_ids.as_ref(),
+                    statuses.as_ref(),
+                    tvl_range,
+                ) {
+                    filtered_campaigns.push(campaign);
+                }
+            }
+
+            return Ok(PaginatedCampaigns {
+                total_items: filtered_campaigns.len() as i64,
+                campaigns: filtered_campaigns,
+            });
         }
 
         let opportunities = self
@@ -191,7 +208,8 @@ impl TurtleApiClient {
             .await
             .context("Could not fetch all supported Turtle opportunities")?;
 
-        let mut campaigns = vec![];
+        let mut unfiltered_campaigns = vec![];
+        let mut filtered_campaigns = vec![];
         for bundle in opportunities {
             let opportunity_id = bundle.opportunity.id.clone();
             let product_id = bundle.product_id.clone();
@@ -208,19 +226,24 @@ impl TurtleApiClient {
                     format!(
                         "Could not process opportunity with id {opportunity_id} on product with id {product_id}"
                     )
-                })? && self.filter_campaign(&campaign, chain_types.as_ref(), chain_ids.as_ref(), statuses.as_ref(), tvl_range)
+                })?
             {
                 self.single_campaigns_cache.insert(campaign.id.clone(), campaign.clone()).await;
-                campaigns.push(campaign);
+                unfiltered_campaigns.push(campaign.clone());
+                if self.filter_campaign(&campaign, chain_types.as_ref(), chain_ids.as_ref(), statuses.as_ref(), tvl_range) {
+                    filtered_campaigns.push(campaign);
+                }
             }
         }
 
         let campaigns = PaginatedCampaigns {
-            total_items: campaigns.len() as i64,
-            campaigns,
+            total_items: filtered_campaigns.len() as i64,
+            campaigns: filtered_campaigns,
         };
 
-        self.all_campaigns_cache.insert(1, campaigns.clone()).await;
+        self.all_campaigns_cache
+            .insert(1, unfiltered_campaigns)
+            .await;
 
         Ok(campaigns)
     }
