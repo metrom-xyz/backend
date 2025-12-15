@@ -1,13 +1,13 @@
 use anyhow::Context;
-use metrom_commons::types::serde::SerdeB256;
+use metrom_commons::types::serde::SerdeAddress;
 use serde::Deserialize;
 
 use crate::{events::EventHandlerContext, types::EventTick};
 
 #[derive(Deserialize)]
 struct CreatePositionEventData {
-    pool_id: SerdeB256,
-    object_id: SerdeB256,
+    pool_id: SerdeAddress,
+    object_id: SerdeAddress,
     tick_lower: EventTick,
     tick_upper: EventTick,
 }

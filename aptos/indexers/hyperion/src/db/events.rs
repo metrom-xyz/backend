@@ -1,6 +1,7 @@
-use alloy::primitives::{B256, I256, U256};
+use alloy::primitives::{I256, U256};
 use anyhow::Context;
 use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::get_event_id};
+use metrom_commons::types::address::Address;
 
 use super::Db;
 
@@ -10,8 +11,8 @@ impl Db {
         chain_id: i32,
         transaction: &ProcessableTransaction,
         event_index: usize,
-        pool_id: B256,
-        position_id: B256,
+        pool_id: Address,
+        position_id: Address,
         delta: I256,
     ) -> anyhow::Result<()> {
         self.pool
@@ -53,7 +54,7 @@ impl Db {
         chain_id: i32,
         transaction: &ProcessableTransaction,
         event_index: usize,
-        pool_id: B256,
+        pool_id: Address,
         tick: i32,
         sqrt_price_x96: U256,
     ) -> anyhow::Result<()> {

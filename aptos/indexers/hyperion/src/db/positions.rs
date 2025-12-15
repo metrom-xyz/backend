@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use alloy::primitives::{B256, U256};
+use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_aptos_indexer_sdk::{
@@ -12,7 +12,7 @@ use metrom_commons::types::address::Address;
 use super::Db;
 
 pub struct Position {
-    pub id: B256,
+    pub id: Address,
     pub lower_tick: i32,
     pub upper_tick: i32,
     pub liquidity: U256,
@@ -23,8 +23,8 @@ impl Db {
         &self,
         chain_id: i32,
         transaction: &ProcessableTransaction,
-        pool_id: B256,
-        id: B256,
+        pool_id: Address,
+        id: Address,
         lower_tick: i32,
         upper_tick: i32,
     ) -> anyhow::Result<Position> {
@@ -100,7 +100,11 @@ impl Db {
         })
     }
 
-    pub async fn get_position_or_throw(&self, chain_id: i32, id: B256) -> anyhow::Result<Position> {
+    pub async fn get_position_or_throw(
+        &self,
+        chain_id: i32,
+        id: Address,
+    ) -> anyhow::Result<Position> {
         let row = self
             .pool
             .get()
@@ -138,7 +142,7 @@ impl Db {
         &self,
         chain_id: i32,
         transaction: &ProcessableTransaction,
-        pool_id: B256,
+        pool_id: Address,
         position: Position,
     ) -> anyhow::Result<()> {
         self.pool
@@ -208,7 +212,7 @@ impl Db {
         #[derive(Default)]
         struct UpdatePositionsParams {
             ids: Vec<Address>,
-            pool_ids: Vec<B256>,
+            pool_ids: Vec<Address>,
             owners: Vec<Address>,
             liquidities: Vec<U256>,
         }
@@ -216,8 +220,8 @@ impl Db {
         #[derive(Default)]
         struct InsertLiquidityTransfersParams {
             ids: Vec<Vec<u8>>,
-            pool_ids: Vec<B256>,
-            position_ids: Vec<B256>,
+            pool_ids: Vec<Address>,
+            position_ids: Vec<Address>,
             timestamps: Vec<NaiveDateTime>,
             froms: Vec<Address>,
             tos: Vec<Address>,

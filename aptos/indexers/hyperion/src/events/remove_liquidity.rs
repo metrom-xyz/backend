@@ -1,14 +1,14 @@
 use alloy::primitives::I256;
 use anyhow::Context;
-use metrom_commons::types::serde::{SerdeB256, SerdeU256};
+use metrom_commons::types::serde::{SerdeAddress, SerdeU256};
 use serde::Deserialize;
 
 use crate::{events::EventHandlerContext, types::EventTick};
 
 #[derive(Deserialize)]
 struct RemoveLiquidityData {
-    pool_id: SerdeB256,
-    object_id: SerdeB256,
+    pool_id: SerdeAddress,
+    object_id: SerdeAddress,
     burned_lp_amount: SerdeU256,
     pool_reserve_a: SerdeU256,
     pool_reserve_b: SerdeU256,

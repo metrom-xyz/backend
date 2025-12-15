@@ -1,12 +1,12 @@
 use anyhow::Context;
-use metrom_commons::types::serde::{SerdeB256, SerdeU256};
+use metrom_commons::types::serde::{SerdeAddress, SerdeU256};
 use serde::Deserialize;
 
 use crate::{events::EventHandlerContext, types::EventTick};
 
 #[derive(Deserialize)]
 struct SwapData {
-    pool_id: SerdeB256,
+    pool_id: SerdeAddress,
     pool_reserve_a: SerdeU256,
     pool_reserve_b: SerdeU256,
     current_tick: EventTick,

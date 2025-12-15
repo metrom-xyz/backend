@@ -1,12 +1,12 @@
 use anyhow::Context;
-use metrom_commons::types::serde::{SerdeAddress, SerdeB256, SerdeU64, SerdeU256};
+use metrom_commons::types::serde::{SerdeAddress, SerdeU64, SerdeU256};
 use serde::Deserialize;
 
 use crate::{events::EventHandlerContext, types::EventTick};
 
 #[derive(Deserialize)]
 struct Pool {
-    inner: SerdeB256,
+    inner: SerdeAddress,
 }
 
 #[derive(Deserialize)]

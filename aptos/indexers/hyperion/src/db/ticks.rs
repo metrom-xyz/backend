@@ -1,6 +1,7 @@
-use alloy::primitives::{B256, U256};
+use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
+use metrom_commons::types::address::Address;
 
 use super::Db;
 
@@ -15,7 +16,7 @@ impl Db {
         &self,
         chain_id: i32,
         transaction: &ProcessableTransaction,
-        pool_id: B256,
+        pool_id: Address,
         id: i32,
     ) -> anyhow::Result<Tick> {
         let mut connection = self.pool.get().await?;
@@ -83,7 +84,7 @@ impl Db {
         &self,
         chain_id: i32,
         transaction: &ProcessableTransaction,
-        pool_id: B256,
+        pool_id: Address,
         tick: Tick,
     ) -> anyhow::Result<()> {
         self.pool

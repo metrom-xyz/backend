@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use alloy::primitives::{B256, U64, U256};
+use alloy::primitives::{U64, U256};
 use anyhow::Context;
 use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_chain_adapter_client::ChainAdapterClient;
@@ -13,7 +13,7 @@ pub struct PoolToken {
 }
 
 pub struct Pool {
-    pub id: B256,
+    pub id: Address,
     pub token_a: PoolToken,
     pub token_b: PoolToken,
     pub tick: i32,
@@ -28,7 +28,7 @@ impl Db {
         chain_id: i32,
         transaction: &ProcessableTransaction,
         chain_adapter_client: Arc<ChainAdapterClient>,
-        id: B256,
+        id: Address,
         token_a: Address,
         token_b: Address,
         fee: U64,
@@ -78,7 +78,7 @@ impl Db {
         Ok(())
     }
 
-    pub async fn get_pool_or_throw(&self, chain_id: i32, id: B256) -> anyhow::Result<Pool> {
+    pub async fn get_pool_or_throw(&self, chain_id: i32, id: Address) -> anyhow::Result<Pool> {
         let row = self
             .pool
             .get()
