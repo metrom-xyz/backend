@@ -13,6 +13,7 @@ use tokio_postgres::{Row, types::Type};
 
 use crate::{
     aptos_indexer::hyperion::HyperionPriceableAptosIndexerClient,
+    humanize_u256,
     traits::amm::{PriceableAmmDataSource, PriceableAmmPool, PriceableToken},
 };
 
@@ -173,7 +174,8 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                     pv.token_b_tvl AS t1_tvl,
                     p.fee,
                     p.id,
-                    pv.liquidity
+                    pv.liquidity,
+                    pv.sqrt_price_x96
                 FROM pool_versions pv
                     JOIN pools p ON p.chain_id = pv.chain_id
                         AND p.id = pv.pool_id
@@ -296,7 +298,7 @@ fn convert_priceable_amm_pool(
                 decimals: t0_decimals,
                 name: row.try_get("t0_name")?,
                 symbol: row.try_get("t0_symbol")?,
-                tvl: row.try_get("t0_tvl")?,
+                tvl: humanize_u256(row.try_get("t0_tvl")?, t0_decimals as u8)?,
                 token0_price: 1.0,
             },
             PriceableToken {
@@ -304,7 +306,7 @@ fn convert_priceable_amm_pool(
                 decimals: t1_decimals,
                 name: row.try_get("t1_name")?,
                 symbol: row.try_get("t1_symbol")?,
-                tvl: row.try_get("t1_tvl")?,
+                tvl: humanize_u256(row.try_get("t1_tvl")?, t1_decimals as u8)?,
                 token0_price: 1.0 / token1_price,
             },
         ],
