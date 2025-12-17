@@ -4945,6 +4945,7 @@ dependencies = [
  "async-trait",
  "backoff",
  "bcs 0.1.3",
+ "bigdecimal",
  "chrono",
  "cron",
  "deadpool-postgres",

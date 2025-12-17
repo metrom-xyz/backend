@@ -71,8 +71,8 @@ async fn main() -> Result<()> {
         config.health_check_port,
         indexer_configs,
         |context| async move {
-            for transaction in context.transactions.iter() {
-                for (i, event) in transaction.events.iter().enumerate() {
+            for transaction in &context.transactions {
+                for event in &transaction.events {
                     let event_type = event.type_str.clone();
 
                     let handler_context = EventHandlerContext {
@@ -80,7 +80,6 @@ async fn main() -> Result<()> {
                         chain_id: context.chain_id,
                         chain_adapter_client: context.data.chain_adapter_client.clone(),
                         transaction,
-                        event_index: i,
                         event,
                     };
 

@@ -180,7 +180,12 @@ async fn validate_amm_pool_liquidity_campaign(
         && specification.weighting.is_some()
     {
         let supports_weighting = match resolved_pool.amm {
-            Amm::AlgebraIntegral | Amm::UniswapV3 | Amm::PancakeV3 | Amm::Izumi | Amm::Croc => true,
+            Amm::AlgebraIntegral
+            | Amm::UniswapV3
+            | Amm::PancakeV3
+            | Amm::Izumi
+            | Amm::Croc
+            | Amm::Hyperion => true,
             Amm::Velodrome | Amm::Nuri => {
                 resolved_pool.liquidity_type == AmmPoolLiquidityType::Concentrated
             }

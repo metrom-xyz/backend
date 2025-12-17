@@ -1,4 +1,3 @@
-use alloy::primitives::I256;
 use anyhow::Context;
 use metrom_commons::types::serde::{SerdeAddress, SerdeU256};
 use serde::Deserialize;
@@ -102,19 +101,6 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
                 context.transaction,
                 event_data.pool_id.0,
                 position,
-            )
-            .await?;
-
-        let burned: I256 = event_data.burned_lp_amount.0.try_into()?;
-        context
-            .db
-            .create_liquidity_change_event(
-                context.chain_id,
-                context.transaction,
-                context.event_index,
-                event_data.pool_id.0,
-                event_data.object_id.0,
-                -burned,
             )
             .await?;
     }

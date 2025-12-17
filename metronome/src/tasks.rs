@@ -36,7 +36,9 @@ async fn get_data_sources(
         .await?;
 
     for (dex, source) in data_sources.dexes.into_iter() {
-        builder.with_dex(chain_type, chain_id, dex.clone(), source)?;
+        builder
+            .with_dex(chain_type, chain_id, dex.clone(), source)
+            .await?;
     }
 
     for (brand, source) in data_sources.liquity_v2s.into_iter() {

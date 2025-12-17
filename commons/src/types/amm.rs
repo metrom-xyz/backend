@@ -19,6 +19,7 @@ pub enum Amm {
     Curve,
     BalancerV3,
     Lithos,
+    Hyperion,
 }
 
 #[derive(Error, Debug)]
@@ -43,6 +44,7 @@ impl FromStr for Amm {
             "curve" => Ok(Self::Curve),
             "balancer-v3" => Ok(Self::BalancerV3),
             "lithos" => Ok(Self::Lithos),
+            "hyperion" => Ok(Self::Hyperion),
             _ => Err(AmmFromStringError::Invalid(value.to_string())),
         }
     }
@@ -62,6 +64,7 @@ impl Display for Amm {
             Amm::Curve => write!(f, "curve"),
             Amm::BalancerV3 => write!(f, "balancer-v3"),
             Amm::Lithos => write!(f, "lithos"),
+            Amm::Hyperion => write!(f, "hyperion"),
         }
     }
 }

@@ -2,6 +2,7 @@ use std::{collections::HashSet, hash::Hash, str::FromStr};
 
 use alloy::primitives::{U160, U256, aliases::I24, ruint::FromUintError};
 use anyhow::Context;
+use bigdecimal::{BigDecimal, ToPrimitive};
 use chrono::{DateTime, NaiveDateTime};
 use thiserror::Error;
 use uniswap_v3_sdk::utils::{get_amount_0_delta, get_amount_1_delta, get_sqrt_ratio_at_tick};
@@ -102,6 +103,28 @@ pub fn decode_vector_query<O: FromStr + Eq + Hash>(query: String) -> Result<Hash
     for string in query.split(",") {
         out.insert(string.parse()?);
     }
+
+    Ok(out)
+}
+
+pub fn sqrt_price_x96_to_price(
+    sqrt_price_x96: U256,
+    token0_decimals: i32,
+    token1_decimals: i32,
+) -> anyhow::Result<f64> {
+    let price_x192 = sqrt_price_x96 * sqrt_price_x96;
+    let price_x192: BigDecimal = price_x192
+        .to_string()
+        .parse()
+        .with_context(|| format!("Could not convert price x192 {price_x192} to bigdecimal"))?;
+    let q192 = BigDecimal::from(2u64).powi(192);
+
+    let t0_multiplier = BigDecimal::from(10).powi(token0_decimals as i64);
+    let t1_multiplier = BigDecimal::from(10).powi(token1_decimals as i64);
+    let out = price_x192 / q192 * t0_multiplier / t1_multiplier;
+    let out = out
+        .to_f64()
+        .with_context(|| format!("Could not convert output price {out} to f64"))?;
 
     Ok(out)
 }
@@ -253,6 +276,25 @@ mod test {
             "0x0000000000000000000000000000000000000002"
                 .parse()
                 .unwrap()
+        );
+    }
+
+    #[test]
+    fn test_sqrt_price_x96_to_price() {
+        assert_eq!(
+            sqrt_price_x96_to_price("79286042659775729355619462285".parse().unwrap(), 6, 6)
+                .unwrap(),
+            1.0014616339909506
+        );
+        assert_eq!(
+            sqrt_price_x96_to_price("1467303988014341991605827101842823".parse().unwrap(), 6, 18)
+                .unwrap(),
+            0.00034298966051570054
+        );
+        assert_eq!(
+            sqrt_price_x96_to_price("1461785155210161536097189864339609".parse().unwrap(), 6, 18)
+                .unwrap(),
+            0.000340414403027222
         );
     }
 }

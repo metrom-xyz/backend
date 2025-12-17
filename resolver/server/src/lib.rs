@@ -83,6 +83,7 @@ pub async fn start() {
             for (dex, config) in chain_config.data_sources.dexes.into_iter() {
                 data_sources_builder
                     .with_dex(chain_type, chain_id, dex, config)
+                    .await
                     .expect("Could not add dex data source");
             }
 

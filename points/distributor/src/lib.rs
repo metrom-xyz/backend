@@ -85,6 +85,7 @@ pub async fn start() {
                 let amm = config.amm.clone();
                 data_sources_registry_builder
                     .with_dex(chain_type, chain_id, brand.clone(), config)
+                    .await
                     .unwrap_or_else(|err| {
                         panic!(
                             "Could not add AMM protocol {brand} with AMM {amm} to AMM liquidity subgraph registry: {err:?}"

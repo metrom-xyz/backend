@@ -50,9 +50,12 @@ impl CampaignProcessor<()> for AmmPoolLiquidityTarget {
         context: ProcessCampaignContext,
     ) -> anyhow::Result<ProcessedBundle> {
         match self.amm {
-            Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc | Amm::PancakeV3 | Amm::Izumi => {
-                self.process(ConcentratedAmmPoolLiquidityMarker, context)
-            }
+            Amm::UniswapV3
+            | Amm::AlgebraIntegral
+            | Amm::Croc
+            | Amm::PancakeV3
+            | Amm::Izumi
+            | Amm::Hyperion => self.process(ConcentratedAmmPoolLiquidityMarker, context),
             Amm::Carbon => self.process(CarbonAmmPoolLiquidityMarker, context),
             Amm::Nuri | Amm::Velodrome => self.process(MixedAmmPoolLiquidityMarker, context),
             Amm::BalancerV3 | Amm::Lithos => self.process(FullRangeAmmPoolLiquidityMarker, context),

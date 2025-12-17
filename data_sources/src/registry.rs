@@ -12,7 +12,9 @@ use thiserror::Error;
 
 use crate::{
     aptos_indexer::{
-        aave_v3::AaveV3AptosIndexerClient, layer_zero::LayerZeroAptosIndexerClient,
+        aave_v3::AaveV3AptosIndexerClient,
+        hyperion::{HyperionAptosIndexerClient, HyperionPriceableAptosIndexerClient},
+        layer_zero::LayerZeroAptosIndexerClient,
         metrom::MetromAptosIndexerClient,
     },
     blockscout::BlockscoutApiClient,
@@ -105,6 +107,7 @@ pub enum AugmentedAmm {
     Curve,
     BalancerV3 { gauges: Option<DataSourceConfig> },
     Lithos,
+    Hyperion,
 }
 
 impl Display for AugmentedAmm {
@@ -121,6 +124,7 @@ impl Display for AugmentedAmm {
             Self::Curve => write!(f, "curve"),
             Self::BalancerV3 { .. } => write!(f, "balancer-v3"),
             Self::Lithos { .. } => write!(f, "lithos"),
+            Self::Hyperion { .. } => write!(f, "hyperion"),
         }
     }
 }
@@ -209,20 +213,13 @@ impl DataSourcesRegistryBuilder {
         Ok(())
     }
 
-    pub fn with_dex(
+    pub async fn with_dex(
         &mut self,
         chain_type: ChainType,
         chain_id: i32,
         dex: String,
         source: DexDataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
-        let url = match source.source {
-            DataSourceConfig::Api { url, .. } => url,
-            DataSourceConfig::Db { .. } => {
-                return Err(DataSourcesRegistryBuilderError::Unsupported);
-            }
-        };
-
         let dexes = self
             .dexes
             .entry(chain_type)
@@ -250,6 +247,7 @@ impl DataSourcesRegistryBuilder {
 
         match source.amm {
             AugmentedAmm::UniswapV3 { variant } => {
+                let url = extract_api_url_from_data_source(source.source)?;
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(UniswapV3SubgraphClient::new(
@@ -273,6 +271,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::AlgebraIntegral { variant } => {
+                let url = extract_api_url_from_data_source(source.source)?;
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(AlgebraIntegralSubgraphClient::new(
@@ -296,6 +295,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::Croc => {
+                let url = extract_api_url_from_data_source(source.source)?;
                 dexes
                     .processable
                     .concentrated_liquidity
@@ -314,6 +314,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::Carbon => {
+                let url = extract_api_url_from_data_source(source.source)?;
                 dexes.processable.carbon_liquidity.insert(
                     dex.clone(),
                     Box::new(CarbonSubgraphClient::new(url.clone())?),
@@ -330,6 +331,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::Nuri => {
+                let url = extract_api_url_from_data_source(source.source)?;
                 dexes
                     .processable
                     .mixed_liquidity
@@ -348,6 +350,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::Velodrome => {
+                let url = extract_api_url_from_data_source(source.source)?;
                 dexes.processable.mixed_liquidity.insert(
                     dex.clone(),
                     Box::new(VelodromeSubgraphClient::new(url.clone())?),
@@ -366,6 +369,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::PancakeV3 => {
+                let url = extract_api_url_from_data_source(source.source)?;
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(PancakeV3SubgraphClient::new(
@@ -387,6 +391,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::Izumi => {
+                let url = extract_api_url_from_data_source(source.source)?;
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(IzumiSubgraphClient::new(
@@ -408,6 +413,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::Curve => {
+                let url = extract_api_url_from_data_source(source.source)?;
                 dexes.base_tokens.insert(
                     dex.clone(),
                     Box::new(CurveBaseTokenSubgraphClient::new(dex, url)?),
@@ -426,6 +432,8 @@ impl DataSourcesRegistryBuilder {
                         .push(Box::new(BalancerV3GaugesSubgraphClient::new(url)?));
                 }
 
+                let url = extract_api_url_from_data_source(source.source)?;
+
                 dexes.processable.full_range_liquidity.insert(
                     dex.clone(),
                     Box::new(BalancerV3SubgraphClient::new(
@@ -440,6 +448,7 @@ impl DataSourcesRegistryBuilder {
                 );
             }
             AugmentedAmm::Lithos => {
+                let url = extract_api_url_from_data_source(source.source)?;
                 dexes.processable.full_range_liquidity.insert(
                     dex.clone(),
                     Box::new(LithosSubgraphClient::new(url.clone())?),
@@ -452,6 +461,37 @@ impl DataSourcesRegistryBuilder {
                             url,
                             config.supports_get_all_pools_with_tvl,
                         )?),
+                    );
+                }
+            }
+            AugmentedAmm::Hyperion => {
+                let (db_connection_string, db_ca_certificate_path) =
+                    extract_db_config_from_data_source(source.source)?;
+                dexes.processable.concentrated_liquidity.insert(
+                    dex.clone(),
+                    Box::new(
+                        HyperionAptosIndexerClient::new(
+                            chain_id,
+                            db_connection_string.clone(),
+                            db_ca_certificate_path.clone(),
+                        )
+                        .await?,
+                    ),
+                );
+                if let Some(config) = source.priceable {
+                    dexes.priceable.insert(
+                        dex.clone(),
+                        Box::new(
+                            HyperionPriceableAptosIndexerClient::new(
+                                chain_id,
+                                db_connection_string,
+                                db_ca_certificate_path,
+                                config.supports_get_all_pools_with_tvl,
+                                config.fee_unit,
+                                dex,
+                            )
+                            .await?,
+                        ),
                     );
                 }
             }
@@ -675,6 +715,27 @@ impl DataSourcesRegistryBuilder {
             fungible_assets: self.fungible_assets,
             multisigs: self.multisigs,
         }
+    }
+}
+
+fn extract_api_url_from_data_source(
+    source: DataSourceConfig,
+) -> Result<String, DataSourcesRegistryBuilderError> {
+    match source {
+        DataSourceConfig::Api { url, .. } => Ok(url),
+        DataSourceConfig::Db { .. } => Err(DataSourcesRegistryBuilderError::Unsupported),
+    }
+}
+
+fn extract_db_config_from_data_source(
+    source: DataSourceConfig,
+) -> Result<(String, Option<String>), DataSourcesRegistryBuilderError> {
+    match source {
+        DataSourceConfig::Db {
+            db_connection_string,
+            db_ca_certificate_path,
+        } => Ok((db_connection_string, db_ca_certificate_path)),
+        DataSourceConfig::Api { .. } => Err(DataSourcesRegistryBuilderError::Unsupported),
     }
 }
 
