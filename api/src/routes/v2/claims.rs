@@ -221,11 +221,14 @@ pub async fn get_reimbursements(
 
     let mut tuples = vec![];
     while let Some(result) = futures.next().await {
-        tuples.extend(unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not fetch campaign ids owned by {user}"
-        ));
+        match result {
+            Ok(res) => {
+                tuples.extend(res);
+            }
+            Err(err) => {
+                tracing::warn!("Could not fetch campaign ids owned by {user}: {err:?}")
+            }
+        }
     }
 
     let reimbursements = unwrap_or_api_error!(
