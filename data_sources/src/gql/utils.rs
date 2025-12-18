@@ -1,4 +1,4 @@
-use alloy::primitives::Bytes;
+use alloy::primitives::{Bytes, U256};
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime};
 use cynic::{QueryBuilder, QueryFragment};
@@ -34,6 +34,12 @@ pub fn cynic_id_to_address(id: cynic::Id) -> anyhow::Result<Address> {
     id.inner()
         .parse()
         .with_context(|| format!("Could not parse value {} to address", id.inner()))
+}
+
+pub fn cynic_id_to_u256(id: cynic::Id) -> anyhow::Result<U256> {
+    id.inner()
+        .parse()
+        .with_context(|| format!("Could not parse value {} to U256", id.inner()))
 }
 
 pub fn cynic_id_to_bytes(id: cynic::Id) -> anyhow::Result<Bytes> {

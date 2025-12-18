@@ -14,7 +14,7 @@ use metrom_commons::types::{
 use crate::{
     gql::{
         PAGE_SIZE, uniswap_v3_amm_official_subgraph_schema as schema,
-        utils::{cynic_id_to_address, cynic_id_to_bytes, serde_i256_to_i32, serde_u256_to_i32},
+        utils::{cynic_id_to_address, cynic_id_to_u256, serde_i256_to_i32, serde_u256_to_i32},
     },
     traits::{
         Update,
@@ -174,7 +174,8 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3OfficialSubgraph
             };
 
             for subgraph_position in subgraph_positions.into_iter() {
-                let id: Bytes = cynic_id_to_bytes(subgraph_position.id)?;
+                let id: U256 = cynic_id_to_u256(subgraph_position.id)?;
+                let id: Bytes = id.to_be_bytes_vec().into();
 
                 positions.insert_base_position(ConcentratedAmmPoolLiquidityPosition {
                     id,
