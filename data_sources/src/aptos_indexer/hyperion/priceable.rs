@@ -110,17 +110,24 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                     p.fee,
                     p.id,
                     pv.liquidity
-                FROM pool_versions pv
-                    JOIN pools p ON p.chain_id = pv.chain_id
-                        AND p.id = pv.pool_id
+                FROM pools p
+                    JOIN LATERAL (
+                        SELECT pv.*
+                        FROM pool_versions pv
+                        WHERE pv.chain_id = p.chain_id
+                            AND pv.pool_id = p.id
+                            AND pv.liquidity > 0
+                        ORDER BY pv.block_number DESC
+                        LIMIT 1
+                    ) pv ON true
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
                         AND t0.address = p.token_a
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
                         AND t1.address = p.token_b
                 WHERE pv.chain_id = $1
                     AND (
-                        (t0.address = ANY($2) AND t1.address = ANY($3))
-                        OR (t0.address = ANY($3) AND t1.address = ANY($2))
+                        (p.token_a = ANY($2) AND p.token_b = ANY($3))
+                        OR (p.token_a = ANY($3) AND p.token_b = ANY($2))
                     )
                 ORDER BY pv.pool_id, pv.block_number DESC",
                 &[
@@ -176,19 +183,22 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                     p.id,
                     pv.liquidity,
                     pv.sqrt_price_x96
-                FROM pool_versions pv
-                    JOIN pools p ON p.chain_id = pv.chain_id
-                        AND p.id = pv.pool_id
+                FROM pools p
+                    JOIN LATERAL (
+                        SELECT pv.*
+                        FROM pool_versions pv
+                        WHERE pv.chain_id = p.chain_id
+                            AND pv.pool_id = p.id
+                            AND pv.liquidity > 0
+                        ORDER BY pv.block_number DESC
+                        LIMIT 1
+                    ) pv ON true
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
                         AND t0.address = p.token_a
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
                         AND t1.address = p.token_b
                 WHERE pv.chain_id = $1
-                    AND pv.liquidity > 0
-                    AND (
-                        t0.address = ANY($2)
-                        OR t1.address = ANY($2)
-                    )
+                    AND (p.token_a = ANY($2) OR p.token_b = ANY($2))
                 ORDER BY pv.pool_id, pv.block_number DESC",
                 &[
                     (&self.chain_id, Type::INT4),
@@ -231,12 +241,18 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                 "SELECT DISTINCT ON (pv.position_id)
                     pv.owner,
                     pv.liquidity
-                FROM position_versions pv JOIN positions p
-                    ON p.chain_id = pv.chain_id
-                        AND p.id = pv.position_id
+                FROM positions p
+                    JOIN LATERAL (
+                        SELECT pv.*
+                        FROM position_versions pv
+                        WHERE pv.chain_id = p.chain_id
+                            AND pv.position_id = p.id
+                            AND pv.liquidity > 0
+                        ORDER BY pv.block_number DESC
+                        LIMIT 1
+                    ) pv ON true
                 WHERE pv.chain_id = $1
                     AND pv.pool_id = $2
-                    AND pv.liquidity > 0
                     AND pv.owner = ANY($3)
                 ORDER BY pv.position_id, pv.block_number DESC",
                 &[
