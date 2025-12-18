@@ -103,6 +103,16 @@ pub async fn get_claims(
         "Could not get claims from the database for user {user}"
     );
 
+    let claims = claims
+        .into_iter()
+        .filter(|claim| {
+            call_context
+                .chain_context
+                .get(&claim.chain_type)
+                .is_some_and(|by_chain_type| by_chain_type.contains_key(&claim.chain_id))
+        })
+        .collect();
+
     Ok(warp::reply::json(&unwrap_or_api_error!(
         process_claims(claims, call_context.resolver.clone()).await,
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -236,6 +246,16 @@ pub async fn get_reimbursements(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not get reimbursements for user {user} from the database"
     );
+
+    let reimbursements = reimbursements
+        .into_iter()
+        .filter(|claim| {
+            call_context
+                .chain_context
+                .get(&claim.chain_type)
+                .is_some_and(|by_chain_type| by_chain_type.contains_key(&claim.chain_id))
+        })
+        .collect();
 
     let processed = unwrap_or_api_error!(
         process_claims(reimbursements, call_context.resolver.clone()).await,
