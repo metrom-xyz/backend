@@ -13,8 +13,8 @@ utoipa = ["dep:utoipa", "metrom-resolver-commons/utoipa"]
 alloy = { version = "1.1.1", features = ["std"] }
 chrono = "0.4.42"
 governor = "0.10.0"
-metrom-commons = { path = "../../commons", version = "1.41.1" }
-metrom-resolver-commons = { path = "../commons", version = "0.2.40" }
+metrom-commons = { path = "../commons", version = "1.41.1" }
+metrom-resolver-commons = { path = "../resolver_commons", version = "0.2.40" }
 reqwest = { version = "0.12.23", features = ["json"] }
 reqwest-middleware = { version = "0.4.2", features = ["json"] }
 serde = { version = "1.0.225", features = ["derive"] }

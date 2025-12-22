@@ -13,10 +13,10 @@ cynic = "3.12.0"
 deadpool-postgres = "0.14.1"
 futures = "0.3.31"
 governor = "0.10.0"
-metrom-commons = { path = "../../commons" }
-metrom-data-sources = { path = "../../data_sources" }
-metrom-chain-adapter-client = { path = "../../chain_adapters/client" }
-metrom-resolver-commons = { path = "../commons" }
+metrom-commons = { path = "../commons" }
+metrom-data-sources = { path = "../data_sources" }
+metrom-chain-adapter-client = { path = "../chain_adapters_client" }
+metrom-resolver-commons = { path = "../resolver_commons" }
 moka = { version = "0.12.10", features = ["future"] }
 reqwest = { version = "0.12.23", features = ["json"] }
 reqwest-middleware = { version = "0.4.2", features = ["json"] }

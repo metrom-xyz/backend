@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::U256;
+use alloy::primitives::{B256, U256, b256};
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use futures::TryFutureExt;
@@ -34,6 +34,14 @@ use crate::{
 };
 
 const MAX_PAGE_SIZE: i32 = 20;
+
+const BLACKLIST: [&str; 5] = [
+    "0xce66c7888584e8098f7a62424e0bafd787a6a82fbdb4c84a9626f4a3abd9243b",
+    "0x1dc0983a75d884745e0b8b5c87d7dfff0044e0ef963a2899e3679307ec37fbc9",
+    "0x702ae9d5a930fa43212f58f154051e6aaf4269a155d2c1e80453558a7cfa8f89",
+    "0x28a374762e0a7d7da6383442ba4f74f508e3d26a11904b1aa79131741d7a638b",
+    "0xd513ee95c851678cc670ae5eb270555ad4c3b39f86e6469973fa29d63161c316",
+];
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
