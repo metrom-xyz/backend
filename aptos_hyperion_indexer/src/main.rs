@@ -38,6 +38,7 @@ async fn main() -> Result<()> {
         config.db.connection_string.clone(),
         config.db.ca_certificate_path,
         config.db.pool_size,
+        config.stale_data_timeout_seconds,
     )
     .await
     .expect("Could not connect to the database");

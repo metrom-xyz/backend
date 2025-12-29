@@ -30,7 +30,7 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
     pool.token_a.tvl = event_data.pool_reserve_a.0;
     pool.token_b.tvl = event_data.pool_reserve_b.0;
     pool.tick = event_data.current_tick.bits as i32;
-    pool.sqrt_price_x96 = event_data.sqrt_price.0;
+    pool.sqrt_price_x64 = event_data.sqrt_price.0;
     pool.liquidity = event_data.active_liquidity.0;
 
     context

@@ -31,9 +31,10 @@ impl AptosIndexerDb for Db {
         last_success_version: u64,
         last_success_timestamp: Option<NaiveDateTime>,
     ) -> anyhow::Result<()> {
-        self.pool
-            .get()
-            .await?
+        let mut connection = self.pool.get().await?;
+        let db_transaction = connection.transaction().await?;
+
+        db_transaction
             .execute(
                 "INSERT INTO checkpoints(
                     chain_id,
@@ -60,6 +61,33 @@ impl AptosIndexerDb for Db {
                 ],
             )
             .await?;
+
+        if !self.stale_data_timeout.is_zero() {
+            let cutoff_date = Utc::now() - self.stale_data_timeout;
+
+            db_transaction
+                .execute(
+                    "DELETE FROM pool_versions pv
+                    USING (
+                        SELECT
+                            chain_id,
+                            pool_id,
+                            MAX(timestamp) AS latest_ts
+                        FROM pool_versions
+                        GROUP BY chain_id, pool_id
+                    ) latest
+                    WHERE pv.chain_id = $1
+                        AND pv.chain_id = latest.chain_id
+                        AND pv.pool_id = latest.pool_id
+                        AND pv.timestamp < $2
+                        AND pv.timestamp < latest.latest_ts",
+                    &[&chain_id, &cutoff_date],
+                )
+                .await?;
+        }
+
+        db_transaction.commit().await?;
+
         Ok(())
     }
 }

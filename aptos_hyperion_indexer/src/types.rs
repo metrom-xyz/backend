@@ -38,6 +38,7 @@ pub struct Config {
     pub chain_adapter_url: String,
     pub db: DbConfig,
     pub health_check_port: u16,
+    pub stale_data_timeout_seconds: u64,
     pub indexers: HashMap<i32, IndexerConfig<AdditionalIndexerConfig>>,
 }
 
