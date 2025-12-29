@@ -105,7 +105,7 @@ impl Db {
                 ON CONFLICT (chain_id, pool_id, tick_id, block_number)
                 DO UPDATE
                 SET
-                    \"timestamp\" = EXCLUDED.\"timestamp\"
+                    \"timestamp\" = EXCLUDED.\"timestamp\",
                     liquidity_gross = EXCLUDED.liquidity_gross,
                     liquidity_net = EXCLUDED.liquidity_net",
                 &[
