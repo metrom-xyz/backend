@@ -31,10 +31,7 @@ impl AptosIndexerDb for Db {
         last_success_version: u64,
         last_success_timestamp: Option<NaiveDateTime>,
     ) -> anyhow::Result<()> {
-        let mut connection = self.pool.get().await?;
-        let db_transaction = connection.transaction().await?;
-
-        db_transaction
+        self.pool.get().await?
             .execute(
                 "INSERT INTO checkpoints(
                     chain_id,
@@ -61,30 +58,64 @@ impl AptosIndexerDb for Db {
                 ],
             )
             .await?;
+        Ok(())
+    }
+}
 
-        if !self.stale_data_timeout.is_zero() {
-            let cutoff_date = Utc::now() - self.stale_data_timeout;
+impl Db {
+    pub async fn delete_stale_data(
+        &self,
+        chain_id: i32,
+        last_transaction_timestamp: NaiveDateTime,
+    ) -> anyhow::Result<()> {
+        let cutoff_date = last_transaction_timestamp - self.stale_data_timeout;
 
-            db_transaction
-                .execute(
-                    "DELETE FROM pool_versions pv
-                    USING (
-                        SELECT
-                            chain_id,
-                            pool_id,
-                            MAX(timestamp) AS latest_ts
-                        FROM pool_versions
-                        GROUP BY chain_id, pool_id
-                    ) latest
-                    WHERE pv.chain_id = $1
-                        AND pv.chain_id = latest.chain_id
-                        AND pv.pool_id = latest.pool_id
-                        AND pv.timestamp < $2
-                        AND pv.timestamp < latest.latest_ts",
-                    &[&chain_id, &cutoff_date],
-                )
-                .await?;
-        }
+        let mut db_connection = self.pool.get().await?;
+        let db_transaction = db_connection.transaction().await?;
+
+        db_transaction
+            .execute(
+                "DELETE FROM pool_versions pv
+                USING (
+                    SELECT
+                        chain_id,
+                        pool_id,
+                        MAX(timestamp) AS latest_ts
+                    FROM pool_versions
+                    GROUP BY chain_id, pool_id
+                ) latest
+                WHERE pv.chain_id = $1
+                    AND pv.chain_id = latest.chain_id
+                    AND pv.pool_id = latest.pool_id
+                    AND pv.timestamp < $2
+                    AND pv.timestamp < latest.latest_ts",
+                &[&chain_id, &cutoff_date],
+            )
+            .await?;
+
+        db_transaction
+            .execute(
+                "DELETE FROM liquidity_changes
+                    WHERE chain_id = $1 AND \"timestamp\" < $2",
+                &[&chain_id, &cutoff_date],
+            )
+            .await?;
+
+        db_transaction
+            .execute(
+                "DELETE FROM swap_changes
+                    WHERE chain_id = $1 AND \"timestamp\" < $2",
+                &[&chain_id, &cutoff_date],
+            )
+            .await?;
+
+        db_transaction
+            .execute(
+                "DELETE FROM liquidity_transfers
+                    WHERE chain_id = $1 AND \"timestamp\" < $2",
+                &[&chain_id, &cutoff_date],
+            )
+            .await?;
 
         db_transaction.commit().await?;
 

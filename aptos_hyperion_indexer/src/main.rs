@@ -72,6 +72,8 @@ async fn main() -> Result<()> {
         config.health_check_port,
         indexer_configs,
         |context| async move {
+            let last_transaction_timestamp = context.transactions.last().map(|tx| tx.timestamp);
+
             for transaction in &context.transactions {
                 for event in &transaction.events {
                     let event_type = event.type_str.clone();
@@ -164,7 +166,15 @@ async fn main() -> Result<()> {
                         "Could not update position owners in chain with id {}",
                         context.chain_id
                     ))?;
-            }
+
+                }
+
+                if let Some(last_transaction_timestamp) = last_transaction_timestamp {
+                    context.db.delete_stale_data(context.chain_id, last_transaction_timestamp).await.with_context(|| format!(
+                        "Could not delete stale data in chain with id {}",
+                        context.chain_id
+                    ))?;
+                }
 
             Ok(())
         },
