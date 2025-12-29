@@ -71,6 +71,7 @@ impl Db {
                         pool_id,
                         position_id,
                         block_number,
+                        \"timestamp\",
                         owner,
                         liquidity
                     ) VALUES (
@@ -78,6 +79,7 @@ impl Db {
                         $2,
                         $3,
                         $4,
+                        $5,
                         '\\x0000000000000000000000000000000000000000000000000000000000000000',
                         0
                     )",
@@ -86,6 +88,7 @@ impl Db {
                         &pool_id,
                         &id,
                         &native_u64_to_wrapped_u64(transaction.block_number)?,
+                        &transaction.timestamp,
                     ],
                 )
                 .await?;
@@ -154,19 +157,22 @@ impl Db {
                     pool_id,
                     position_id,
                     block_number,
+                    \"timestamp\",
                     owner,
                     liquidity
-                ) VALUES ($1, $2, $3, $4, $5, $6)
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7)
                 ON CONFLICT (chain_id, pool_id, position_id, block_number)
                 DO UPDATE
                 SET
                     owner = EXCLUDED.owner,
-                    liquidity = EXCLUDED.liquidity",
+                    liquidity = EXCLUDED.liquidity,
+                    \"timestamp\" = EXCLUDED.\"timestamp\"",
                 &[
                     &chain_id,
                     &pool_id,
                     &position.id,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
+                    &transaction.timestamp,
                     &Address::ZERO_B256,
                     &position.liquidity,
                 ],
@@ -269,6 +275,7 @@ impl Db {
                 "INSERT INTO position_versions(
                     chain_id,
                     block_number,
+                    \"timestamp\",
                     pool_id,
                     position_id,
                     owner,
@@ -277,15 +284,16 @@ impl Db {
                 SELECT
                     $1,
                     $2,
+                    $3,
                     pool_id,
                     position_id,
                     owner,
                     liquidity
                 FROM UNNEST(
-                    $3::BYTEA[],
                     $4::BYTEA[],
                     $5::BYTEA[],
-                    $6::NUMERIC[]
+                    $6::BYTEA[],
+                    $7::NUMERIC[]
                 )
                 AS t(
                     pool_id,
@@ -294,10 +302,13 @@ impl Db {
                     liquidity
                 )
                 ON CONFLICT (chain_id, pool_id, position_id, block_number)
-                DO UPDATE SET owner = EXCLUDED.owner",
+                DO UPDATE SET
+                    owner = EXCLUDED.owner,
+                    \"timestamp\" = EXCLUDED.\"timestamp\"",
                 &[
                     &chain_id,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
+                    &transaction.timestamp,
                     &update_position_params.pool_ids,
                     &update_position_params.ids,
                     &update_position_params.owners,
@@ -314,7 +325,7 @@ impl Db {
                     id,
                     pool_id,
                     position_id,
-                    timestamp,
+                    \"timestamp\",
                     \"from\",
                     \"to\"
                 )
@@ -323,7 +334,7 @@ impl Db {
                     id,
                     pool_id,
                     position_id,
-                    timestamp,
+                    \"timestamp\",
                     \"from\",
                     \"to\"
                 FROM UNNEST(
@@ -338,7 +349,7 @@ impl Db {
                     id,
                     pool_id,
                     position_id,
-                    timestamp,
+                    \"timestamp\",
                     \"from\",
                     \"to\"
                 )

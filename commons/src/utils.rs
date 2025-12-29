@@ -319,6 +319,10 @@ mod test {
             0.9991148223781718
         );
         assert_eq!(
+            sqrt_price_to_price("18476321380825511900".parse().unwrap(), 64, 6, 6).unwrap(),
+            1.0032093489195262
+        );
+        assert_eq!(
             sqrt_price_to_price(
                 "1467303988014341991605827101842823".parse().unwrap(),
                 96,

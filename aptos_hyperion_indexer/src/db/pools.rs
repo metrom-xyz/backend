@@ -17,7 +17,7 @@ pub struct Pool {
     pub token_a: PoolToken,
     pub token_b: PoolToken,
     pub tick: i32,
-    pub sqrt_price_x96: U256,
+    pub sqrt_price_x64: U256,
     pub liquidity: U256,
 }
 
@@ -33,7 +33,7 @@ impl Db {
         token_b: Address,
         fee: U64,
         tick: i32,
-        sqrt_price_x96: U256,
+        sqrt_price_x64: U256,
     ) -> anyhow::Result<()> {
         self.ensure_tokens_exist(chain_adapter_client, chain_id, vec![token_a, token_b])
             .await
@@ -58,19 +58,21 @@ impl Db {
                     chain_id,
                     pool_id,
                     block_number,
+                    \"timestamp\",
                     token_a_tvl,
                     token_b_tvl,
                     tick,
-                    sqrt_price_x96,
+                    sqrt_price_x64,
                     liquidity
-                ) VALUES ($1, $2, $3, 0, 0, $4, $5, 0)
+                ) VALUES ($1, $2, $3, $4, 0, 0, $5, $6, 0)
                 ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,
                     &id,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
+                    &transaction.timestamp,
                     &tick,
-                    &sqrt_price_x96,
+                    &sqrt_price_x64,
                 ],
             )
             .await?;
@@ -88,7 +90,7 @@ impl Db {
                     token_a_tvl,
                     token_b_tvl,
                     tick,
-                    sqrt_price_x96,
+                    sqrt_price_x64,
                     liquidity
                 FROM pool_versions
                 WHERE chain_id = $1 AND pool_id = $2
@@ -116,7 +118,7 @@ impl Db {
                 tvl: row.try_get("token_b_tvl")?,
             },
             tick: row.try_get("tick")?,
-            sqrt_price_x96: row.try_get("sqrt_price_x96")?,
+            sqrt_price_x64: row.try_get("sqrt_price_x64")?,
             liquidity: row.try_get("liquidity")?,
         })
     }
@@ -135,28 +137,31 @@ impl Db {
                     chain_id,
                     pool_id,
                     block_number,
+                    \"timestamp\",
                     token_a_tvl,
                     token_b_tvl,
                     tick,
-                    sqrt_price_x96,
+                    sqrt_price_x64,
                     liquidity
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                 ON CONFLICT (chain_id, pool_id, block_number)
                 DO UPDATE
                 SET
+                    \"timestamp\" = EXCLUDED.\"timestamp\",
                     token_a_tvl = EXCLUDED.token_a_tvl,
                     token_b_tvl = EXCLUDED.token_b_tvl,
                     tick = EXCLUDED.tick,
-                    sqrt_price_x96 = EXCLUDED.sqrt_price_x96,
+                    sqrt_price_x64 = EXCLUDED.sqrt_price_x64,
                     liquidity = EXCLUDED.liquidity",
                 &[
                     &chain_id,
                     &pool.id,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
+                    &transaction.timestamp,
                     &pool.token_a.tvl,
                     &pool.token_b.tvl,
                     &pool.tick,
-                    &pool.sqrt_price_x96,
+                    &pool.sqrt_price_x64,
                     &pool.liquidity,
                 ],
             )

@@ -57,9 +57,10 @@ impl Db {
                         pool_id,
                         tick_id,
                         block_number,
+                        \"timestamp\",
                         liquidity_gross,
-                        liquidity_net
-                    ) VALUES ($1, $2, $3, $4, 0, 0)
+                        liquidity_net,
+                    ) VALUES ($1, $2, $3, $4, $5, 0, 0)
                     ON CONFLICT (chain_id, pool_id, tick_id, block_number)
                     DO NOTHING",
                     &[
@@ -67,6 +68,7 @@ impl Db {
                         &pool_id,
                         &id,
                         &native_u64_to_wrapped_u64(transaction.block_number)?,
+                        &transaction.timestamp,
                     ],
                 )
                 .await?;
@@ -96,12 +98,14 @@ impl Db {
                     pool_id,
                     tick_id,
                     block_number,
+                    \"timestamp\",
                     liquidity_gross,
                     liquidity_net
-                ) VALUES ($1, $2, $3, $4, $5, $6)
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7)
                 ON CONFLICT (chain_id, pool_id, tick_id, block_number)
                 DO UPDATE
                 SET
+                    \"timestamp\" = EXCLUDED.\"timestamp\"
                     liquidity_gross = EXCLUDED.liquidity_gross,
                     liquidity_net = EXCLUDED.liquidity_net",
                 &[
@@ -109,6 +113,7 @@ impl Db {
                     &pool_id,
                     &tick.id,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
+                    &transaction.timestamp,
                     &tick.liquidity_gross,
                     &tick.liquidity_net,
                 ],
