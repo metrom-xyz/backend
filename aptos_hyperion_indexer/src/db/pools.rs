@@ -64,15 +64,18 @@ impl Db {
                     tick,
                     sqrt_price_x64,
                     liquidity
-                ) VALUES ($1, $2, $3, $4, 0, 0, $5, $6, 0)
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                 ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,
                     &id,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
                     &transaction.timestamp,
+                    &U256::ZERO,
+                    &U256::ZERO,
                     &tick,
                     &sqrt_price_x64,
+                    &U256::ZERO,
                 ],
             )
             .await?;

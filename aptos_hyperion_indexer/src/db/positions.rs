@@ -194,6 +194,10 @@ impl Db {
         transaction: &ProcessableTransaction,
         mut object_id_to_owners: HashMap<Address, Address>,
     ) -> anyhow::Result<()> {
+        if object_id_to_owners.is_empty() {
+            return Ok(());
+        }
+
         let mut connection = self.pool.get().await?;
 
         let object_ids: Vec<Address> = object_id_to_owners.keys().copied().collect();
