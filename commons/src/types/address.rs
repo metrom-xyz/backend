@@ -133,6 +133,14 @@ impl TryFrom<&[u8]> for Address {
     }
 }
 
+impl TryFrom<hypersync_format::Address> for Address {
+    type Error = AddressFromStrError;
+
+    fn try_from(value: hypersync_format::Address) -> Result<Self, AddressFromStrError> {
+        value.to_string().parse()
+    }
+}
+
 impl From<Address> for Bytes {
     fn from(value: Address) -> Self {
         match value {

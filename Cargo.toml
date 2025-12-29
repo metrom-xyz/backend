@@ -12,6 +12,7 @@ members = [
     "chain_adapters_evm",
     "commons",
     "data_sources",
+    "hypersync_uni_v3_indexer",
     "metrics_api",
     "metronome",
     "points_api",
