@@ -34,11 +34,17 @@ pub struct AdditionalIndexerConfig {
 }
 
 #[derive(Deserialize)]
+pub struct StaleDataConfig {
+    pub cutoff_seconds: u64,
+    pub delete_task_schedule: String,
+}
+
+#[derive(Deserialize)]
 pub struct Config {
     pub chain_adapter_url: String,
     pub db: DbConfig,
     pub health_check_port: u16,
-    pub stale_data_timeout_seconds: u64,
+    pub stale_data: StaleDataConfig,
     pub indexers: HashMap<i32, IndexerConfig<AdditionalIndexerConfig>>,
 }
 

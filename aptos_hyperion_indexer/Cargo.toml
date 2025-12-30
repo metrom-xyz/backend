@@ -12,6 +12,7 @@ aptos-indexer-processor-sdk = { git = "https://github.com/aptos-labs/aptos-index
 anyhow = "1.0.99"
 async-trait = "0.1.88"
 deadpool-postgres = "0.14.1"
+futures = "0.3.31"
 metrom-aptos-indexer-sdk = { path = "../aptos_indexer_sdk" }
 metrom-commons = { path = "../commons" }
 metrom-chain-adapter-client = { path = "../chain_adapters_client" }

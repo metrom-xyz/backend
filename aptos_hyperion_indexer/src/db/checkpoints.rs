@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use alloy::primitives::U64;
 use chrono::{NaiveDateTime, Utc};
 use metrom_aptos_indexer_sdk::{types::AptosIndexerDb, utils::native_u64_to_wrapped_u64};
@@ -65,57 +67,71 @@ impl AptosIndexerDb for Db {
 impl Db {
     pub async fn delete_stale_data(
         &self,
-        chain_id: i32,
-        last_transaction_timestamp: NaiveDateTime,
+        chain_ids: &[i32],
+        cutoff_seconds: u64,
     ) -> anyhow::Result<()> {
-        let cutoff_date = last_transaction_timestamp - self.stale_data_timeout;
-
         let mut db_connection = self.pool.get().await?;
-        let db_transaction = db_connection.transaction().await?;
 
-        db_transaction
-            .execute(
-                "DELETE FROM pool_versions pv
-                USING (
-                    SELECT
-                        pool_id,
-                        MAX(timestamp) AS latest_ts
-                    FROM pool_versions
-                    WHERE chain_id = $1
-                    GROUP BY pool_id
-                ) latest
-                WHERE pv.pool_id = latest.pool_id
-                    AND pv.timestamp < $2
-                    AND pv.timestamp < latest.latest_ts",
-                &[&chain_id, &cutoff_date],
-            )
-            .await?;
+        for chain_id in chain_ids {
+            let row = self
+                .pool
+                .get()
+                .await?
+                .query_one(
+                    "SELECT last_success_timestamp FROM checkpoints WHERE chain_id = $1",
+                    &[&chain_id],
+                )
+                .await?;
+            let last_success_timestamp: NaiveDateTime = row.try_get("last_success_timestamp")?;
 
-        db_transaction
-            .execute(
-                "DELETE FROM liquidity_changes
-                    WHERE chain_id = $1 AND \"timestamp\" < $2",
-                &[&chain_id, &cutoff_date],
-            )
-            .await?;
+            let cutoff_date = last_success_timestamp - Duration::from_secs(cutoff_seconds);
 
-        db_transaction
-            .execute(
-                "DELETE FROM swap_changes
-                    WHERE chain_id = $1 AND \"timestamp\" < $2",
-                &[&chain_id, &cutoff_date],
-            )
-            .await?;
+            let db_transaction = db_connection.transaction().await?;
 
-        db_transaction
-            .execute(
-                "DELETE FROM liquidity_transfers
-                    WHERE chain_id = $1 AND \"timestamp\" < $2",
-                &[&chain_id, &cutoff_date],
-            )
-            .await?;
+            db_transaction
+                .execute(
+                    "DELETE FROM pool_versions pv
+                    USING (
+                        SELECT
+                            pool_id,
+                            MAX(timestamp) AS latest_ts
+                        FROM pool_versions
+                        WHERE chain_id = $1
+                        GROUP BY pool_id
+                    ) latest
+                    WHERE pv.pool_id = latest.pool_id
+                        AND pv.timestamp < $2
+                        AND pv.timestamp < latest.latest_ts",
+                    &[&chain_id, &cutoff_date],
+                )
+                .await?;
 
-        db_transaction.commit().await?;
+            db_transaction
+                .execute(
+                    "DELETE FROM liquidity_changes
+                        WHERE chain_id = $1 AND \"timestamp\" < $2",
+                    &[&chain_id, &cutoff_date],
+                )
+                .await?;
+
+            db_transaction
+                .execute(
+                    "DELETE FROM swap_changes
+                        WHERE chain_id = $1 AND \"timestamp\" < $2",
+                    &[&chain_id, &cutoff_date],
+                )
+                .await?;
+
+            db_transaction
+                .execute(
+                    "DELETE FROM liquidity_transfers
+                        WHERE chain_id = $1 AND \"timestamp\" < $2",
+                    &[&chain_id, &cutoff_date],
+                )
+                .await?;
+
+            db_transaction.commit().await?;
+        }
 
         Ok(())
     }

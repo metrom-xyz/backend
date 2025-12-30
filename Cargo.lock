@@ -5411,6 +5411,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "deadpool-postgres",
+ "futures",
  "metrom-aptos-indexer-sdk",
  "metrom-chain-adapter-client",
  "metrom-commons",
