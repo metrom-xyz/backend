@@ -693,13 +693,13 @@ mod test {
         assert!(matches!(
             updates.next().unwrap().event,
             LiquityV2MintedDebtUpdateEvent::DebtChange { delta, .. }
-                if delta == "500000000000000000000".parse::<I256>().unwrap()
+                if delta == "-523986349615168311392".parse::<I256>().unwrap()
 
         ));
         assert!(matches!(
             updates.next().unwrap().event,
             LiquityV2MintedDebtUpdateEvent::DebtChange { delta, .. }
-                if delta == "-523986349615168311392".parse::<I256>().unwrap()
+                if delta == "500000000000000000000".parse::<I256>().unwrap()
 
         ));
     }

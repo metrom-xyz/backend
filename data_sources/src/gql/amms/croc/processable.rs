@@ -366,7 +366,7 @@ mod test {
                     "data": {
                         "liquidityChanges": [
                             {
-                                "id": "0x01",
+                                "id": "0x010000000001",
                                 "timestamp": "1",
                                 "concentratedDelta": "63264451473160",
                                 "position": {
@@ -377,7 +377,7 @@ mod test {
                                 }
                             },
                             {
-                                "id": "0x05",
+                                "id": "0x010000000005",
                                 "timestamp": "5",
                                 "concentratedDelta": "66683484",
                                 "position": {
@@ -390,13 +390,13 @@ mod test {
                         ],
                         "swapChanges": [
                             {
-                                "id": "0x02",
+                                "id": "0x010000000002",
                                 "timestamp": "2",
                                 "tick": 276224,
                                 "sqrtPriceX96": "276224",
                             },
                             {
-                                "id": "0x08",
+                                "id": "0x010000000008",
                                 "timestamp": "8",
                                 "tick": 73263,
                                 "sqrtPriceX96": "1000000"

@@ -469,7 +469,7 @@ mod test {
                     "data": {
                         "liquidityChanges": [
                             {
-                                "id": "0x01",
+                                "id": "0x010000000001",
                                 "timestamp": "1",
                                 "delta": "63264451473160",
                                 "position": {
@@ -481,7 +481,7 @@ mod test {
                                 }
                             },
                             {
-                                "id": "0x05",
+                                "id": "0x010000000005",
                                 "timestamp": "5",
                                 "delta": "66683484",
                                 "position": {
@@ -495,7 +495,7 @@ mod test {
                         ],
                         "liquidityTransfers": [
                             {
-                                "id": "0x03",
+                                "id": "0x010000000003",
                                 "timestamp": "3",
                                 "to": "0x0000000000000000000000000000000000000090",
                                 "position": {
@@ -506,13 +506,13 @@ mod test {
                         ],
                         "swapChanges": [
                             {
-                                "id": "0x02",
+                                "id": "0x010000000002",
                                 "timestamp": "2",
                                 "tick": 276224,
                                 "sqrtPriceX96": "10000000000"
                             },
                             {
-                                "id": "0x08",
+                                "id": "0x010000000008",
                                 "timestamp": "8",
                                 "tick": 73263,
                                 "sqrtPriceX96": "10000000000"
