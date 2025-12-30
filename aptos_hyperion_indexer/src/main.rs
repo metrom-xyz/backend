@@ -10,7 +10,7 @@ use metrom_commons::{
     types::{address::Address, serde::SerdeAddress},
 };
 use serde::Deserialize;
-use tokio::{sync::Mutex, task::JoinSet};
+use tokio::{sync::Mutex, task::JoinSet, time::sleep};
 use tracing::Instrument;
 
 use crate::{
@@ -33,6 +33,7 @@ struct ObjectCoreData {
 }
 
 const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(20);
+const DELETE_STALE_DATA_TASK_SLEEP_DURATION: Duration = Duration::from_secs(10);
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -218,12 +219,15 @@ async fn main() -> Result<()> {
 
     tasks.spawn(
         async move {
-            if let Err(err) = delete_stale_data_task.lock().await.run_if_allowed().await {
-                tracing::error!(
-                    "An error occurred while running the delete stale data task if allowed by the cron expression: {err:?}"
-                )
+            loop {
+                sleep(DELETE_STALE_DATA_TASK_SLEEP_DURATION).await;
+
+                if let Err(err) = delete_stale_data_task.lock().await.run_if_allowed().await {
+                    tracing::error!(
+                        "An error occurred while running the delete stale data task if allowed by the cron expression: {err:?}"
+                    )
+                }
             }
-            Ok(())
         }
         .in_current_span(),
     );
