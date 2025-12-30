@@ -318,7 +318,6 @@ impl TransactionsManager {
                     transaction.set_max_priority_fee_per_gas(estimate.max_priority_fee_per_gas);
                 }
                 TransactionType::SagaEvm => {
-                    transaction.set_gas_price(0);
                     transaction.set_max_fee_per_gas(0);
                     transaction.set_max_priority_fee_per_gas(0);
                 }
