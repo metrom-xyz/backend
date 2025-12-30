@@ -84,8 +84,7 @@ impl Db {
                     WHERE chain_id = $1
                     GROUP BY pool_id
                 ) latest
-                WHERE pv.chain_id = latest.chain_id
-                    AND pv.pool_id = latest.pool_id
+                WHERE pv.pool_id = latest.pool_id
                     AND pv.timestamp < $2
                     AND pv.timestamp < latest.latest_ts",
                 &[&chain_id, &cutoff_date],
