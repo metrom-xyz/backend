@@ -232,13 +232,13 @@ async fn main() -> Result<()> {
         .in_current_span(),
     );
 
-    if let Some(res) = tasks.join_next().await {
+    if let Some(res) = tasks.join_next().in_current_span().await {
         match res {
             Ok(res) => match res {
-                Ok(_) => anyhow::bail!("A task stopped"),
-                Err(err) => anyhow::bail!("A task errored: {err:?}"),
+                Ok(_) => tracing::error!("A task stopped"),
+                Err(err) => tracing::error!("A task errored: {err:?}"),
             },
-            Err(err) => anyhow::bail!("A task errored while joining: {err:?}"),
+            Err(err) => tracing::error!("A task errored while joining: {err:?}"),
         };
     }
 
