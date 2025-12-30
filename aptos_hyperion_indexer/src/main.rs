@@ -74,38 +74,8 @@ async fn main() -> Result<()> {
         chain_ids.push(chain_id);
     }
 
-    struct DeleteStaleDataParams {
-        chain_ids: Vec<i32>,
-        db: Db,
-        cutoff_seconds: u64,
-    }
-
-    CronScheduler::start(
-        config.stale_data.delete_task_schedule,
-        DeleteStaleDataParams {
-            chain_ids,
-            db: db.clone(),
-            cutoff_seconds: config.stale_data.cutoff_seconds,
-        },
-        |_, params| {
-            async move {
-                if let Err(err) = params
-                    .db
-                    .delete_stale_data(&params.chain_ids, params.cutoff_seconds)
-                    .await
-                {
-                    tracing::error!(
-                        "An error occurred while executing a delete stale data task: {err:?}"
-                    )
-                }
-            }
-            .in_current_span()
-            .boxed()
-        },
-    )
-    .expect("Could not setup cron-scheduled stale data deletion task");
-
     let mut tasks = JoinSet::new();
+
     tasks.spawn(
         process(
             db.clone(),
@@ -210,7 +180,58 @@ async fn main() -> Result<()> {
             },
         )
         .in_current_span()
+        .boxed()
     );
+
+    struct DeleteStaleDataParams {
+        chain_ids: Vec<i32>,
+        db: Db,
+        cutoff_seconds: u64,
+    }
+
+    let handle = CronScheduler::start(
+        config.stale_data.delete_task_schedule,
+        DeleteStaleDataParams {
+            chain_ids,
+            db: db.clone(),
+            cutoff_seconds: config.stale_data.cutoff_seconds,
+        },
+        |_, params| {
+            async move {
+                if let Err(err) = params
+                    .db
+                    .delete_stale_data(&params.chain_ids, params.cutoff_seconds)
+                    .await
+                {
+                    tracing::error!(
+                        "An error occurred while executing a delete stale data task: {err:?}"
+                    )
+                }
+            }
+            .in_current_span()
+            .boxed()
+        },
+    )
+    .expect("Could not setup cron-scheduled stale data deletion task")
+    .in_current_span();
+
+    tasks.spawn(
+        async move {
+            handle.await??;
+            Ok(())
+        }
+        .in_current_span(),
+    );
+
+    if let Some(res) = tasks.join_next().await {
+        match res {
+            Ok(res) => match res {
+                Ok(_) => anyhow::bail!("A task stopped"),
+                Err(err) => anyhow::bail!("A task errored: {err:?}"),
+            },
+            Err(err) => anyhow::bail!("A task errored while joining: {err:?}"),
+        };
+    }
 
     Ok(())
 }
