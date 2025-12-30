@@ -88,7 +88,7 @@ impl Db {
 
             let db_transaction = db_connection.transaction().await?;
 
-            db_transaction
+            let deleted_pool_versions = db_transaction
                 .execute(
                     "DELETE FROM pool_versions pv
                     USING (
@@ -106,7 +106,7 @@ impl Db {
                 )
                 .await?;
 
-            db_transaction
+            let deleted_liquidity_changes = db_transaction
                 .execute(
                     "DELETE FROM liquidity_changes
                         WHERE chain_id = $1 AND \"timestamp\" < $2",
@@ -114,7 +114,7 @@ impl Db {
                 )
                 .await?;
 
-            db_transaction
+            let deleted_swap_changes = db_transaction
                 .execute(
                     "DELETE FROM swap_changes
                         WHERE chain_id = $1 AND \"timestamp\" < $2",
@@ -122,7 +122,7 @@ impl Db {
                 )
                 .await?;
 
-            db_transaction
+            let deleted_liquidity_transfers = db_transaction
                 .execute(
                     "DELETE FROM liquidity_transfers
                         WHERE chain_id = $1 AND \"timestamp\" < $2",
@@ -131,6 +131,14 @@ impl Db {
                 .await?;
 
             db_transaction.commit().await?;
+
+            tracing::info!(
+                "Deleted {} stale rows",
+                deleted_pool_versions
+                    + deleted_liquidity_changes
+                    + deleted_swap_changes
+                    + deleted_liquidity_transfers
+            );
         }
 
         Ok(())

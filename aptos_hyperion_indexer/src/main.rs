@@ -10,7 +10,7 @@ use metrom_commons::{
     types::{address::Address, serde::SerdeAddress},
 };
 use serde::Deserialize;
-use tokio::task::JoinSet;
+use tokio::{sync::Mutex, task::JoinSet};
 use tracing::Instrument;
 
 use crate::{
@@ -189,13 +189,13 @@ async fn main() -> Result<()> {
         cutoff_seconds: u64,
     }
 
-    let handle = CronScheduler::start(
+    let delete_stale_data_task = CronScheduler::new(
         config.stale_data.delete_task_schedule,
-        DeleteStaleDataParams {
+        Arc::new(DeleteStaleDataParams {
             chain_ids,
             db: db.clone(),
             cutoff_seconds: config.stale_data.cutoff_seconds,
-        },
+        }),
         |_, params| {
             async move {
                 if let Err(err) = params
@@ -212,12 +212,17 @@ async fn main() -> Result<()> {
             .boxed()
         },
     )
-    .expect("Could not setup cron-scheduled stale data deletion task")
-    .in_current_span();
+    .map(Mutex::new)
+    .map(Arc::new)
+    .expect("Could not setup cron-scheduled stale data deletion task");
 
     tasks.spawn(
         async move {
-            handle.await??;
+            if let Err(err) = delete_stale_data_task.lock().await.run_if_allowed().await {
+                tracing::error!(
+                    "An error occurred while running the delete stale data task if allowed by the cron expression: {err:?}"
+                )
+            }
             Ok(())
         }
         .in_current_span(),
