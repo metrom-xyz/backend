@@ -59,7 +59,7 @@ impl Db {
                         block_number,
                         \"timestamp\",
                         liquidity_gross,
-                        liquidity_net,
+                        liquidity_net
                     ) VALUES ($1, $2, $3, $4, $5, $6, $7)
                     ON CONFLICT (chain_id, pool_id, tick_id, block_number)
                     DO NOTHING",
