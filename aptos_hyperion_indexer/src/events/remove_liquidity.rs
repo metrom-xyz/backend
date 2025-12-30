@@ -1,3 +1,4 @@
+use alloy::primitives::I256;
 use anyhow::Context;
 use metrom_commons::types::serde::{SerdeAddress, SerdeU256};
 use serde::Deserialize;
@@ -49,6 +50,14 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
         .get_position_or_throw(context.chain_id, event_data.object_id.0)
         .await?;
 
+    let burned_lp_amount_i256: I256 =
+        event_data.burned_lp_amount.0.try_into().with_context(|| {
+            format!(
+                "Could not convert burned LP amount {} to I256",
+                event_data.burned_lp_amount.0
+            )
+        })?;
+
     let mut lower_tick = context
         .db
         .get_or_create_tick(
@@ -59,7 +68,7 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
         )
         .await?;
     lower_tick.liquidity_gross -= event_data.burned_lp_amount.0;
-    lower_tick.liquidity_net -= event_data.burned_lp_amount.0;
+    lower_tick.liquidity_net -= burned_lp_amount_i256;
     context
         .db
         .update_tick(
@@ -80,7 +89,7 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
         )
         .await?;
     upper_tick.liquidity_gross -= event_data.burned_lp_amount.0;
-    upper_tick.liquidity_net += event_data.burned_lp_amount.0;
+    upper_tick.liquidity_net += burned_lp_amount_i256;
     context
         .db
         .update_tick(

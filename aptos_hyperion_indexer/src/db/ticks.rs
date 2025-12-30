@@ -1,4 +1,4 @@
-use alloy::primitives::U256;
+use alloy::primitives::{I256, U256};
 use anyhow::Context;
 use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_commons::types::address::Address;
@@ -8,7 +8,7 @@ use super::Db;
 pub struct Tick {
     pub id: i32,
     pub liquidity_gross: U256,
-    pub liquidity_net: U256,
+    pub liquidity_net: I256,
 }
 
 impl Db {
@@ -60,7 +60,7 @@ impl Db {
                         \"timestamp\",
                         liquidity_gross,
                         liquidity_net,
-                    ) VALUES ($1, $2, $3, $4, $5, 0, 0)
+                    ) VALUES ($1, $2, $3, $4, $5, $6, $7)
                     ON CONFLICT (chain_id, pool_id, tick_id, block_number)
                     DO NOTHING",
                     &[
@@ -69,6 +69,8 @@ impl Db {
                         &id,
                         &native_u64_to_wrapped_u64(transaction.block_number)?,
                         &transaction.timestamp,
+                        &U256::ZERO,
+                        &I256::ZERO,
                     ],
                 )
                 .await?;
@@ -77,7 +79,7 @@ impl Db {
             Tick {
                 id,
                 liquidity_gross: U256::ZERO,
-                liquidity_net: U256::ZERO,
+                liquidity_net: I256::ZERO,
             }
         })
     }

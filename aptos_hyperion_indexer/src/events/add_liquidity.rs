@@ -1,3 +1,4 @@
+use alloy::primitives::I256;
 use anyhow::Context;
 use metrom_commons::types::serde::{SerdeAddress, SerdeU256};
 use serde::Deserialize;
@@ -44,6 +45,14 @@ pub async fn handle_add_liquidity<'a>(context: EventHandlerContext<'a>) -> anyho
         .get_position_or_throw(context.chain_id, event_data.object_id.0)
         .await?;
 
+    let added_lp_amount_i256: I256 =
+        event_data.added_lp_amount.0.try_into().with_context(|| {
+            format!(
+                "Could not convert added LP amount {} to I256",
+                event_data.added_lp_amount.0
+            )
+        })?;
+
     let mut lower_tick = context
         .db
         .get_or_create_tick(
@@ -54,7 +63,7 @@ pub async fn handle_add_liquidity<'a>(context: EventHandlerContext<'a>) -> anyho
         )
         .await?;
     lower_tick.liquidity_gross += event_data.added_lp_amount.0;
-    lower_tick.liquidity_net += event_data.added_lp_amount.0;
+    lower_tick.liquidity_net += added_lp_amount_i256;
     context
         .db
         .update_tick(
@@ -75,7 +84,7 @@ pub async fn handle_add_liquidity<'a>(context: EventHandlerContext<'a>) -> anyho
         )
         .await?;
     upper_tick.liquidity_gross += event_data.added_lp_amount.0;
-    upper_tick.liquidity_net -= event_data.added_lp_amount.0;
+    upper_tick.liquidity_net -= added_lp_amount_i256;
     context
         .db
         .update_tick(
