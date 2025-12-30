@@ -78,14 +78,13 @@ impl Db {
                 "DELETE FROM pool_versions pv
                 USING (
                     SELECT
-                        chain_id,
                         pool_id,
                         MAX(timestamp) AS latest_ts
                     FROM pool_versions
-                    GROUP BY chain_id, pool_id
+                    WHERE chain_id = $1
+                    GROUP BY pool_id
                 ) latest
-                WHERE pv.chain_id = $1
-                    AND pv.chain_id = latest.chain_id
+                WHERE pv.chain_id = latest.chain_id
                     AND pv.pool_id = latest.pool_id
                     AND pv.timestamp < $2
                     AND pv.timestamp < latest.latest_ts",
