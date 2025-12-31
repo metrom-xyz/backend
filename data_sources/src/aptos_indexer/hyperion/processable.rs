@@ -1,3 +1,4 @@
+use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
@@ -35,7 +36,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
                     t1.address AS t1_address,
                     t1.decimals AS t1_decimals,
                     pv.tick,
-                    pv.sqrt_price_x96
+                    pv.sqrt_price_x64
                 FROM pool_versions pv
                     JOIN pools p ON p.chain_id = pv.chain_id
                         AND p.id = pv.pool_id
@@ -57,6 +58,9 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
                 )
             })?;
 
+        let sqrt_price_x64: U256 = row.try_get("sqrt_price_x64")?;
+        let sqrt_price_x96 = sqrt_price_x64 << 32;
+
         Ok(ConcentratedLiquidityAmmPool {
             token0: TokenAddressWithDecimals {
                 address: row.try_get("t0_address")?,
@@ -67,7 +71,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
                 decimals: row.try_get("t1_decimals")?,
             },
             tick: row.try_get("tick")?,
-            sqrt_price_x96: row.try_get("sqrt_price_x96")?,
+            sqrt_price_x96,
         })
     }
 

@@ -182,7 +182,7 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                     p.fee,
                     p.id,
                     pv.liquidity,
-                    pv.sqrt_price_x96
+                    pv.sqrt_price_x64
                 FROM pools p
                     JOIN LATERAL (
                         SELECT pv.*
@@ -293,13 +293,10 @@ fn convert_priceable_amm_pool(
 
     let t0_decimals: i32 = row.try_get("t0_decimals")?;
     let t1_decimals: i32 = row.try_get("t1_decimals")?;
-    let sqrt_price_x96: U256 = row.try_get("sqrt_price_x96")?;
-    let token1_price = sqrt_price_to_price(sqrt_price_x96, 64, t0_decimals, t1_decimals)
+    let sqrt_price_x64: U256 = row.try_get("sqrt_price_x64")?;
+    let token1_price = sqrt_price_to_price(sqrt_price_x64, 64, t0_decimals, t1_decimals)
         .with_context(|| {
-            format!(
-                "Could not convert sqrt price x96 {} to humanized price",
-                sqrt_price_x96
-            )
+            format!("Could not convert sqrt price x64 {sqrt_price_x64} to humanized price")
         })?;
 
     Ok(Some(PriceableAmmPool {

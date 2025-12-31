@@ -23,7 +23,7 @@ impl TicksAmmDataSource for HyperionAptosIndexerClient {
             .get()
             .await?
             .query_one(
-                "SELECT DISTINCT ON (pool_id) tick, sqrt_price_x96
+                "SELECT DISTINCT ON (pool_id) tick, sqrt_price_x64
                 FROM pool_versions
                 WHERE chain_id = $1
                     AND pool_id = $2
@@ -39,9 +39,12 @@ impl TicksAmmDataSource for HyperionAptosIndexerClient {
                 )
             })?;
 
+        let sqrt_price_x64: U256 = row.try_get("sqrt_price_x64")?;
+        let sqrt_price_x96 = sqrt_price_x64 << 32;
+
         Ok(ConcentratedLiquidityPoolState {
             tick: row.try_get("tick")?,
-            sqrt_price_x96: row.try_get("sqrt_price_x96")?,
+            sqrt_price_x96,
         })
     }
 
