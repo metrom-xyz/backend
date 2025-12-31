@@ -5,9 +5,7 @@ use alloy::{primitives::Bytes, sol_types::SolType};
 use anyhow::Context;
 use metrom_commons::types::{
     address::Address,
-    amm::Amm,
     amm_pool_id::AmmPoolId,
-    amm_pool_liquidity_type::AmmPoolLiquidityType,
     campaign_kind::CampaignKind,
     campaign_target::{
         AaveV3BridgeAndSupplyTarget, AaveV3NetSupplyTarget, AaveV3Target, AmmPoolLiquidityTarget,
@@ -21,7 +19,7 @@ use metrom_resolver_client::ResolverClient;
 
 use crate::tasks::campaigns::index::validate::commons::{
     validate_aave_v3_bridge_and_supply_data, validate_aave_v3_data,
-    validate_hold_fungible_asset_target,
+    validate_amm_pool_liquidity_data, validate_hold_fungible_asset_target,
 };
 
 alloy::sol! {
@@ -171,42 +169,15 @@ async fn validate_amm_pool_liquidity_campaign(
         );
     };
 
-    let resolved_pool = resolver_client
-        .resolve_amm_pool_without_tvl(ChainType::Evm, chain_id, pool_id)
-        .await
-        .with_context(|| format!("Could not resolve pool with id {pool_id}"))?;
-
-    if let Some(specification) = specification.as_ref()
-        && specification.weighting.is_some()
-    {
-        let supports_weighting = match resolved_pool.amm {
-            Amm::AlgebraIntegral
-            | Amm::UniswapV3
-            | Amm::PancakeV3
-            | Amm::Izumi
-            | Amm::Croc
-            | Amm::Hyperion => true,
-            Amm::Velodrome | Amm::Nuri => {
-                resolved_pool.liquidity_type == AmmPoolLiquidityType::Concentrated
-            }
-            Amm::Carbon | Amm::Curve | Amm::BalancerV3 | Amm::Lithos => false,
-        };
-
-        if !supports_weighting {
-            anyhow::bail!(
-                "Targeted pool {} does not support weighting, but a weighting config was in the specification",
-                resolved_pool.amm
-            );
-        }
-    }
-
-    Ok(AmmPoolLiquidityTarget {
-        pool: pool_id,
-        dex: resolved_pool.dex,
-        amm: resolved_pool.amm,
-        tick: None,
-        sqrt_price_x96: None,
-    })
+    validate_amm_pool_liquidity_data(
+        ChainType::Evm,
+        chain_id,
+        resolver_client,
+        specification,
+        pool_id,
+    )
+    .await
+    .context("Could not validate AMM pool liquidity data")
 }
 
 async fn validate_liquity_v2_campaign(

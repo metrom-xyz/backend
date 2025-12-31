@@ -82,6 +82,7 @@ pub async fn validate(
                     data_sources_registry.clone(),
                     resolver_client.clone(),
                     chain_id,
+                    specification.as_ref(),
                     &indexed_campaign.data,
                     kind
                 )

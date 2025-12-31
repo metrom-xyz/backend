@@ -5,12 +5,14 @@ use anyhow::Context;
 use bcs::from_bytes;
 use metrom_commons::types::{
     address::Address,
+    amm_pool_id::AmmPoolId,
     campaign_kind::CampaignKind,
     campaign_target::{
-        AaveV3BridgeAndSupplyTarget, AaveV3NetSupplyTarget, AaveV3Target, CampaignTarget,
-        EmptyTarget, HoldFungibleAssetTarget,
+        AaveV3BridgeAndSupplyTarget, AaveV3NetSupplyTarget, AaveV3Target, AmmPoolLiquidityTarget,
+        CampaignTarget, EmptyTarget, HoldFungibleAssetTarget,
     },
     chain_type::ChainType,
+    specification::Specification,
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
@@ -18,24 +20,34 @@ use serde::Deserialize;
 
 use crate::tasks::campaigns::index::validate::commons::{
     validate_aave_v3_bridge_and_supply_data, validate_aave_v3_data,
-    validate_hold_fungible_asset_target,
+    validate_amm_pool_liquidity_data, validate_hold_fungible_asset_target,
 };
 
 pub async fn extract_target(
     data_sources_registry: Arc<DataSourcesRegistry>,
     resolver_client: Arc<ResolverClient>,
     chain_id: i32,
+    specification: Option<&Specification>,
     data: &Bytes,
     kind: CampaignKind,
 ) -> anyhow::Result<CampaignTarget> {
     Ok(match kind {
-        CampaignKind::AmmPoolLiquidity
-        | CampaignKind::LiquityV2Debt
+        CampaignKind::LiquityV2Debt
         | CampaignKind::LiquityV2StabilityPool
         | CampaignKind::GmxV1Liquidity
         | CampaignKind::JumperWhitelistedAmmPoolLiquidity => {
             anyhow::bail!("Target decoding for campaign with type {kind} is not supported on Aptos")
         }
+        CampaignKind::AmmPoolLiquidity => CampaignTarget::AmmPoolLiquidity(
+            validate_amm_pool_liquidity_campaign(
+                chain_id,
+                resolver_client.clone(),
+                specification,
+                data,
+            )
+            .await
+            .context("Could not validate AMM pool liquidity campaign")?,
+        ),
         CampaignKind::Test => CampaignTarget::Empty(EmptyTarget {}),
         CampaignKind::AaveV3Supply => CampaignTarget::AaveV3Supply(
             validate_base_aave_v3_campaign(chain_id, resolver_client, data)
@@ -73,6 +85,36 @@ pub async fn extract_target(
             .context("Could not validate hold fungible asset campaign")?,
         ),
     })
+}
+
+async fn validate_amm_pool_liquidity_campaign(
+    chain_id: i32,
+    resolver_client: Arc<ResolverClient>,
+    specification: Option<&Specification>,
+    data: &Bytes,
+) -> anyhow::Result<AmmPoolLiquidityTarget> {
+    let pool_id = bcs_decode_amm_pool_id(data).context("Could not decode AMM pool id")?;
+
+    validate_amm_pool_liquidity_data(
+        ChainType::Aptos,
+        chain_id,
+        resolver_client,
+        specification,
+        pool_id,
+    )
+    .await
+    .context("Could not validate AMM pool liquidity data")
+}
+
+fn bcs_decode_amm_pool_id(data: &Bytes) -> anyhow::Result<AmmPoolId> {
+    #[derive(Deserialize)]
+    struct RawAmmPoolLiquidityData {
+        pool_id: [u8; 32],
+    }
+
+    let data: RawAmmPoolLiquidityData = from_bytes(&data.0).context("Could not decode data")?;
+
+    Ok(Address::B256(data.pool_id.into()).into())
 }
 
 async fn validate_base_aave_v3_campaign(

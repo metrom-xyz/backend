@@ -6,8 +6,14 @@ use metrom_commons::{
     constants::U256_1_000_000,
     types::{
         address::Address,
-        campaign_target::{AaveV3BridgeAndSupplyTarget, HoldFungibleAssetTarget},
+        amm::Amm,
+        amm_pool_id::AmmPoolId,
+        amm_pool_liquidity_type::AmmPoolLiquidityType,
+        campaign_target::{
+            AaveV3BridgeAndSupplyTarget, AmmPoolLiquidityTarget, HoldFungibleAssetTarget,
+        },
         chain_type::ChainType,
+        specification::Specification,
     },
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
@@ -15,6 +21,51 @@ use metrom_resolver_client::ResolverClient;
 
 pub const MIN_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR: U256 = U256_1_000_000;
 pub const MAX_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR: U256 = ruint::uint!(5_000_000_U256);
+
+pub async fn validate_amm_pool_liquidity_data(
+    chain_type: ChainType,
+    chain_id: i32,
+    resolver_client: Arc<ResolverClient>,
+    specification: Option<&Specification>,
+    pool_id: AmmPoolId,
+) -> anyhow::Result<AmmPoolLiquidityTarget> {
+    let resolved_pool = resolver_client
+        .resolve_amm_pool_without_tvl(chain_type, chain_id, pool_id)
+        .await
+        .with_context(|| format!("Could not resolve pool with id {pool_id}"))?;
+
+    if let Some(specification) = specification.as_ref()
+        && specification.weighting.is_some()
+    {
+        let supports_weighting = match resolved_pool.amm {
+            Amm::AlgebraIntegral
+            | Amm::UniswapV3
+            | Amm::PancakeV3
+            | Amm::Izumi
+            | Amm::Croc
+            | Amm::Hyperion => true,
+            Amm::Velodrome | Amm::Nuri => {
+                resolved_pool.liquidity_type == AmmPoolLiquidityType::Concentrated
+            }
+            Amm::Carbon | Amm::Curve | Amm::BalancerV3 | Amm::Lithos => false,
+        };
+
+        if !supports_weighting {
+            anyhow::bail!(
+                "Targeted pool {} does not support weighting, but a weighting config was in the specification",
+                resolved_pool.amm
+            );
+        }
+    }
+
+    Ok(AmmPoolLiquidityTarget {
+        pool: pool_id,
+        dex: resolved_pool.dex,
+        amm: resolved_pool.amm,
+        tick: None,
+        sqrt_price_x96: None,
+    })
+}
 
 pub async fn validate_aave_v3_data(
     chain_type: ChainType,
