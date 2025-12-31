@@ -280,6 +280,9 @@ mod test {
             data_source.expect_ready()
                 .times(1)
                 .return_once(move |_,| Ok(true));
+            data_source.expect_supports_fetch_concentrated_updates_in_range()
+                .times(1)
+                .return_once(move || true);
             data_source.expect_fetch_concentrated_updates_in_range()
                 .times(1)
                 .withf(move |_, arg_from, arg_to| {
