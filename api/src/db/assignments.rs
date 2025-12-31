@@ -158,16 +158,11 @@ impl Db {
                                 ORDER BY c.amount DESC
                             ) AS rank
                         FROM claims c
-                            LEFT JOIN LATERAL (
-                                SELECT id
-                                FROM distributables d
-                                WHERE d.chain_type = c.chain_type
-                                    AND d.chain_id = c.chain_id
-                                    AND d.campaign_id = c.campaign_id
-                                    AND d.asset = c.asset
-                                ORDER BY d.inserted_at DESC
-                                LIMIT 1
-                            ) d ON TRUE
+                            JOIN distributables d
+                                ON d.chain_type = c.chain_type
+                                AND d.chain_id = c.chain_id
+                                AND d.campaign_id = c.campaign_id
+                                AND d.asset = c.asset
                             JOIN total_rewards tr
                                 ON c.chain_type = tr.chain_type
                                 AND c.chain_id = tr.chain_id
