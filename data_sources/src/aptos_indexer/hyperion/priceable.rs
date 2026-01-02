@@ -108,20 +108,7 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
             .get()
             .await?
             .query_typed(
-                "WITH latest_pool_versions AS (
-                    SELECT DISTINCT ON (pv.pool_id)
-                        pv.chain_id,
-                        pv.pool_id,
-                        pv.token_a_tvl,
-                        pv.token_b_tvl,
-                        pv.liquidity,
-                        pv.sqrt_price_x64
-                    FROM pool_versions pv
-                    WHERE pv.chain_id = $1
-                    AND pv.pool_id = ANY($2)
-                    ORDER BY pv.pool_id, pv.block_number DESC
-                )
-                SELECT
+                "SELECT
                     t0.address AS t0_address,
                     t0.decimals AS t0_decimals,
                     t0.name AS t0_name,
@@ -134,20 +121,29 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                     pv.token_b_tvl AS t1_tvl,
                     p.fee,
                     p.id,
-                    pv.liquidity
+                    pv.liquidity,
+                    pv.sqrt_price_x64
                 FROM pools p
-                    JOIN latest_pool_versions lpv ON p.chain_id = lpv.chain_id
-                        AND p.id = lpv.pool_id
-                    JOIN tokens t0 ON t0.chain_id = p.chain_id
-                        AND t0.address = p.token_a
-                    JOIN tokens t1 ON t1.chain_id = p.chain_id
-                        AND t1.address = p.token_b
-                WHERE pv.chain_id = $1
-                    AND (
-                        (p.token_a = ANY($2) AND p.token_b = ANY($3))
-                        OR (p.token_a = ANY($3) AND p.token_b = ANY($2))
-                    )
-                ORDER BY pv.pool_id, pv.block_number DESC",
+                    JOIN LATERAL (
+                        SELECT
+                            pv.token_a_tvl,
+                            pv.token_b_tvl,
+                            pv.liquidity
+                        FROM pool_versions pv
+                        WHERE pv.chain_id = p.chain_id
+                        AND pv.pool_id  = p.id
+                        ORDER BY pv.block_number DESC
+                        LIMIT 1
+                    ) pv ON true
+                JOIN tokens t0 ON t0.chain_id = p.chain_id
+                    AND t0.address  = p.token_a
+                JOIN tokens t1 ON t1.chain_id = p.chain_id
+                    AND t1.address  = p.token_b
+                WHERE p.chain_id = $1
+                AND (
+                    (p.token_a = ANY($2) AND p.token_b = ANY($3))
+                    OR (p.token_a = ANY($3) AND p.token_b = ANY($2))
+                )",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&base_token_addresses, Type::BYTEA_ARRAY),
