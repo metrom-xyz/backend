@@ -177,46 +177,45 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
 
         let mut pools = HashMap::new();
 
+        println!("Executing query");
         let rows = self
             .pool
             .get()
             .await?
             .query_typed(
-                "WITH latest_pool_versions AS (
-                    SELECT DISTINCT ON (pv.pool_id)
-                        pv.chain_id,
-                        pv.pool_id,
-                        pv.token_a_tvl,
-                        pv.token_b_tvl,
-                        pv.liquidity,
-                        pv.sqrt_price_x64
-                    FROM pool_versions pv
-                    WHERE pv.chain_id = $1
-                    ORDER BY pv.pool_id, pv.block_number DESC
-                )
-                SELECT
+                "SELECT
                     t0.address AS t0_address,
                     t0.decimals AS t0_decimals,
                     t0.name AS t0_name,
                     t0.symbol AS t0_symbol,
-                    lpv.token_a_tvl AS t0_tvl,
+                    pv.token_a_tvl AS t0_tvl,
                     t1.address AS t1_address,
                     t1.decimals AS t1_decimals,
                     t1.name AS t1_name,
                     t1.symbol AS t1_symbol,
-                    lpv.token_b_tvl AS t1_tvl,
+                    pv.token_b_tvl AS t1_tvl,
                     p.fee,
                     p.id,
-                    lpv.liquidity,
-                    lpv.sqrt_price_x64
+                    pv.liquidity,
+                    pv.sqrt_price_x64
                 FROM pools p
-                    JOIN latest_pool_versions lpv ON p.chain_id = lpv.chain_id
-                        AND p.id = lpv.pool_id 
+                    JOIN LATERAL (
+                        SELECT
+                            pv.token_a_tvl,
+                            pv.token_b_tvl,
+                            pv.liquidity,
+                            pv.sqrt_price_x64
+                        FROM pool_versions pv
+                        WHERE pv.chain_id = p.chain_id
+                        AND pv.pool_id  = p.id
+                        ORDER BY pv.block_number DESC
+                        LIMIT 1
+                    ) pv ON true
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
                         AND t0.address = p.token_a
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
                         AND t1.address = p.token_b
-                WHERE lpv.chain_id = $1
+                WHERE p.chain_id = $1
                     AND (p.token_a = ANY($2) OR p.token_b = ANY($2))",
                 &[
                     (&self.chain_id, Type::INT4),
@@ -230,6 +229,7 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                     self.chain_id
                 )
             })?;
+        println!("Query executed");
 
         for row in rows {
             if let Some(pool) = convert_priceable_amm_pool(row, self.dex.clone(), self.fee_unit)? {
