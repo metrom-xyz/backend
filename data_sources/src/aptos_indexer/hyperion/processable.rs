@@ -30,7 +30,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
             .get()
             .await?
             .query_one(
-                "SELECT DISTINCT ON (pv.pool_id)
+                "SELECT
                     t0.address AS t0_address,
                     t0.decimals AS t0_decimals,
                     t1.address AS t1_address,
@@ -47,7 +47,8 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
                 WHERE pv.chain_id = $1
                     AND pv.pool_id = $2
                     AND pv.block_number <= $3
-                ORDER BY pv.pool_id, pv.block_number DESC",
+                ORDER BY pv.block_number DESC
+                LIMIT 1",
                 &[&self.chain_id, &pool_id, &block_number],
             )
             .await

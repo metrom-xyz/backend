@@ -38,29 +38,41 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
             .get()
             .await?
             .query_typed(
-                "SELECT DISTINCT ON (pv.pool_id)
+                "WITH latest_pool_versions AS (
+                    SELECT DISTINCT ON (pv.pool_id)
+                        pv.chain_id,
+                        pv.pool_id,
+                        pv.token_a_tvl,
+                        pv.token_b_tvl,
+                        pv.liquidity,
+                        pv.sqrt_price_x64
+                    FROM pool_versions pv
+                    WHERE pv.chain_id = $1
+                    AND pv.pool_id = ANY($2)
+                    ORDER BY pv.pool_id, pv.block_number DESC
+                )
+                SELECT DISTINCT ON (lpv.pool_id)
                     t0.address AS t0_address,
                     t0.decimals AS t0_decimals,
                     t0.name AS t0_name,
                     t0.symbol AS t0_symbol,
-                    pv.token_a_tvl AS t0_tvl,
+                    lpv.token_a_tvl AS t0_tvl,
                     t1.address AS t1_address,
                     t1.decimals AS t1_decimals,
                     t1.name AS t1_name,
                     t1.symbol AS t1_symbol,
-                    pv.token_b_tvl AS t1_tvl,
+                    lpv.token_b_tvl AS t1_tvl,
                     p.fee,
                     p.id,
-                    pv.liquidity
-                FROM pool_versions pv
-                    JOIN pools p ON p.chain_id = pv.chain_id
-                        AND p.id = pv.pool_id
+                    lpv.liquidity,
+                    lpv.sqrt_price_x64
+                FROM latest_pool_versions lpv
+                    JOIN pools p ON p.chain_id = lpv.chain_id
+                        AND p.id = lpv.pool_id
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
                         AND t0.address = p.token_a
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
-                        AND t1.address = p.token_b
-                WHERE pv.chain_id = $1 AND pv.pool_id = ANY($2)
-                ORDER BY pv.pool_id, pv.block_number DESC",
+                        AND t1.address = p.token_b",
                 &[(&self.chain_id, Type::INT4), (&ids, Type::BYTEA_ARRAY)],
             )
             .await
@@ -96,7 +108,20 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
             .get()
             .await?
             .query_typed(
-                "SELECT DISTINCT ON (pv.pool_id)
+                "WITH latest_pool_versions AS (
+                    SELECT DISTINCT ON (pv.pool_id)
+                        pv.chain_id,
+                        pv.pool_id,
+                        pv.token_a_tvl,
+                        pv.token_b_tvl,
+                        pv.liquidity,
+                        pv.sqrt_price_x64
+                    FROM pool_versions pv
+                    WHERE pv.chain_id = $1
+                    AND pv.pool_id = ANY($2)
+                    ORDER BY pv.pool_id, pv.block_number DESC
+                )
+                SELECT
                     t0.address AS t0_address,
                     t0.decimals AS t0_decimals,
                     t0.name AS t0_name,
@@ -111,15 +136,8 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                     p.id,
                     pv.liquidity
                 FROM pools p
-                    JOIN LATERAL (
-                        SELECT pv.*
-                        FROM pool_versions pv
-                        WHERE pv.chain_id = p.chain_id
-                            AND pv.pool_id = p.id
-                            AND pv.liquidity > 0
-                        ORDER BY pv.block_number DESC
-                        LIMIT 1
-                    ) pv ON true
+                    JOIN latest_pool_versions lpv ON p.chain_id = lpv.chain_id
+                        AND p.id = lpv.pool_id
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
                         AND t0.address = p.token_a
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
@@ -168,31 +186,37 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
             .get()
             .await?
             .query_typed(
-                "SELECT DISTINCT ON (pv.pool_id)
+                "WITH latest_pool_versions AS (
+                    SELECT DISTINCT ON (pv.pool_id)
+                        pv.chain_id,
+                        pv.pool_id,
+                        pv.token_a_tvl,
+                        pv.token_b_tvl,
+                        pv.liquidity,
+                        pv.sqrt_price_x64
+                    FROM pool_versions pv
+                    WHERE pv.chain_id = $1
+                    AND pv.pool_id = ANY($2)
+                    ORDER BY pv.pool_id, pv.block_number DESC
+                )
+                SELECT
                     t0.address AS t0_address,
                     t0.decimals AS t0_decimals,
                     t0.name AS t0_name,
                     t0.symbol AS t0_symbol,
-                    pv.token_a_tvl AS t0_tvl,
+                    lpv.token_a_tvl AS t0_tvl,
                     t1.address AS t1_address,
                     t1.decimals AS t1_decimals,
                     t1.name AS t1_name,
                     t1.symbol AS t1_symbol,
-                    pv.token_b_tvl AS t1_tvl,
+                    lpv.token_b_tvl AS t1_tvl,
                     p.fee,
                     p.id,
-                    pv.liquidity,
-                    pv.sqrt_price_x64
+                    lpv.liquidity,
+                    lpv.sqrt_price_x64
                 FROM pools p
-                    JOIN LATERAL (
-                        SELECT pv.*
-                        FROM pool_versions pv
-                        WHERE pv.chain_id = p.chain_id
-                            AND pv.pool_id = p.id
-                            AND pv.liquidity > 0
-                        ORDER BY pv.block_number DESC
-                        LIMIT 1
-                    ) pv ON true
+                    JOIN latest_pool_versions lpv ON p.chain_id = lpv.chain_id
+                        AND p.id = lpv.pool_id 
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
                         AND t0.address = p.token_a
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
@@ -241,19 +265,11 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                 "SELECT DISTINCT ON (pv.position_id)
                     pv.owner,
                     pv.liquidity
-                FROM positions p
-                    JOIN LATERAL (
-                        SELECT pv.*
-                        FROM position_versions pv
-                        WHERE pv.chain_id = p.chain_id
-                            AND pv.position_id = p.id
-                            AND pv.liquidity > 0
-                        ORDER BY pv.block_number DESC
-                        LIMIT 1
-                    ) pv ON true
+                FROM position_versions pv
                 WHERE pv.chain_id = $1
                     AND pv.pool_id = $2
                     AND pv.owner = ANY($3)
+                    AND pv.liquidity > 0
                 ORDER BY pv.position_id, pv.block_number DESC",
                 &[
                     (&self.chain_id, Type::INT4),
