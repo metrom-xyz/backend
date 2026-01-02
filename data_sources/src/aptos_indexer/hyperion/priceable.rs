@@ -218,8 +218,7 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
                         AND t1.address = p.token_b
                 WHERE lpv.chain_id = $1
-                    AND (p.token_a = ANY($2) OR p.token_b = ANY($2))
-                ORDER BY lpv.pool_id, lpv.block_number DESC",
+                    AND (p.token_a = ANY($2) OR p.token_b = ANY($2))",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&addresses, Type::BYTEA_ARRAY),
