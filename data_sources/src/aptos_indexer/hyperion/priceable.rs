@@ -192,7 +192,6 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                         pv.sqrt_price_x64
                     FROM pool_versions pv
                     WHERE pv.chain_id = $1
-                    AND pv.pool_id = ANY($2)
                     ORDER BY pv.pool_id, pv.block_number DESC
                 )
                 SELECT
