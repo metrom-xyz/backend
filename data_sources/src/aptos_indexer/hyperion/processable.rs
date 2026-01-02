@@ -1,4 +1,4 @@
-use alloy::primitives::U256;
+use alloy::primitives::{U64, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
@@ -25,6 +25,10 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
         block_number: i64,
         pool_id: AmmPoolId,
     ) -> anyhow::Result<ConcentratedLiquidityAmmPool> {
+        let block_number: U64 = block_number
+            .try_into()
+            .with_context(|| format!("Could not convert block number {block_number} to U64"))?;
+
         let row = self
             .pool
             .get()
@@ -81,6 +85,10 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
         block_number: i64,
         pool_id: AmmPoolId,
     ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
+        let block_number: U64 = block_number
+            .try_into()
+            .with_context(|| format!("Could not convert block number {block_number} to U64"))?;
+
         let rows = self
             .pool
             .get()
@@ -103,7 +111,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
                 &[
                     (&self.chain_id, Type::INT4),
                     (&pool_id, Type::BYTEA),
-                    (&block_number, Type::INT8),
+                    (&block_number, Type::NUMERIC),
                 ],
             )
             .await

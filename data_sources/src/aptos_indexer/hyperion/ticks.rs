@@ -1,4 +1,4 @@
-use alloy::primitives::{I256, U256};
+use alloy::primitives::{I256, U64, U256};
 use anyhow::Context;
 use metrom_commons::{constants::U256_1_000_000, types::amm_pool_id::AmmPoolId};
 use tokio_postgres::types::Type;
@@ -18,6 +18,10 @@ impl TicksAmmDataSource for HyperionAptosIndexerClient {
         block_number: i64,
         pool_id: AmmPoolId,
     ) -> anyhow::Result<ConcentratedLiquidityPoolState> {
+        let block_number: U64 = block_number
+            .try_into()
+            .with_context(|| format!("Could not convert block number {block_number} to U64"))?;
+
         let row = self
             .pool
             .get()
