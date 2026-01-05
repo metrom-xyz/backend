@@ -7,7 +7,6 @@ use crate::{events::EventHandlerContext, types::EventTick};
 #[derive(Deserialize)]
 struct SwapAfterData {
     pool_id: SerdeAddress,
-    liquidity: SerdeU256,
     sqrt_price: SerdeU256,
     tick: EventTick,
 }
@@ -26,7 +25,6 @@ pub async fn handle_swap_after<'a>(context: EventHandlerContext<'a>) -> anyhow::
         .get_pool_or_throw(context.chain_id, event_data.pool_id.0)
         .await?;
 
-    pool.liquidity = event_data.liquidity.0;
     pool.sqrt_price_x64 = sqrt_price_x64;
     pool.tick = tick;
 
