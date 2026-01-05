@@ -302,24 +302,24 @@ struct ActivitiesQuery {
     claim_reward_events: Vec<SubgraphClaimRewardEvent>,
 }
 
-// campaigns owned by address query structs
+// campaigns owned by addresses query structs
 
 #[derive(QueryVariables, Debug)]
-pub struct CampaignIdsByOwnerVariables {
+pub struct CampaignIdsByOwnersVariables {
     page_size: i32,
-    owner: Option<SerdeAddress>,
+    owners: Option<Vec<SerdeAddress>>,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "metrom-subgraph",
     graphql_type = "Query",
-    variables = "CampaignIdsByOwnerVariables"
+    variables = "CampaignIdsByOwnersVariables"
 )]
-struct CampaignIdsByOwnerQuery {
-    #[arguments(first: $page_size, where: { owner: $owner })]
+struct CampaignIdsByOwnersQuery {
+    #[arguments(first: $page_size, where: { owner_in: $owners })]
     rewards_campaigns: Vec<SubgraphRewardsCampaign>,
-    #[arguments(first: $page_size, where: { owner: $owner })]
+    #[arguments(first: $page_size, where: { owner_in: $owners })]
     points_campaigns: Vec<SubgraphPointsCampaign>,
 }
 
@@ -662,13 +662,21 @@ impl MetromDataSource for MetromSubgraphClient {
         Ok(activities)
     }
 
-    async fn fetch_campaign_ids_by_owner(&self, address: Address) -> anyhow::Result<Vec<B256>> {
+    async fn fetch_campaign_ids_by_owners(
+        &self,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<Vec<B256>> {
+        let addresses: Vec<SerdeAddress> = addresses
+            .into_iter()
+            .map(|address| address.into())
+            .collect();
+
         let response = self
             .client
-            .query(CampaignIdsByOwnerQuery::build(
-                CampaignIdsByOwnerVariables {
+            .query(CampaignIdsByOwnersQuery::build(
+                CampaignIdsByOwnersVariables {
                     page_size: (PAGE_SIZE / 2) as i32,
-                    owner: Some(address.into()),
+                    owners: Some(addresses),
                 },
             ))
             .await?;

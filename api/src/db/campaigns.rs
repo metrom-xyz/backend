@@ -56,6 +56,7 @@ pub enum BaseCampaignsOrderBy {
 
 #[derive(Debug, Default, Clone)]
 pub struct CampaignFilters {
+    pub ids: Option<Vec<B256>>,
     pub chain_types: Option<Vec<ChainType>>,
     pub chain_ids: Option<Vec<i32>>,
     pub protocols: Option<Vec<String>>,

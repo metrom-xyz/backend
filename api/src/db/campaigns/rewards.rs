@@ -35,6 +35,11 @@ impl Db {
 
         let mut count_params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
 
+        if let Some(ref ids) = filters.ids {
+            write!(where_clause, " AND c.id = ANY(${})", count_params.len() + 1).unwrap();
+            count_params.push((ids, Type::BYTEA_ARRAY));
+        }
+
         if let Some(ref chain_types) = filters.chain_types {
             write!(
                 where_clause,

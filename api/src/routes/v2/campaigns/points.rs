@@ -129,6 +129,7 @@ pub async fn get_point_campaigns(
                 order_by,
                 query.asc.unwrap_or_default(),
                 CampaignFilters {
+                    ids: None,
                     chain_types: chain_types.clone(),
                     chain_ids: chain_ids.clone(),
                     protocols: protocols.clone(),

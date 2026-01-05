@@ -85,7 +85,10 @@ pub trait MetromDataSource: DataSource {
         to: NaiveDateTime,
     ) -> anyhow::Result<Vec<Activity>>;
 
-    async fn fetch_campaign_ids_by_owner(&self, address: Address) -> anyhow::Result<Vec<B256>>;
+    async fn fetch_campaign_ids_by_owners(
+        &self,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<Vec<B256>>;
 
     async fn fetch_data_hashes_in_range(
         &self,
@@ -121,7 +124,7 @@ mockall::mock! {
             to: NaiveDateTime,
         ) -> anyhow::Result<Vec<Activity>>;
 
-        async fn fetch_campaign_ids_by_owner(&self, address: Address) -> anyhow::Result<Vec<B256>>;
+        async fn fetch_campaign_ids_by_owners(&self, addresses: Vec<Address>) -> anyhow::Result<Vec<B256>>;
 
         async fn fetch_data_hashes_in_range(
             &self,

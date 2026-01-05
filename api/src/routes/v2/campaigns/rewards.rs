@@ -1,8 +1,12 @@
 use std::sync::Arc;
 
 use chrono::Utc;
+use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
-    api_error, types::chain_type::ChainType, unwrap_or_api_error, utils::decode_vector_query,
+    api_error,
+    types::{address::Address, chain_type::ChainType},
+    unwrap_or_api_error,
+    utils::decode_vector_query,
 };
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -42,6 +46,8 @@ pub struct GetRewardCampaignsQuery {
     /// Optionally filters the campaigns by their underlying target's TVL.
     #[serde(flatten)]
     pub tvl_range: Option<TvlRangeQuery>,
+    /// Optionally filters the campaigns by their owners.
+    pub owners: Option<String>,
 }
 
 /// Gets reward campaigns.
@@ -97,6 +103,44 @@ pub async fn get_reward_campaigns(
         };
     }
 
+    let owners: Option<Vec<Address>> = parse_vector_query!(query.owners, "Invalid owners filter");
+    let campaign_ids = if let Some(owners) = owners {
+        let mut futures = FuturesUnordered::<_>::new();
+        for (context_chain_type, chains) in call_context.chain_context.iter() {
+            for (chain_id, chain_context) in chains.iter() {
+                futures.push(
+                unwrap_or_api_error!(
+                    chain_context
+                        .data_sources
+                        .try_get_metrom(*context_chain_type, *chain_id),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "No Metrom data source"
+                )
+                .fetch_campaign_ids_by_owners(owners.clone())
+                .map_err(move |err| anyhow::anyhow!(
+                    "Could not fetch campaign ids by owners in chain with type {context_chain_type} and id {chain_id}: {err:?}"
+                )),
+            );
+            }
+        }
+
+        let mut campaign_ids = vec![];
+        while let Some(result) = futures.next().await {
+            match result {
+                Ok(res) => {
+                    campaign_ids.extend(res);
+                }
+                Err(err) => {
+                    tracing::warn!("Could not fetch campaign ids owned by owners: {err:?}")
+                }
+            }
+        }
+
+        Some(campaign_ids)
+    } else {
+        None
+    };
+
     let chain_types: Option<Vec<ChainType>> =
         parse_vector_query!(query.chain_types, "Invalid chain types filter");
     let chain_ids: Option<Vec<i32>> =
@@ -129,11 +173,12 @@ pub async fn get_reward_campaigns(
                 query.order_by.unwrap_or(RewardCampaignsOrderBy::Apr),
                 query.asc.unwrap_or_default(),
                 CampaignFilters {
+                    ids: campaign_ids.clone(),
                     chain_types: chain_types.clone(),
                     chain_ids: chain_ids.clone(),
                     protocols: protocols.clone(),
                     statuses: statuses.clone(),
-                    tvl_range,
+                    tvl_range
                 },
             )
             .await,
@@ -141,7 +186,8 @@ pub async fn get_reward_campaigns(
         "Could not read reward campaigns from the database"
     )];
 
-    if protocols.is_none_or(|protocols| protocols.contains(&"turtle".into()))
+    if campaign_ids.is_none()
+        && protocols.is_none_or(|protocols| protocols.contains(&"turtle".into()))
         && let Some(ref turtle) = call_context.turtle
     {
         match turtle

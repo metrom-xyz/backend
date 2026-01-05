@@ -217,13 +217,13 @@ pub async fn get_reimbursements(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "No Metrom data source"
                 )
-                .fetch_campaign_ids_by_owner(user)
+                .fetch_campaign_ids_by_owners(vec![user])
                 .map_ok(|ids| {
                     ids.into_iter()
                         .map(|id| (*context_chain_type, *chain_id, id))
                 })
                 .map_err(move |err| anyhow::anyhow!(
-                    "Could not fetch campaign ids by owner in chain with type {context_chain_type} and id {chain_id}: {err:?}"
+                    "Could not fetch campaign ids by owners in chain with type {context_chain_type} and id {chain_id}: {err:?}"
                 )),
             );
         }

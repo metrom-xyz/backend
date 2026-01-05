@@ -416,7 +416,10 @@ impl MetromDataSource for MetromAptosIndexerClient {
         Ok(activities)
     }
 
-    async fn fetch_campaign_ids_by_owner(&self, address: Address) -> anyhow::Result<Vec<B256>> {
+    async fn fetch_campaign_ids_by_owners(
+        &self,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<Vec<B256>> {
         let mut ids = vec![];
 
         let rows = self
@@ -424,14 +427,14 @@ impl MetromDataSource for MetromAptosIndexerClient {
             .get()
             .await?
             .query_typed(
-                "SELECT campaign_id FROM create_rewards_campaign_events WHERE chain_id = $1 AND \"owner\" = $2",
-                &[(&self.chain_id, Type::INT4), (&address, Type::BYTEA)],
+                "SELECT campaign_id FROM create_rewards_campaign_events WHERE chain_id = $1 AND \"owner\" = ANY($2)",
+                &[(&self.chain_id, Type::INT4), (&addresses, Type::BYTEA_ARRAY)],
             )
             .await
             .with_context(|| {
                 format!(
-                    "Could not fetch rewards campaign ids in chain with id {} created by address {}",
-                    self.chain_id, address,
+                    "Could not fetch rewards campaign ids in chain with id {} created by addresses",
+                    self.chain_id
                 )
             })?;
 
@@ -444,14 +447,14 @@ impl MetromDataSource for MetromAptosIndexerClient {
             .get()
             .await?
             .query_typed(
-                "SELECT campaign_id FROM create_points_campaign_events WHERE chain_id = $1 AND \"owner\" = $2",
-                &[(&self.chain_id, Type::INT4), (&address, Type::BYTEA)],
+                "SELECT campaign_id FROM create_points_campaign_events WHERE chain_id = $1 AND \"owner\" = ANY($2)",
+                &[(&self.chain_id, Type::INT4), (&addresses, Type::BYTEA_ARRAY)],
             )
             .await
             .with_context(|| {
                 format!(
-                    "Could not fetch points campaign ids in chain with id {} created by address {}",
-                    self.chain_id, address,
+                    "Could not fetch points campaign ids in chain with id {} created by addresses",
+                    self.chain_id,
                 )
             })?;
 
