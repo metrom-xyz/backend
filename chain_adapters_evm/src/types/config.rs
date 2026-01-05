@@ -17,7 +17,7 @@ pub struct RpcConfig {
     pub max_batch_call_size: u64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum TransactionType {
     Legacy,
