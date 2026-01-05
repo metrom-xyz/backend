@@ -18,14 +18,17 @@ pub async fn handle_swap_after<'a>(context: EventHandlerContext<'a>) -> anyhow::
     let event_data: SwapAfterData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for swap after event")?;
 
+    let tick = event_data.tick.bits as i32;
+    let sqrt_price_x64 = event_data.sqrt_price.0;
+
     let mut pool = context
         .db
         .get_pool_or_throw(context.chain_id, event_data.pool_id.0)
         .await?;
 
     pool.liquidity = event_data.liquidity.0;
-    pool.sqrt_price_x64 = event_data.sqrt_price.0;
-    pool.tick = event_data.tick.bits as i32;
+    pool.sqrt_price_x64 = sqrt_price_x64;
+    pool.tick = tick;
 
     context
         .db
@@ -37,6 +40,18 @@ pub async fn handle_swap_after<'a>(context: EventHandlerContext<'a>) -> anyhow::
                 event_data.pool_id.0, context.chain_id
             )
         })?;
+
+    context
+        .db
+        .create_swap_change_event(
+            context.chain_id,
+            context.transaction,
+            context.event_index,
+            event_data.pool_id.0,
+            tick,
+            sqrt_price_x64,
+        )
+        .await?;
 
     tracing::info!("Swap after event successfully processed");
 

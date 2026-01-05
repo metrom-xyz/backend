@@ -18,5 +18,6 @@ pub struct EventHandlerContext<'a> {
     pub db: Db,
     pub chain_adapter_client: Arc<ChainAdapterClient>,
     pub transaction: &'a ProcessableTransaction,
+    pub event_index: usize,
     pub event: &'a Event,
 }

@@ -143,6 +143,19 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
             format!("Could not subtract removed liquidity from position: underflow")
         })?;
     position.deleted = event_data.is_delete;
+
+    context
+        .db
+        .create_liquidity_change_event(
+            context.chain_id,
+            context.transaction,
+            context.event_index,
+            event_data.pool_id.0,
+            position.id,
+            -burned_lp_amount_i256,
+        )
+        .await?;
+
     context
         .db
         .update_position(

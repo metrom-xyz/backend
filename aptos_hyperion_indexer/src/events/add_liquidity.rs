@@ -146,6 +146,18 @@ pub async fn handle_add_liquidity<'a>(context: EventHandlerContext<'a>) -> anyho
 
     context
         .db
+        .create_liquidity_change_event(
+            context.chain_id,
+            context.transaction,
+            context.event_index,
+            event_data.pool_id.0,
+            position.id,
+            added_lp_amount_i256,
+        )
+        .await?;
+
+    context
+        .db
         .update_position(
             context.chain_id,
             context.transaction,
