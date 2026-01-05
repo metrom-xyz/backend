@@ -18,7 +18,7 @@ use crate::{
     events::{
         EventHandlerContext, add_liquidity::handle_add_liquidity, create_pool::handle_create_pool,
         create_position::handle_create_position, remove_liquidity::handle_remove_liquidity,
-        swap::handle_swap,
+        swap::handle_swap, swap_after::handle_swap_after,
     },
     types::{Config, ContextData},
 };
@@ -95,17 +95,17 @@ async fn main() -> Result<()> {
                             event,
                         };
 
-                        if event_type == context.data.event_signature("pool_v3::CreatePoolEvent") {
+                        if event_type.starts_with(&context.data.event_signature("pool_v3::CreatePoolEvent")) {
                             handle_create_pool(handler_context).await.with_context(|| {
                                 format!(
                                     "Could not process create pool event in transaction {}",
                                     transaction.version
                                 )
                             })?;
-                        } else if event_type
-                            == context
+                        } else if event_type.starts_with(
+                            &context
                                 .data
-                                .event_signature("position_v3::CreatePositionEvent")
+                                .event_signature("position_v3::CreatePositionEvent"))
                         {
                             handle_create_position(handler_context)
                                 .await
@@ -115,8 +115,8 @@ async fn main() -> Result<()> {
                                         transaction.version
                                     )
                                 })?;
-                        } else if event_type
-                            == context.data.event_signature("pool_v3::AddLiquidityEventV3")
+                        } else if event_type.starts_with(
+                            &context.data.event_signature("pool_v3::AddLiquidityEvent"))
                         {
                             handle_add_liquidity(handler_context)
                                 .await
@@ -126,10 +126,10 @@ async fn main() -> Result<()> {
                                         transaction.version
                                     )
                                 })?;
-                        } else if event_type
-                            == context
+                        } else if event_type.starts_with(
+                            &context
                                 .data
-                                .event_signature("pool_v3::RemoveLiquidityEventV3")
+                                .event_signature("pool_v3::RemoveLiquidityEvent"))
                         {
                             handle_remove_liquidity(handler_context)
                                 .await
@@ -139,10 +139,17 @@ async fn main() -> Result<()> {
                                         transaction.version
                                     )
                                 })?;
-                        } else if event_type == context.data.event_signature("pool_v3::SwapEventV3") {
+                        } else if event_type.starts_with(&context.data.event_signature("pool_v3::SwapEvent")) {
                             handle_swap(handler_context).await.with_context(|| {
                                 format!(
                                     "Could not process swap event in transaction {}",
+                                    transaction.version
+                                )
+                            })?;
+                        } else if event_type.starts_with(&context.data.event_signature("pool_v3::SwapAfterEvent")) {
+                            handle_swap_after(handler_context).await.with_context(|| {
+                                format!(
+                                    "Could not process swap after event in transaction {}",
                                     transaction.version
                                 )
                             })?;

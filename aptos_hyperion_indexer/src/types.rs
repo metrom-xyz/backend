@@ -52,3 +52,8 @@ pub struct Config {
 pub struct EventTick {
     pub bits: u32,
 }
+
+#[derive(Deserialize)]
+pub struct WrappedAddress {
+    pub inner: SerdeAddress,
+}

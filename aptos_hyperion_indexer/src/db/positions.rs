@@ -16,6 +16,7 @@ pub struct Position {
     pub lower_tick: i32,
     pub upper_tick: i32,
     pub liquidity: U256,
+    pub deleted: bool,
 }
 
 impl Db {
@@ -32,7 +33,7 @@ impl Db {
 
         let row = connection
             .query_opt(
-                "SELECT liquidity
+                "SELECT liquidity, deleted
                 FROM position_versions
                 WHERE chain_id = $1
                     AND pool_id = $2
@@ -49,6 +50,7 @@ impl Db {
                 lower_tick,
                 upper_tick,
                 liquidity: row.try_get("liquidity")?,
+                deleted: row.try_get("deleted")?,
             }
         } else {
             let db_transaction = connection.transaction().await?;
@@ -73,7 +75,8 @@ impl Db {
                         block_number,
                         \"timestamp\",
                         owner,
-                        liquidity
+                        liquidity,
+                        deleted
                     ) VALUES (
                         $1,
                         $2,
@@ -81,7 +84,8 @@ impl Db {
                         $4,
                         $5,
                         '\\x0000000000000000000000000000000000000000000000000000000000000000',
-                        0
+                        0,
+                        FALSE
                     )",
                     &[
                         &chain_id,
@@ -99,6 +103,7 @@ impl Db {
                 lower_tick,
                 upper_tick,
                 liquidity: U256::ZERO,
+                deleted: false,
             }
         })
     }
@@ -113,7 +118,12 @@ impl Db {
             .get()
             .await?
             .query_opt(
-                "SELECT p.lower_tick, p.upper_tick, pv.liquidity
+                "SELECT
+                    p.lower_tick,
+                    p.upper_tick,
+                    pv.owner,
+                    pv.liquidity,
+                    pv.deleted
                 FROM positions p
                     JOIN position_versions pv ON pv.chain_id = p.chain_id
                         AND pv.position_id = p.id
@@ -138,6 +148,7 @@ impl Db {
             lower_tick: row.try_get("lower_tick")?,
             upper_tick: row.try_get("upper_tick")?,
             liquidity: row.try_get("liquidity")?,
+            deleted: row.try_get("deleted")?,
         })
     }
 
@@ -159,13 +170,15 @@ impl Db {
                     block_number,
                     \"timestamp\",
                     owner,
-                    liquidity
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+                    liquidity,
+                    deleted
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                 ON CONFLICT (chain_id, pool_id, position_id, block_number)
                 DO UPDATE
                 SET
                     owner = EXCLUDED.owner,
                     liquidity = EXCLUDED.liquidity,
+                    deleted = EXCLUDED.deleted,
                     \"timestamp\" = EXCLUDED.\"timestamp\"",
                 &[
                     &chain_id,
@@ -175,6 +188,7 @@ impl Db {
                     &transaction.timestamp,
                     &Address::ZERO_B256,
                     &position.liquidity,
+                    &position.deleted,
                 ],
             )
             .await
@@ -208,7 +222,8 @@ impl Db {
                     pool_id,
                     position_id,
                     owner,
-                    liquidity
+                    liquidity,
+                    deleted
                 FROM position_versions
                 WHERE chain_id = $1 AND position_id = ANY($2)
                 ORDER BY chain_id, pool_id, position_id, block_number DESC",
@@ -225,6 +240,7 @@ impl Db {
             pool_ids: Vec<Address>,
             owners: Vec<Address>,
             liquidities: Vec<U256>,
+            deleteds: Vec<bool>,
         }
 
         #[derive(Default)]
@@ -254,6 +270,9 @@ impl Db {
                 update_position_params
                     .liquidities
                     .push(position.try_get("liquidity")?);
+                update_position_params
+                    .deleteds
+                    .push(position.try_get("deleted")?);
 
                 if !current_owner.is_zero() {
                     insert_liquidity_transfer_params
@@ -283,7 +302,8 @@ impl Db {
                     pool_id,
                     position_id,
                     owner,
-                    liquidity
+                    liquidity,
+                    deleted
                 )
                 SELECT
                     $1,
@@ -292,18 +312,21 @@ impl Db {
                     pool_id,
                     position_id,
                     owner,
-                    liquidity
+                    liquidity,
+                    deleted
                 FROM UNNEST(
                     $4::BYTEA[],
                     $5::BYTEA[],
                     $6::BYTEA[],
-                    $7::NUMERIC[]
+                    $7::NUMERIC[],
+                    $8::BOOLEAN[]
                 )
                 AS t(
                     pool_id,
                     position_id,
                     owner,
-                    liquidity
+                    liquidity,
+                    deleted
                 )
                 ON CONFLICT (chain_id, pool_id, position_id, block_number)
                 DO UPDATE SET
@@ -317,6 +340,7 @@ impl Db {
                     &update_position_params.ids,
                     &update_position_params.owners,
                     &update_position_params.liquidities,
+                    &update_position_params.deleteds,
                 ],
             )
             .await

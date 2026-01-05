@@ -176,7 +176,6 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
 
         let mut pools = HashMap::new();
 
-        println!("Executing query");
         let rows = self
             .pool
             .get()
@@ -228,7 +227,6 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                     self.chain_id
                 )
             })?;
-        println!("Query executed");
 
         for row in rows {
             if let Some(pool) = convert_priceable_amm_pool(row, self.dex.clone(), self.fee_unit)? {

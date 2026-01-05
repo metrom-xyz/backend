@@ -1,24 +1,17 @@
 use anyhow::Context;
-use metrom_commons::types::serde::{SerdeAddress, SerdeU64, SerdeU256};
+use metrom_commons::types::serde::{SerdeU64, SerdeU256};
 use serde::Deserialize;
 
-use crate::{events::EventHandlerContext, types::EventTick};
-
-#[derive(Deserialize)]
-struct Pool {
-    inner: SerdeAddress,
-}
-
-#[derive(Deserialize)]
-struct Token {
-    inner: SerdeAddress,
-}
+use crate::{
+    events::EventHandlerContext,
+    types::{EventTick, WrappedAddress},
+};
 
 #[derive(Deserialize)]
 struct CreatePoolEventData {
-    pool: Pool,
-    token_a: Token,
-    token_b: Token,
+    pool: WrappedAddress,
+    token_a: WrappedAddress,
+    token_b: WrappedAddress,
     fee_rate: SerdeU64,
     sqrt_price: SerdeU256,
     tick: EventTick,

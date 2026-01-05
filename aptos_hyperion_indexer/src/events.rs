@@ -11,6 +11,7 @@ pub mod create_pool;
 pub mod create_position;
 pub mod remove_liquidity;
 pub mod swap;
+pub mod swap_after;
 
 pub struct EventHandlerContext<'a> {
     pub chain_id: i32,

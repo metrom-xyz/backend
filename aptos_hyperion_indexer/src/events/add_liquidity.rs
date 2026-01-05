@@ -10,9 +10,9 @@ struct AddLiquidityData {
     pool_id: SerdeAddress,
     object_id: SerdeAddress,
     added_lp_amount: SerdeU256,
-    pool_reserve_a: SerdeU256,
-    pool_reserve_b: SerdeU256,
-    active_liquidity: SerdeU256,
+    amount_a: SerdeU256,
+    amount_b: SerdeU256,
+    is_delete: bool,
 }
 
 pub async fn handle_add_liquidity<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
@@ -25,9 +25,35 @@ pub async fn handle_add_liquidity<'a>(context: EventHandlerContext<'a>) -> anyho
         .db
         .get_pool_or_throw(context.chain_id, event_data.pool_id.0)
         .await?;
-    pool.token_a.tvl = event_data.pool_reserve_a.0;
-    pool.token_b.tvl = event_data.pool_reserve_b.0;
-    pool.liquidity = event_data.active_liquidity.0;
+    pool.token_a.tvl = pool
+        .token_a
+        .tvl
+        .checked_add(event_data.amount_a.0)
+        .with_context(|| {
+            format!(
+                "Could not increase token 0 TVL on pool {}: overflow",
+                pool.id
+            )
+        })?;
+    pool.token_b.tvl = pool
+        .token_b
+        .tvl
+        .checked_add(event_data.amount_b.0)
+        .with_context(|| {
+            format!(
+                "Could not increase token 1 TVL on pool {}: overflow",
+                pool.id
+            )
+        })?;
+    pool.liquidity = pool
+        .liquidity
+        .checked_add(event_data.added_lp_amount.0)
+        .with_context(|| {
+            format!(
+                "Could not increase liquidity for pool {}: overflow",
+                pool.id
+            )
+        })?;
 
     context
         .db
@@ -62,8 +88,14 @@ pub async fn handle_add_liquidity<'a>(context: EventHandlerContext<'a>) -> anyho
             position.lower_tick,
         )
         .await?;
-    lower_tick.liquidity_gross += event_data.added_lp_amount.0;
-    lower_tick.liquidity_net += added_lp_amount_i256;
+    lower_tick.liquidity_gross = lower_tick
+        .liquidity_gross
+        .checked_add(event_data.added_lp_amount.0)
+        .with_context(|| format!("Could not increase lower tick's liquidity gross: overflow"))?;
+    lower_tick.liquidity_net = lower_tick
+        .liquidity_net
+        .checked_add(added_lp_amount_i256)
+        .with_context(|| format!("Could not increase lower tick's liquidity net: overflow"))?;
     context
         .db
         .update_tick(
@@ -83,8 +115,14 @@ pub async fn handle_add_liquidity<'a>(context: EventHandlerContext<'a>) -> anyho
             position.upper_tick,
         )
         .await?;
-    upper_tick.liquidity_gross += event_data.added_lp_amount.0;
-    upper_tick.liquidity_net -= added_lp_amount_i256;
+    upper_tick.liquidity_gross = upper_tick
+        .liquidity_gross
+        .checked_add(event_data.added_lp_amount.0)
+        .with_context(|| format!("Could not increase upper tick's liquidity gross: overflow"))?;
+    upper_tick.liquidity_net = upper_tick
+        .liquidity_net
+        .checked_sub(added_lp_amount_i256)
+        .with_context(|| format!("Could not decrease upper tick's liquidity net: underflow"))?;
     context
         .db
         .update_tick(
@@ -95,19 +133,26 @@ pub async fn handle_add_liquidity<'a>(context: EventHandlerContext<'a>) -> anyho
         )
         .await?;
 
-    if !event_data.added_lp_amount.0.is_zero() {
-        position.liquidity += event_data.added_lp_amount.0;
-
-        context
-            .db
-            .update_position(
-                context.chain_id,
-                context.transaction,
-                event_data.pool_id.0,
-                position,
+    position.liquidity = position
+        .liquidity
+        .checked_add(event_data.added_lp_amount.0)
+        .with_context(|| {
+            format!(
+                "Could not increase liquidity for position with id {}: overflow",
+                position.id
             )
-            .await?;
-    }
+        })?;
+    position.deleted = event_data.is_delete;
+
+    context
+        .db
+        .update_position(
+            context.chain_id,
+            context.transaction,
+            event_data.pool_id.0,
+            position,
+        )
+        .await?;
 
     tracing::info!("Add liquidity event successfully processed");
 
