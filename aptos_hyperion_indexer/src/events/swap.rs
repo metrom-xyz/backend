@@ -9,7 +9,6 @@ struct SwapData {
     pool_id: SerdeAddress,
     amount_in: SerdeU256,
     amount_out: SerdeU256,
-    fee_amount: SerdeU256,
     from_token: WrappedAddress,
 }
 
@@ -25,13 +24,11 @@ pub async fn handle_swap<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
         .await?;
     let pool_id = pool.id;
 
-    let net_amount_in = event_data.amount_in.0 - event_data.fee_amount.0;
-
     if event_data.from_token.inner.0 == pool.token_a.address {
         pool.token_a.tvl = pool
             .token_a
             .tvl
-            .checked_add(net_amount_in)
+            .checked_add(event_data.amount_in.0)
             .with_context(|| {
                 format!("Could not increase token 0 TVL on pool {pool_id} on swap: overflow")
             })?;
@@ -53,7 +50,7 @@ pub async fn handle_swap<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
         pool.token_b.tvl = pool
             .token_b
             .tvl
-            .checked_add(net_amount_in)
+            .checked_add(event_data.amount_in.0)
             .with_context(|| {
                 format!("Could not increase token 1 TVL on pool {pool_id} on swap: overflow")
             })?;
