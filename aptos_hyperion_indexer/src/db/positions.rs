@@ -212,7 +212,7 @@ impl Db {
             return Ok(());
         }
 
-        let mut connection = self.pool.get().await?;
+        let connection = self.pool.get().await?;
 
         let object_ids: Vec<Address> = object_id_to_owners.keys().copied().collect();
 
@@ -291,9 +291,7 @@ impl Db {
             }
         }
 
-        let db_transaction = connection.transaction().await?;
-
-        db_transaction
+        connection
             .query(
                 "INSERT INTO position_versions(
                     chain_id,
@@ -345,58 +343,6 @@ impl Db {
             )
             .await
             .with_context(|| format!("Could not update positions"))?;
-
-        db_transaction
-            .query(
-                "INSERT INTO liquidity_transfers(
-                    chain_id,
-                    id,
-                    pool_id,
-                    position_id,
-                    \"timestamp\",
-                    \"from\",
-                    \"to\"
-                )
-                SELECT
-                    $1,
-                    id,
-                    pool_id,
-                    position_id,
-                    \"timestamp\",
-                    \"from\",
-                    \"to\"
-                FROM UNNEST(
-                    $2::BYTEA[],
-                    $3::BYTEA[],
-                    $4::BYTEA[],
-                    $5::TIMESTAMP[],
-                    $6::BYTEA[],
-                    $7::BYTEA[]
-                )
-                AS t(
-                    id,
-                    pool_id,
-                    position_id,
-                    \"timestamp\",
-                    \"from\",
-                    \"to\"
-                )
-                ON CONFLICT (chain_id, position_id, id)
-                DO NOTHING",
-                &[
-                    &chain_id,
-                    &insert_liquidity_transfer_params.ids,
-                    &insert_liquidity_transfer_params.pool_ids,
-                    &insert_liquidity_transfer_params.position_ids,
-                    &insert_liquidity_transfer_params.timestamps,
-                    &insert_liquidity_transfer_params.froms,
-                    &insert_liquidity_transfer_params.tos,
-                ],
-            )
-            .await
-            .with_context(|| format!("Could not insert liquidity transfers"))?;
-
-        db_transaction.commit().await?;
 
         Ok(())
     }
