@@ -1,4 +1,3 @@
 DROP INDEX pool_versions_stale_data_idx;
-DROP INDEX liquidity_changes_stale_data_idx;
-DROP INDEX swap_changes_stale_data_idx;
-DROP INDEX liquidity_transfers_stale_data_idx;
+DROP INDEX tick_versions_stale_data_idx;
+DROP INDEX position_versions_stale_data_idx;
