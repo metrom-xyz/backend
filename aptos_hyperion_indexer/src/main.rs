@@ -139,7 +139,7 @@ async fn main() -> Result<()> {
                                         transaction.version
                                     )
                                 })?;
-                        } else if event_type.starts_with(&context.data.event_signature("pool_v3::Swap")) {
+                        } else if event_type.starts_with(&context.data.event_signature("pool_v3::SwapEventV3")) {
                             handle_swap(handler_context).await.with_context(|| {
                                 format!(
                                     "Could not process swap event in transaction {}",
