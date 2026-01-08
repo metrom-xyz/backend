@@ -3,16 +3,25 @@ use anyhow::Context;
 use metrom_commons::types::serde::{SerdeAddress, SerdeU256};
 use serde::Deserialize;
 
-use crate::events::EventHandlerContext;
+use crate::{events::EventHandlerContext, types::EventTick};
+
+#[derive(Deserialize)]
+struct RemoveLiquidityV3Data {
+    pool_reserve_a: SerdeU256,
+    pool_reserve_b: SerdeU256,
+    current_tick: EventTick,
+    sqrt_price: SerdeU256,
+    active_liquidity: SerdeU256,
+}
 
 #[derive(Deserialize)]
 struct RemoveLiquidityData {
     pool_id: SerdeAddress,
     object_id: SerdeAddress,
     burned_lp_amount: SerdeU256,
-    amount_a: SerdeU256,
-    amount_b: SerdeU256,
     is_delete: bool,
+    #[serde(flatten)]
+    v3_data: Option<RemoveLiquidityV3Data>,
 }
 
 pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
@@ -21,37 +30,31 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
     let event_data: RemoveLiquidityData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for remove liquidity event")?;
 
-    let mut pool = context
-        .db
-        .get_pool_or_throw(context.chain_id, event_data.pool_id.0)
-        .await?;
-    let pool_id = pool.id;
+    let pool_id = event_data.pool_id.0;
 
-    pool.token_a.tvl = pool
-        .token_a
-        .tvl
-        .checked_sub(event_data.amount_a.0)
-        .with_context(|| format!("Could not decrease token 0 TVL on pool {pool_id}: underflow"))?;
-    pool.token_b.tvl = pool
-        .token_b
-        .tvl
-        .checked_sub(event_data.amount_b.0)
-        .with_context(|| format!("Could not decrease token 1 TVL on pool {pool_id}: underflow"))?;
-    pool.liquidity = pool
-        .liquidity
-        .checked_sub(event_data.burned_lp_amount.0)
-        .with_context(|| format!("Could not decrease liquidity for pool {pool_id}: underflow"))?;
+    if let Some(v3_data) = event_data.v3_data {
+        let mut pool = context
+            .db
+            .get_pool_or_throw(context.chain_id, event_data.pool_id.0)
+            .await?;
 
-    context
-        .db
-        .update_pool(context.chain_id, context.transaction, pool)
-        .await
-        .with_context(|| {
-            format!(
-                "Could not update pool with id {} in chain with id {}",
-                event_data.pool_id.0, context.chain_id
-            )
-        })?;
+        pool.token_a.tvl = v3_data.pool_reserve_a.0;
+        pool.token_b.tvl = v3_data.pool_reserve_b.0;
+        pool.liquidity = v3_data.active_liquidity.0;
+        pool.tick = v3_data.current_tick.bits as i32;
+        pool.sqrt_price_x64 = v3_data.sqrt_price.0;
+
+        context
+            .db
+            .update_pool(context.chain_id, context.transaction, pool)
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not update pool with id {} in chain with id {}",
+                    event_data.pool_id.0, context.chain_id
+                )
+            })?;
+    }
 
     let mut position = context
         .db
@@ -143,18 +146,6 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
             format!("Could not subtract removed liquidity from position: underflow")
         })?;
     position.deleted = event_data.is_delete;
-
-    context
-        .db
-        .create_liquidity_change_event(
-            context.chain_id,
-            context.transaction,
-            context.event_index,
-            event_data.pool_id.0,
-            position.id,
-            -burned_lp_amount_i256,
-        )
-        .await?;
 
     context
         .db

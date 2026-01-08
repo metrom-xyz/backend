@@ -93,39 +93,61 @@ impl Db {
                     "DELETE FROM pool_versions pv
                     USING (
                         SELECT
+                            chain_id,
                             pool_id,
                             MAX(timestamp) AS latest_ts
                         FROM pool_versions
                         WHERE chain_id = $1
-                        GROUP BY pool_id
+                        GROUP BY chain_id, pool_id
                     ) latest
-                    WHERE pv.pool_id = latest.pool_id
+                    WHERE pv.chain_id = $1
+                        AND pv.pool_id = latest.pool_id
                         AND pv.timestamp < $2
                         AND pv.timestamp < latest.latest_ts",
                     &[&chain_id, &cutoff_date],
                 )
                 .await?;
 
-            let deleted_liquidity_changes = db_transaction
+            let deleted_tick_versions = db_transaction
                 .execute(
-                    "DELETE FROM liquidity_changes
-                        WHERE chain_id = $1 AND \"timestamp\" < $2",
+                    "DELETE FROM tick_versions tv
+                    USING (
+                        SELECT
+                            chain_id,
+                            pool_id,
+                            tick_id,
+                            MAX(timestamp) AS latest_ts
+                        FROM tick_versions
+                        WHERE chain_id = $1
+                        GROUP BY chain_id, pool_id, tick_id
+                    ) latest
+                    WHERE tv.chain_id = $1
+                        AND tv.pool_id = latest.pool_id
+                        AND tv.tick_id = latest.tick_id
+                        AND tv.timestamp < $2
+                        AND tv.timestamp < latest.latest_ts",
                     &[&chain_id, &cutoff_date],
                 )
                 .await?;
 
-            let deleted_swap_changes = db_transaction
+            let deleted_position_versions = db_transaction
                 .execute(
-                    "DELETE FROM swap_changes
-                        WHERE chain_id = $1 AND \"timestamp\" < $2",
-                    &[&chain_id, &cutoff_date],
-                )
-                .await?;
-
-            let deleted_liquidity_transfers = db_transaction
-                .execute(
-                    "DELETE FROM liquidity_transfers
-                        WHERE chain_id = $1 AND \"timestamp\" < $2",
+                    "DELETE FROM position_versions pv
+                    USING (
+                        SELECT
+                            chain_id,
+                            pool_id,
+                            position_id,
+                            MAX(timestamp) AS latest_ts
+                        FROM position_versions
+                        WHERE chain_id = $1
+                        GROUP BY chain_id, pool_id, position_id
+                    ) latest
+                    WHERE pv.chain_id = $1
+                        AND pv.pool_id = latest.pool_id
+                        AND pv.position_id = latest.position_id
+                        AND pv.timestamp < $2
+                        AND pv.timestamp < latest.latest_ts",
                     &[&chain_id, &cutoff_date],
                 )
                 .await?;
@@ -134,10 +156,7 @@ impl Db {
 
             tracing::info!(
                 "Deleted {} stale rows",
-                deleted_pool_versions
-                    + deleted_liquidity_changes
-                    + deleted_swap_changes
-                    + deleted_liquidity_transfers
+                deleted_pool_versions + deleted_tick_versions + deleted_position_versions
             );
         }
 

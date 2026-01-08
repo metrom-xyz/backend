@@ -9,7 +9,6 @@ use metrom_commons::types::address::Address;
 use super::Db;
 
 pub struct PoolToken {
-    pub address: Address,
     pub tvl: U256,
 }
 
@@ -91,16 +90,12 @@ impl Db {
             .await?
             .query_opt(
                 "SELECT
-                    p.token_a AS token_a_address,
-                    p.token_b AS token_b_address,
                     pv.token_a_tvl,
                     pv.token_b_tvl,
                     pv.tick,
                     pv.sqrt_price_x64,
                     pv.liquidity
-                FROM pools p 
-                    JOIN pool_versions pv ON p.chain_id = pv.chain_id
-                        AND p.id = pv.pool_id
+                FROM pool_versions pv
                 WHERE pv.chain_id = $1 AND pv.pool_id = $2
                 ORDER BY pv.block_number DESC
                 LIMIT 1",
@@ -120,11 +115,9 @@ impl Db {
         Ok(Pool {
             id,
             token_a: PoolToken {
-                address: row.try_get("token_a_address")?,
                 tvl: row.try_get("token_a_tvl")?,
             },
             token_b: PoolToken {
-                address: row.try_get("token_b_address")?,
                 tvl: row.try_get("token_b_tvl")?,
             },
             tick: row.try_get("tick")?,

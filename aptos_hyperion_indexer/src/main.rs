@@ -18,7 +18,7 @@ use crate::{
     events::{
         EventHandlerContext, add_liquidity::handle_add_liquidity, create_pool::handle_create_pool,
         create_position::handle_create_position, remove_liquidity::handle_remove_liquidity,
-        swap::handle_swap, swap_after::handle_swap_after,
+        swap::handle_swap,
     },
     types::{Config, ContextData},
 };
@@ -83,7 +83,7 @@ async fn main() -> Result<()> {
             config.health_check_port,
             indexer_configs,
             |context| async move {
-                for (i, transaction) in context.transactions.iter().enumerate() {
+                for transaction in &context.transactions {
                     for event in &transaction.events {
                         let event_type = event.type_str.clone();
 
@@ -92,11 +92,10 @@ async fn main() -> Result<()> {
                             chain_id: context.chain_id,
                             chain_adapter_client: context.data.chain_adapter_client.clone(),
                             transaction,
-                            event_index: i,
                             event,
                         };
 
-                        if event_type.starts_with(&context.data.event_signature("pool_v3::CreatePoolEvent")) {
+                        if event_type.starts_with(&context.data.event_signature("pool_v3::CreatePool")) {
                             handle_create_pool(handler_context).await.with_context(|| {
                                 format!(
                                     "Could not process create pool event in transaction {}",
@@ -106,7 +105,7 @@ async fn main() -> Result<()> {
                         } else if event_type.starts_with(
                             &context
                                 .data
-                                .event_signature("position_v3::CreatePositionEvent"))
+                                .event_signature("position_v3::CreatePosition"))
                         {
                             handle_create_position(handler_context)
                                 .await
@@ -117,7 +116,7 @@ async fn main() -> Result<()> {
                                     )
                                 })?;
                         } else if event_type.starts_with(
-                            &context.data.event_signature("pool_v3::AddLiquidityEvent"))
+                            &context.data.event_signature("pool_v3::AddLiquidity"))
                         {
                             handle_add_liquidity(handler_context)
                                 .await
@@ -130,7 +129,7 @@ async fn main() -> Result<()> {
                         } else if event_type.starts_with(
                             &context
                                 .data
-                                .event_signature("pool_v3::RemoveLiquidityEvent"))
+                                .event_signature("pool_v3::RemoveLiquidity"))
                         {
                             handle_remove_liquidity(handler_context)
                                 .await
@@ -140,17 +139,10 @@ async fn main() -> Result<()> {
                                         transaction.version
                                     )
                                 })?;
-                        } else if event_type.starts_with(&context.data.event_signature("pool_v3::SwapEvent")) {
+                        } else if event_type.starts_with(&context.data.event_signature("pool_v3::Swap")) {
                             handle_swap(handler_context).await.with_context(|| {
                                 format!(
                                     "Could not process swap event in transaction {}",
-                                    transaction.version
-                                )
-                            })?;
-                        } else if event_type.starts_with(&context.data.event_signature("pool_v3::SwapAfterEvent")) {
-                            handle_swap_after(handler_context).await.with_context(|| {
-                                format!(
-                                    "Could not process swap after event in transaction {}",
                                     transaction.version
                                 )
                             })?;
