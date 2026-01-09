@@ -1,0 +1,3 @@
+DROP INDEX pool_versions_stale_data_idx;
+DROP INDEX tick_versions_stale_data_idx;
+DROP INDEX position_versions_stale_data_idx;

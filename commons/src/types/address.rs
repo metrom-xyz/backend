@@ -5,7 +5,7 @@ use std::{
 
 use alloy::{
     hex::{FromHex, FromHexError, ToHexExt},
-    primitives::{Address as B160Address, B256, Bytes, wrap_fixed_bytes},
+    primitives::{Address as B160Address, B256, Bytes, FixedBytes, wrap_fixed_bytes},
 };
 use postgres_types::{FromSql, ToSql};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -100,6 +100,26 @@ impl From<B160Address> for Address {
     }
 }
 
+impl From<FixedBytes<20>> for Address {
+    fn from(value: FixedBytes<20>) -> Self {
+        Self::B160(B160Address(value))
+    }
+}
+
+impl From<hypersync_format::Address> for Address {
+    fn from(value: hypersync_format::Address) -> Self {
+        let b160: [u8; 20] = value.as_slice().try_into().unwrap();
+        Self::B160(B160Address(b160.into()))
+    }
+}
+
+impl From<&hypersync_format::Address> for Address {
+    fn from(value: &hypersync_format::Address) -> Self {
+        let b160: [u8; 20] = value.as_slice().try_into().unwrap();
+        Self::B160(B160Address(b160.into()))
+    }
+}
+
 impl From<B256> for Address {
     fn from(value: B256) -> Self {
         Self::B256(B256Address(value))
@@ -130,14 +150,6 @@ impl TryFrom<&[u8]> for Address {
             b256[start_index..].copy_from_slice(value);
             Ok(Self::B256(B256Address(b256.into())))
         }
-    }
-}
-
-impl TryFrom<hypersync_format::Address> for Address {
-    type Error = AddressFromStrError;
-
-    fn try_from(value: hypersync_format::Address) -> Result<Self, AddressFromStrError> {
-        value.to_string().parse()
     }
 }
 

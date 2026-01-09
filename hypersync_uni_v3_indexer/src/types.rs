@@ -1,3 +1,4 @@
+use metrom_commons::types::address::Address;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -15,6 +16,6 @@ pub struct Config {
     pub chain_id: i32,
     pub start_block: u64,
     pub factory_address: String,
-    pub nft_position_manager_address: String,
+    pub nft_position_manager_address: Address,
     pub blocks_interval: u64,
 }

@@ -63,7 +63,10 @@ impl Db {
                 names: vec![],
                 decimals: vec![],
             },
-            |mut acc, (address, metadata)| {
+            |mut acc, (address, mut metadata)| {
+                metadata.symbol.truncate(32);
+                metadata.name.truncate(32);
+
                 acc.ids.push(address);
                 acc.symbols.push(metadata.symbol);
                 acc.names.push(metadata.name);

@@ -79,7 +79,7 @@ pub async fn main() -> anyhow::Result<()> {
     let mut to_block = from_block + config.blocks_interval;
 
     loop {
-        let indexed_pools = factory_indexer
+        let bundle = factory_indexer
             .index(from_block, to_block)
             .await
             .with_context(|| {
@@ -88,23 +88,25 @@ pub async fn main() -> anyhow::Result<()> {
                     from_block, to_block
                 )
             })?;
+        to_block = bundle.next_block - 1;
 
-        if !indexed_pools.is_empty() {
+        if !bundle.data.is_empty() {
             tracing::info!(
                 "Found {} pools in range {} to {}",
-                indexed_pools.len(),
+                bundle.data.len(),
                 from_block,
                 to_block
             );
         }
 
-        let indexed_pool_addresses: Vec<Address> = indexed_pools.keys().copied().collect();
+        let indexed_pool_addresses: Vec<Address> = bundle.data.keys().copied().collect();
 
         pools_and_nft_positions_manager_indexer.extend_pool_addresses(indexed_pool_addresses);
-        pools_and_nft_positions_manager_indexer
-            .index(from_block, to_block, indexed_pools)
+        let bundle = pools_and_nft_positions_manager_indexer
+            .index(from_block, to_block, bundle.data)
             .await
             .with_context(|| format!("Could not index pools and NFT position managers"))?;
+        to_block = bundle.next_block;
 
         db.update_checkpoint(config.chain_id, to_block)
             .await

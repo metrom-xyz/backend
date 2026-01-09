@@ -8,6 +8,8 @@ use hypersync_client::{
 };
 use metrom_commons::types::address::Address;
 
+use crate::indexers::IndexerBundle;
+
 const POOL_CREATED_TOPIC0: &str =
     "0x783cca1c0412dd0d695e784568c96da2e9c22ff989357a2e8b1d9b2b4e6b7118";
 
@@ -39,7 +41,7 @@ impl FactoryIndexer {
         &self,
         from_block: u64,
         to_block: u64,
-    ) -> anyhow::Result<HashMap<Address, IndexedPool>> {
+    ) -> anyhow::Result<IndexerBundle<HashMap<Address, IndexedPool>>> {
         let query = Query::new()
             .from_block(from_block)
             .to_block_excl(to_block)
@@ -92,6 +94,9 @@ impl FactoryIndexer {
             );
         }
 
-        Ok(indexed_pools)
+        Ok(IndexerBundle {
+            next_block: events.next_block,
+            data: indexed_pools,
+        })
     }
 }

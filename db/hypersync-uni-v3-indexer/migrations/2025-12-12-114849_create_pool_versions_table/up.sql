@@ -2,6 +2,7 @@ CREATE TABLE pool_versions (
     chain_id INTEGER NOT NULL,
     pool_id BYTEA NOT NULL,
     block_number NUMERIC NOT NULL,
+    "timestamp" TIMESTAMP(0) NOT NULL,
     token_0_tvl NUMERIC NOT NULL,
     token_1_tvl NUMERIC NOT NULL,
     tick INTEGER NOT NULL,
