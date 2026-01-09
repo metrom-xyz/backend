@@ -20,7 +20,7 @@ use process::{
     base::process_base_campaign,
 };
 use tokio::task::JoinSet;
-use tracing::Instrument;
+use tracing::{Instrument, error_span};
 
 use crate::{
     db::Queryable,
@@ -94,18 +94,26 @@ pub async fn update_campaigns_in_chain_for_brand(
 
     let mut join_set = JoinSet::new();
     for campaign in processable_campaigns.into_iter() {
-        join_set.spawn(update_campaign(
-            params.db.clone(),
-            params.chain_type,
-            params.chain_id,
-            params.resolver.clone(),
-            params.data_sources_registry.clone(),
-            params.curves_registry.clone(),
-            latest_valid_block.timestamp,
-            campaign,
-            resolved_token_prices.clone(),
-            liquidity_land_boosters.clone(),
-        ));
+        let campaign_id = campaign.id;
+        join_set.spawn(
+            update_campaign(
+                params.db.clone(),
+                params.chain_type,
+                params.chain_id,
+                params.resolver.clone(),
+                params.data_sources_registry.clone(),
+                params.curves_registry.clone(),
+                latest_valid_block.timestamp,
+                campaign,
+                resolved_token_prices.clone(),
+                liquidity_land_boosters.clone(),
+            )
+            .instrument(error_span!(
+                "update_campaign",
+                chain = params.chain_id,
+                campaign_id = campaign_id
+            )),
+        );
     }
 
     while let Some(join_result) = join_set.join_next().in_current_span().await {
