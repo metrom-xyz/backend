@@ -328,7 +328,7 @@ impl TransactionsManager {
                 .as_mut_builder()
                 .context("Could not get transaction as builder")?;
 
-            if self.transaction_type != TransactionType::SagaEvm {
+            if self.transaction_type == TransactionType::SagaEvm {
                 filled_transaction.set_max_fee_per_gas(0);
                 filled_transaction.set_max_priority_fee_per_gas(0);
             }
