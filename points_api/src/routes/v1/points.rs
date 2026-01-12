@@ -1,6 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
-use metrom_commons::{types::address::Address, unwrap_or_api_error};
+use chrono::DateTime;
+use metrom_commons::{api_error, types::address::Address, unwrap_or_api_error};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -138,6 +139,69 @@ pub async fn get_leaderboard(
         query.page,
         query.page_size,
         query.account
+    );
+
+    Ok(warp::reply::json(&response))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct GetDistributionsInRangeQuery {
+    /// The lower bound of the time range (UNIX epoch format).
+    pub from: u64,
+    /// The upper bound of the time range (UNIX epoch format).
+    pub to: u64,
+    /// The chain id.
+    pub chain_id: Option<i32>,
+}
+
+/// Points distributed in time range.
+///
+/// Gets a map of accounts to distributed points over a given time range and optional filters.
+#[utoipa::path(
+    get,
+    path = "/points/distributions-in-range",
+    tag = "Points",
+    params(GetDistributionsInRangeQuery),
+    responses(
+        (status = 200, description = "The aggregate distributions in the specified time range.", body = HashMap<Address, f64>)
+    )
+)]
+pub async fn get_distributions_in_range(
+    db: Arc<Db>,
+    brand: String,
+    query: GetDistributionsInRangeQuery,
+) -> Result<impl Reply, Rejection> {
+    let from = unwrap_or_api_error!(
+        DateTime::from_timestamp(query.from as i64, 0),
+        StatusCode::BAD_REQUEST,
+        "Invalid from timestamp {}",
+        query.from
+    )
+    .naive_utc();
+
+    let to = unwrap_or_api_error!(
+        DateTime::from_timestamp(query.to as i64, 0),
+        StatusCode::BAD_REQUEST,
+        "Invalid from timestamp {}",
+        query.from
+    )
+    .naive_utc();
+
+    if to <= from {
+        api_error!(StatusCode::BAD_REQUEST, "Invalid time range specified");
+    }
+
+    let response = unwrap_or_api_error!(
+        db.get_distributions_in_range(brand.clone(), from, to, query.chain_id)
+            .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Could not get distributed points for brand {} in time range {} to {} for chain with id {:?}",
+        brand,
+        from,
+        to,
+        query.chain_id
     );
 
     Ok(warp::reply::json(&response))

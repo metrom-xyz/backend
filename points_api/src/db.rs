@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use chrono::NaiveDateTime;
 use metrom_commons::{
     db::{self, DbConnectError},
     types::{address::Address, amm_pool_id::AmmPoolId},
@@ -271,5 +272,49 @@ impl Db {
             total_items: total_items as usize,
             items,
         })
+    }
+
+    pub async fn get_distributions_in_range(
+        &self,
+        brand: String,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+        chain_id: Option<i32>,
+    ) -> anyhow::Result<HashMap<Address, f64>> {
+        let rows = self
+            .0
+            .get()
+            .await?
+            .query_typed(
+                "SELECT
+                    ds.account AS account,
+                    SUM(ds.amount) AS points
+                FROM distribution_snapshots ds
+                    JOIN campaigns c
+                    ON c.chain_type = ds.chain_type
+                        AND c.chain_id = ds.chain_id
+                        AND c.id = ds.campaign_id
+                WHERE c.brand = $1
+                    AND ds.timestamp >= to_timestamp($2)
+                    AND ds.timestamp < to_timestamp($3)
+                    AND ($4::INTEGER IS NULL OR c.chain_id = $4)
+                GROUP BY ds.account",
+                &[
+                    (&brand, Type::VARCHAR),
+                    (&from, Type::TIMESTAMP),
+                    (&to, Type::TIMESTAMP),
+                    (&chain_id, Type::INT4),
+                ],
+            )
+            .await?;
+
+        let mut items = HashMap::new();
+        for row in rows.into_iter() {
+            let account: Address = row.try_get("account")?;
+            let points: f64 = row.try_get("points")?;
+            items.insert(account, points);
+        }
+
+        Ok(items)
     }
 }

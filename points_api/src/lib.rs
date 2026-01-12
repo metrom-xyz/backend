@@ -79,6 +79,14 @@ pub async fn start() {
         .and(warp::any().map(move || config.brand.liquidity_land_endpoint.clone()))
         .and_then(routes::v1::liquidity_land::get_accounts);
 
+    let get_distributions_in_range = v1_filter
+        .clone()
+        .and(warp::path!("points" / "distributions-in-range"))
+        .and(warp::query::<
+            routes::v1::points::GetDistributionsInRangeQuery,
+        >())
+        .and_then(routes::v1::points::get_distributions_in_range);
+
     let cors = warp::cors()
         .allow_any_origin()
         .allow_method(warp::http::Method::GET)
@@ -92,6 +100,7 @@ pub async fn start() {
             .or(get_campaign_distributions)
             .or(get_leaderboard)
             .or(get_liquidity_land_accounts)
+            .or(get_distributions_in_range)
             .with(cors)
             .recover(handle_rejection)
             .with(trace_route()),
