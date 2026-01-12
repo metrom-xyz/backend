@@ -128,6 +128,6 @@ impl SwapsAmmDataSource for SwapsSubgraphClient {
             }
         }
 
-        Ok(sort_updates_by_id_asc(swaps))
+        Ok(sort_updates_by_id_asc(swaps)?)
     }
 }

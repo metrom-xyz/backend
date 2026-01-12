@@ -90,7 +90,7 @@ impl BridgeDataSource for LayerZeroAptosIndexerClient {
             });
         }
 
-        Ok(sort_updates_by_id_asc(updates))
+        Ok(sort_updates_by_id_asc(updates)?)
     }
 
     async fn fetch_supported_assets(&self) -> anyhow::Result<Vec<Address>> {

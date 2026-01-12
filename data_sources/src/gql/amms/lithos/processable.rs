@@ -306,7 +306,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for LithosSubgraphClient {
         _: NaiveDateTime,
         _: NaiveDateTime,
     ) -> anyhow::Result<Vec<Update<BaseUpdateEvent>>> {
-        anyhow::bail!("Balancer v3 does not support real-time events processing")
+        anyhow::bail!("Lithos does not support real-time events processing")
     }
 }
 

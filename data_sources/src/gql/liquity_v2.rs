@@ -393,7 +393,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
             }
         }
 
-        Ok(sort_updates_by_id_asc(updates))
+        Ok(sort_updates_by_id_asc(updates)?)
     }
 
     async fn fetch_stability_pool_positions_at_block(
@@ -498,7 +498,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
             }
         }
 
-        Ok(sort_updates_by_id_asc(updates))
+        Ok(sort_updates_by_id_asc(updates)?)
     }
 
     async fn fetch_collaterals(

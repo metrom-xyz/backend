@@ -416,6 +416,6 @@ impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
             }
         }
 
-        Ok(sort_updates_by_id_asc(updates))
+        Ok(sort_updates_by_id_asc(updates)?)
     }
 }

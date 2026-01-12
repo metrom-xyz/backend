@@ -164,7 +164,7 @@ impl AaveV3AptosIndexerClient {
             });
         }
 
-        Ok(sort_updates_by_id_asc(updates))
+        Ok(sort_updates_by_id_asc(updates)?)
     }
 
     async fn fetch_net_positions(
@@ -419,7 +419,7 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
             });
         }
 
-        Ok(sort_updates_by_id_asc(updates))
+        Ok(sort_updates_by_id_asc(updates)?)
     }
 
     async fn fetch_collaterals(

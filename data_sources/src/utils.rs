@@ -3,6 +3,7 @@ use alloy::primitives::{
     bytes::{BufMut, BytesMut},
     utils::{format_units, parse_units},
 };
+use anyhow::Context;
 
 use crate::traits::Update;
 
@@ -28,14 +29,21 @@ macro_rules! impl_dehumanize_amount {
 impl_dehumanize_amount!(dehumanize_u256, U256);
 impl_dehumanize_amount!(dehumanize_i256, I256);
 
-pub fn sort_updates_by_id_asc<U>(mut updates: Vec<Update<U>>) -> Vec<Update<U>> {
+pub fn sort_updates_by_id_asc<U>(mut updates: Vec<Update<U>>) -> anyhow::Result<Vec<Update<U>>> {
+    // Validate all id decodings first (no allocation)
+    for update in &updates {
+        decompose_event_id(&update.id)
+            .context("Found an invalid id format while sorting updates")?;
+    }
+
     updates.sort_by(|a, b| {
         let (ab, al) = decompose_event_id(&a.id).unwrap();
         let (bb, bl) = decompose_event_id(&b.id).unwrap();
 
         ab.cmp(&bb).then(al.cmp(&bl))
     });
-    updates
+
+    Ok(updates)
 }
 
 pub fn decompose_event_id(id: &Bytes) -> anyhow::Result<(U256, U256)> {
@@ -96,7 +104,7 @@ mod test {
                 event: 2,
             },
         ];
-        let sorted = sort_updates_by_id_asc(updates);
+        let sorted = sort_updates_by_id_asc(updates).unwrap();
         let mut sorted = sorted.into_iter();
         assert_eq!(sorted.next().unwrap().event, 0);
         assert_eq!(sorted.next().unwrap().event, 1);
