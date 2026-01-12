@@ -347,6 +347,12 @@ async fn process_no_events_campaign(
     let campaign_chain_type = campaign.chain_type;
     let campaign_chain_id = campaign.chain_id;
     let campaign_id = campaign.id;
+    let mut new_updated_at = campaign.updated_at.with_context(|| {
+        format!(
+            "No updated at for campaign with id {} in chain with id {}",
+            campaign_id, campaign_chain_id
+        )
+    })?;
 
     let mut distributor =
         Distributor::from_concentrated_liquidity_amm_pool_positions(campaign, data, positions);
@@ -358,7 +364,7 @@ async fn process_no_events_campaign(
             .updated_at
             .with_context(|| format!("No update at is set for campaign with id {campaign_id}"))?;
 
-        let new_updated_at = (current_updated_at + DURATION_30_MINUTES).min(to);
+        new_updated_at = (current_updated_at + DURATION_30_MINUTES).min(to);
 
         let block = resolver_client
             .resolve_block_at(campaign_chain_type, campaign_chain_id, new_updated_at)
@@ -394,7 +400,7 @@ async fn process_no_events_campaign(
         iterations += 1;
     }
 
-    let finalized_bundle = distributor.finalize(to)?;
+    let finalized_bundle = distributor.finalize(new_updated_at)?;
 
     Ok(ProcessedCampaign {
         campaign: finalized_bundle.campaign,
