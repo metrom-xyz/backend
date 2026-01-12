@@ -400,7 +400,8 @@ async fn process_no_events_campaign(
         iterations += 1;
     }
 
-    let finalized_bundle = distributor.finalize(new_updated_at)?;
+    let mut finalized_bundle = distributor.finalize(new_updated_at)?;
+    finalized_bundle.campaign.updated_at = Some(new_updated_at);
 
     Ok(ProcessedCampaign {
         campaign: finalized_bundle.campaign,

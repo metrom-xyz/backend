@@ -356,12 +356,7 @@ async fn process_no_events_campaign(
 
     let mut iterations = 0usize;
     while iterations < MAX_STATE_ITERATIONS {
-        let current_updated_at = distributor
-            .campaign()
-            .updated_at
-            .with_context(|| format!("No update at is set for campaign with id {campaign_id}"))?;
-
-        new_updated_at = (current_updated_at + DURATION_30_MINUTES).min(to);
+        new_updated_at = (new_updated_at + DURATION_30_MINUTES).min(to);
 
         let block = resolver_client
             .resolve_block_at(campaign_chain_type, campaign_chain_id, new_updated_at)
@@ -403,7 +398,8 @@ async fn process_no_events_campaign(
         iterations += 1;
     }
 
-    let finalized_bundle = distributor.finalize(new_updated_at)?;
+    let mut finalized_bundle = distributor.finalize(new_updated_at)?;
+    finalized_bundle.campaign.updated_at = Some(new_updated_at);
 
     Ok(ProcessedCampaign {
         campaign: finalized_bundle.campaign,
