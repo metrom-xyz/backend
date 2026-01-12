@@ -135,6 +135,7 @@ pub async fn start_indexer(
 
         // poll more slowly when caught up with the tip
         if to_block_number == tip_height {
+            tracing::info!("Sleeping before polling again since chain tip was reached");
             sleep(poll_interval).await;
         }
 
@@ -148,8 +149,6 @@ pub async fn start_indexer(
             .commit_indexing_batch(to_block, chain_config.stale_data_cutoff_seconds)
             .await
             .context("Could not commit indexing batch")?;
-
-        tracing::info!("Indexed up until block {}", to_block_number);
 
         from_block_number = to_block_number;
     }
