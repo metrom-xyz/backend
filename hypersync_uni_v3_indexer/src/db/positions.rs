@@ -4,19 +4,48 @@ use metrom_commons::types::address::Address;
 
 use crate::utils::{EventData, native_u64_to_wrapped_u64};
 
-use super::Db;
+use super::AtomicDb;
 
 pub struct Position {
-    pub id: B256,
-    pub pool: Address,
-    pub owner: Address,
-    pub liquidity: U256,
+    id: B256,
+    pool: Address,
+    owner: Address,
+    liquidity: U256,
+    updated: bool,
 }
 
-impl Db {
+impl Position {
+    pub fn liquidity(&self) -> U256 {
+        self.liquidity
+    }
+
+    pub fn increase_liquidity(&mut self, delta: U256) -> anyhow::Result<()> {
+        if !delta.is_zero() {
+            self.liquidity = self.liquidity.checked_add(delta).context("Overflow")?;
+            self.updated = true;
+        }
+        Ok(())
+    }
+
+    pub fn decrease_liquidity(&mut self, delta: U256) -> anyhow::Result<()> {
+        if !delta.is_zero() {
+            self.liquidity = self.liquidity.checked_sub(delta).context("Underflow")?;
+            self.updated = true;
+        }
+        Ok(())
+    }
+
+    pub fn update_owner(&mut self, owner: Address) {
+        if self.owner != owner {
+            self.updated = true;
+            self.owner = owner;
+        }
+    }
+}
+
+impl AtomicDb {
     pub async fn get_or_create_position(
         &self,
-        chain_id: i32,
         event_data: &EventData,
         pool: Address,
         id: B256,
@@ -24,9 +53,8 @@ impl Db {
         upper_tick: i32,
         direct: bool,
     ) -> anyhow::Result<Position> {
-        let mut connection = self.pool.get().await?;
-
-        let row = connection
+        let row = self
+            .db_client
             .query_opt(
                 "SELECT owner, liquidity
                 FROM position_versions
@@ -35,7 +63,7 @@ impl Db {
                     AND position_id = $3
                 ORDER BY block_number DESC
                 LIMIT 1",
-                &[&chain_id, &pool, &id],
+                &[&self.chain_id, &pool, &id],
             )
             .await?;
 
@@ -45,17 +73,24 @@ impl Db {
                 pool,
                 owner: row.try_get("owner")?,
                 liquidity: row.try_get("liquidity")?,
+                updated: false,
             }
         } else {
-            let db_transaction = connection.transaction().await?;
-            db_transaction
+            self.db_client
                 .execute(
                     "INSERT INTO positions(chain_id, id, pool_id, lower_tick, upper_tick, direct)
                     VALUES ($1, $2, $3, $4, $5, $6)",
-                    &[&chain_id, &id, &pool, &lower_tick, &upper_tick, &direct],
+                    &[
+                        &self.chain_id,
+                        &id,
+                        &pool,
+                        &lower_tick,
+                        &upper_tick,
+                        &direct,
+                    ],
                 )
                 .await?;
-            db_transaction
+            self.db_client
                 .execute(
                     "INSERT INTO position_versions(
                         chain_id,
@@ -67,7 +102,7 @@ impl Db {
                         liquidity
                     ) VALUES ($1, $2, $3, $4, $5, $6, $7)",
                     &[
-                        &chain_id,
+                        &self.chain_id,
                         &pool,
                         &id,
                         &native_u64_to_wrapped_u64(event_data.block_number)?,
@@ -77,26 +112,20 @@ impl Db {
                     ],
                 )
                 .await?;
-            db_transaction.commit().await?;
 
             Position {
                 id,
                 pool,
                 owner: Address::ZERO_B160,
                 liquidity: U256::ZERO,
+                updated: false,
             }
         })
     }
 
-    pub async fn get_nft_position_or_throw(
-        &self,
-        chain_id: i32,
-        token_id: B256,
-    ) -> anyhow::Result<Position> {
+    pub async fn get_nft_position_or_throw(&self, token_id: B256) -> anyhow::Result<Position> {
         let row = self
-            .pool
-            .get()
-            .await?
+            .db_client
             .query_opt(
                 "SELECT
                     p.pool_id,
@@ -111,7 +140,7 @@ impl Db {
                     AND p.id = $2
                 ORDER BY pv.block_number DESC
                 LIMIT 1",
-                &[&chain_id, &token_id],
+                &[&self.chain_id, &token_id],
             )
             .await?;
 
@@ -119,7 +148,9 @@ impl Db {
             Some(row) => row,
             None => {
                 anyhow::bail!(
-                    "Could not find position in chain with id {chain_id} with id {token_id} in the database"
+                    "Could not find position in chain with id {} with id {} in the database",
+                    self.chain_id,
+                    token_id
                 );
             }
         };
@@ -129,19 +160,17 @@ impl Db {
             pool: row.try_get("pool_id")?,
             owner: row.try_get("owner")?,
             liquidity: row.try_get("liquidity")?,
+            updated: false,
         })
     }
 
     pub async fn get_direct_position_or_throw(
         &self,
-        chain_id: i32,
         pool: Address,
         id: B256,
     ) -> anyhow::Result<Position> {
         let row = self
-            .pool
-            .get()
-            .await?
+            .db_client
             .query_opt(
                 "SELECT p.pool_id, pv.owner, pv.liquidity
                 FROM positions p
@@ -152,7 +181,7 @@ impl Db {
                     AND p.id = $3
                 ORDER BY pv.block_number DESC
                 LIMIT 1",
-                &[&chain_id, &pool, &id],
+                &[&self.chain_id, &pool, &id],
             )
             .await?;
 
@@ -160,7 +189,9 @@ impl Db {
             Some(row) => row,
             None => {
                 anyhow::bail!(
-                    "Could not find position in chain with id {chain_id} with id {id} in the database"
+                    "Could not find position in chain with id {} with id {} in the database",
+                    self.chain_id,
+                    id
                 );
             }
         };
@@ -170,18 +201,20 @@ impl Db {
             pool: row.try_get("pool_id")?,
             owner: row.try_get("owner")?,
             liquidity: row.try_get("liquidity")?,
+            updated: false,
         })
     }
 
     pub async fn update_position(
         &self,
-        chain_id: i32,
         event_data: &EventData,
         position: Position,
     ) -> anyhow::Result<()> {
-        self.pool
-            .get()
-            .await?
+        if !position.updated {
+            return Ok(());
+        }
+
+        self.db_client
             .execute(
                 "INSERT INTO position_versions(
                     chain_id,
@@ -199,7 +232,7 @@ impl Db {
                     owner = EXCLUDED.owner,
                     liquidity = EXCLUDED.liquidity",
                 &[
-                    &chain_id,
+                    &self.chain_id,
                     &position.pool,
                     &position.id,
                     &native_u64_to_wrapped_u64(event_data.block_number)?,
@@ -212,7 +245,7 @@ impl Db {
             .with_context(|| {
                 format!(
                     "Could not update position with id {} on pool with id {} in chain with id {}",
-                    position.id, position.pool, chain_id
+                    position.id, position.pool, self.chain_id
                 )
             })?;
 

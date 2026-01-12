@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use metrom_commons::types::address::Address;
 use serde::Deserialize;
 
@@ -9,13 +11,20 @@ pub struct DbConfig {
 }
 
 #[derive(Deserialize)]
-pub struct Config {
-    pub chain_adapter_endpoint: String,
-    pub db: DbConfig,
-    pub api_token: String,
-    pub chain_id: i32,
+pub struct ChainConfig {
+    pub rpc_url: String,
     pub start_block: u64,
-    pub factory_address: String,
+    pub factory_address: Address,
     pub nft_position_manager_address: Address,
-    pub blocks_interval: u64,
+    pub indexing_blocks_interval: u64,
+    pub poll_interval_seconds: u64,
+    pub stale_data_cutoff_seconds: u64,
+}
+
+#[derive(Deserialize)]
+pub struct Config {
+    pub db: DbConfig,
+    pub evm_chain_adapter_endpoint: String,
+    pub hypersync_api_token: String,
+    pub chains: HashMap<i32, ChainConfig>,
 }

@@ -120,6 +120,27 @@ impl From<&hypersync_format::Address> for Address {
     }
 }
 
+#[derive(Error, Debug)]
+pub enum AddressTryIntoHypersyncFormatError {
+    #[error("Tried to convert a non 160 bit address to HyperSync format")]
+    B160Required,
+    #[error("Invalid hex provided: cannot convert to address")]
+    Invalid,
+}
+
+impl TryInto<hypersync_format::Address> for &Address {
+    type Error = AddressTryIntoHypersyncFormatError;
+
+    fn try_into(self) -> Result<hypersync_format::Address, Self::Error> {
+        Ok(self
+            .as_b160()
+            .map_err(|_| AddressTryIntoHypersyncFormatError::B160Required)?
+            .0
+            .0
+            .into())
+    }
+}
+
 impl From<B256> for Address {
     fn from(value: B256) -> Self {
         Self::B256(B256Address(value))

@@ -1,18 +1,27 @@
 mod db;
 mod indexers;
+mod rpc_provider;
 mod types;
 mod utils;
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use alloy::eips::BlockNumberOrTag;
+use alloy::providers::Provider;
 use anyhow::Context;
 use hypersync_client::{Client, SerializationFormat};
 use metrom_chain_adapter_client::ChainAdapterClient;
-use metrom_commons::types::address::Address;
+use tokio::task::JoinSet;
+use tokio::time::sleep;
+use tracing::{Instrument, error_span};
 
-use crate::indexers::pools_and_nft_position_manager::PoolAndNftPositionManagerIndexer;
-use crate::{indexers::factory::FactoryIndexer, types::Config};
+use crate::rpc_provider::get_chain_http_provider;
+use crate::{
+    indexers::factory::FactoryIndexer,
+    indexers::pools_and_nft_position_manager::PoolAndNftPositionManagerIndexer, types::ChainConfig,
+    types::Config,
+};
 
 use crate::db::Db;
 
@@ -23,97 +32,125 @@ pub async fn main() -> anyhow::Result<()> {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
     let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
-    let chain_adapter_client = ChainAdapterClient::new(
-        config.chain_id,
-        config.chain_adapter_endpoint,
-        CHAIN_ADAPTER_TIMEOUT,
-    )
-    .map(Arc::new)
-    .expect("Could not instantiate chain adapter client");
-
-    let db = Db::connect(
+    let db_pool = metrom_commons::db::connect(
         config.db.connection_string,
         config.db.ca_certificate_path,
         config.db.pool_size,
     )
     .await
-    .map(Arc::new)
     .expect("Could not connect to the database");
 
-    let client = Client::builder()
-        .chain_id(config.chain_id as u64)
-        .api_token(config.api_token)
+    let mut tasks = JoinSet::new();
+
+    for (chain_id, chain_config) in config.chains {
+        let chain_adapter_client = ChainAdapterClient::new(
+            chain_id,
+            config.evm_chain_adapter_endpoint.clone(),
+            CHAIN_ADAPTER_TIMEOUT,
+        )
+        .map(Arc::new)
+        .expect("Could not build chain adapter client");
+
+        tasks.spawn(
+            start_indexer(
+                chain_id,
+                chain_adapter_client,
+                db_pool.clone(),
+                config.hypersync_api_token.clone(),
+                chain_config,
+            )
+            .instrument(error_span!("indexer", chain = chain_id)),
+        );
+    }
+
+    if let Some(res) = tasks.join_next().in_current_span().await {
+        anyhow::bail!("An indexing task stopped, address immediately: {res:?}");
+    }
+
+    Ok(())
+}
+
+pub async fn start_indexer(
+    chain_id: i32,
+    chain_adapter_client: Arc<ChainAdapterClient>,
+    db_pool: deadpool_postgres::Pool,
+    hypersync_api_token: String,
+    chain_config: ChainConfig,
+) -> anyhow::Result<()> {
+    let db = Db::connect(chain_id, db_pool);
+
+    let poll_interval = Duration::from_secs(chain_config.poll_interval_seconds);
+
+    let rpc_client =
+        get_chain_http_provider(chain_id, chain_config.rpc_url).with_context(|| {
+            format!("Could not initialize RPC provider for chain with id {chain_id}")
+        })?;
+
+    let hypersync_client = Client::builder()
+        .chain_id(chain_id as u64)
+        .api_token(hypersync_api_token)
         .serialization_format(SerializationFormat::CapnProto {
             should_cache_queries: false,
         })
         .build()
-        .map(Arc::new)
-        .unwrap();
-
-    let pool_addresses = db
-        .get_all_pool_addresses(config.chain_id)
-        .await
         .with_context(|| {
-            format!(
-                "Could not get all pool addresses in chain with id {}",
-                config.chain_id
-            )
+            format!("Could not build HyperSync client for chain with id {chain_id}")
         })?;
 
-    let factory_indexer = FactoryIndexer::new(client.clone(), config.factory_address);
+    let factory_indexer =
+        FactoryIndexer::new(hypersync_client.clone(), chain_config.factory_address);
 
     let mut pools_and_nft_positions_manager_indexer = PoolAndNftPositionManagerIndexer::new(
-        config.chain_id,
-        client.clone(),
-        chain_adapter_client.clone(),
-        db.clone(),
-        config.nft_position_manager_address,
-        pool_addresses,
+        hypersync_client.clone(),
+        chain_config.nft_position_manager_address,
     );
 
-    let mut from_block = db
-        .get_latest_indexed_block(config.chain_id)
+    let mut from_block_number = db
+        .get_latest_indexed_block()
         .await
         .context("Could not get latest indexed block from database")?
-        .unwrap_or(config.start_block);
-    let mut to_block = from_block + config.blocks_interval;
+        .unwrap_or(chain_config.start_block);
 
     loop {
-        let bundle = factory_indexer
-            .index(from_block, to_block)
+        let to_block_number = from_block_number + chain_config.indexing_blocks_interval;
+
+        let mut atomic_db = db
+            .begin_indexing_batch(chain_adapter_client.clone())
+            .await
+            .context("Could not begin new indexing batch")?;
+
+        factory_indexer
+            .index(&mut atomic_db, from_block_number, to_block_number)
             .await
             .with_context(|| {
                 format!(
-                    "Could not index factory from block {} to {}",
-                    from_block, to_block
+                    "Could not index factory from block {from_block_number} to {to_block_number}"
                 )
             })?;
-        to_block = bundle.next_block - 1;
 
-        if !bundle.data.is_empty() {
-            tracing::info!(
-                "Found {} pools in range {} to {}",
-                bundle.data.len(),
-                from_block,
-                to_block
-            );
-        }
-
-        let indexed_pool_addresses: Vec<Address> = bundle.data.keys().copied().collect();
-
-        pools_and_nft_positions_manager_indexer.extend_pool_addresses(indexed_pool_addresses);
-        let bundle = pools_and_nft_positions_manager_indexer
-            .index(from_block, to_block, bundle.data)
+        let tip_height = pools_and_nft_positions_manager_indexer
+            .index(&mut atomic_db, from_block_number, to_block_number)
             .await
             .with_context(|| format!("Could not index pools and NFT position managers"))?;
-        to_block = bundle.next_block;
 
-        db.update_checkpoint(config.chain_id, to_block)
+        // poll more slowly when caught up with the tip
+        if to_block_number == tip_height {
+            sleep(poll_interval).await;
+        }
+
+        let to_block = rpc_client
+            .get_block_by_number(BlockNumberOrTag::Number(to_block_number))
             .await
-            .context("Could not update checkpoint")?;
-        tracing::info!("Indexed up until block {}", to_block);
+            .with_context(|| format!("Could not fetch on-chain block at height {to_block_number} in chain with id {chain_id}"))?
+            .with_context(|| format!("No on-chain block at height {to_block_number} in chain with id {chain_id}"))?;
 
-        from_block = to_block;
-        to_block = from_block + config.blocks_interval;
+        atomic_db
+            .commit_indexing_batch(to_block, chain_config.stale_data_cutoff_seconds)
+            .await
+            .context("Could not commit indexing batch")?;
+
+        tracing::info!("Indexed up until block {}", to_block_number);
+
+        from_block_number = to_block_number;
     }
 }

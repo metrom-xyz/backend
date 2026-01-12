@@ -1,28 +1,23 @@
-use std::{collections::HashSet, sync::Arc};
+use std::collections::HashSet;
 
 use anyhow::Context;
-use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 use tokio_postgres::types::Type;
 
-use super::Db;
+use super::AtomicDb;
 
-impl Db {
-    pub async fn ensure_tokens_exist(
-        &self,
-        chain_adapter_client: Arc<ChainAdapterClient>,
-        chain_id: i32,
-        addresses: Vec<Address>,
-    ) -> anyhow::Result<()> {
+impl AtomicDb {
+    pub async fn ensure_tokens_exist(&self, addresses: Vec<Address>) -> anyhow::Result<()> {
         let rows = self
-            .pool
-            .get()
-            .await?
+            .db_client
             .query_typed(
                 "SELECT UNNEST($2::BYTEA[]) AS \"address\"
                 EXCEPT
                 SELECT \"address\" FROM tokens WHERE chain_id = $1",
-                &[(&chain_id, Type::INT4), (&addresses, Type::BYTEA_ARRAY)],
+                &[
+                    (&self.chain_id, Type::INT4),
+                    (&addresses, Type::BYTEA_ARRAY),
+                ],
             )
             .await?;
 
@@ -35,7 +30,7 @@ impl Db {
             return Ok(());
         }
 
-        let tokens = chain_adapter_client
+        let tokens = self.chain_adapter_client
             .fetch_tokens_metadata(non_existing_addresses.clone())
             .await
             .with_context(|| {
@@ -75,9 +70,7 @@ impl Db {
             },
         );
 
-        self.pool
-            .get()
-            .await?
+        self.db_client
             .execute(
                 "INSERT INTO tokens(
                     chain_id,
@@ -103,7 +96,7 @@ impl Db {
                     \"name\",
                     decimals
                 ) ON CONFLICT DO NOTHING",
-                &[&chain_id, &ids, &symbols, &names, &decimals],
+                &[&self.chain_id, &ids, &symbols, &names, &decimals],
             )
             .await
             .context("Could not insert tokens in the datdabase")?;

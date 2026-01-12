@@ -4,25 +4,72 @@ use metrom_commons::types::address::Address;
 
 use crate::utils::{EventData, native_u64_to_wrapped_u64};
 
-use super::Db;
+use super::AtomicDb;
 
 pub struct Tick {
-    pub id: i32,
-    pub liquidity_gross: U256,
-    pub liquidity_net: I256,
+    id: i32,
+    liquidity_gross: U256,
+    liquidity_net: I256,
+    updated: bool,
 }
 
-impl Db {
+impl Tick {
+    pub fn liquidity_gross(&self) -> U256 {
+        self.liquidity_gross
+    }
+
+    pub fn liquidity_net(&self) -> I256 {
+        self.liquidity_net
+    }
+
+    pub fn increase_liquidity_gross(&mut self, delta: U256) -> anyhow::Result<()> {
+        if !delta.is_zero() {
+            self.liquidity_gross = self
+                .liquidity_gross
+                .checked_add(delta)
+                .context("Overflow")?;
+            self.updated = true;
+        }
+        Ok(())
+    }
+
+    pub fn decrease_liquidity_gross(&mut self, delta: U256) -> anyhow::Result<()> {
+        if !delta.is_zero() {
+            self.liquidity_gross = self
+                .liquidity_gross
+                .checked_sub(delta)
+                .context("Underflow")?;
+            self.updated = true;
+        }
+        Ok(())
+    }
+
+    pub fn increase_liquidity_net(&mut self, delta: I256) -> anyhow::Result<()> {
+        if !delta.is_zero() {
+            self.liquidity_net = self.liquidity_net.checked_add(delta).context("Overflow")?;
+            self.updated = true;
+        }
+        Ok(())
+    }
+
+    pub fn decrease_liquidity_net(&mut self, delta: I256) -> anyhow::Result<()> {
+        if !delta.is_zero() {
+            self.liquidity_net = self.liquidity_net.checked_sub(delta).context("Underflow")?;
+            self.updated = true;
+        }
+        Ok(())
+    }
+}
+
+impl AtomicDb {
     pub async fn get_or_create_tick(
         &self,
-        chain_id: i32,
         event_data: &EventData,
         pool: Address,
         id: i32,
     ) -> anyhow::Result<Tick> {
-        let mut connection = self.pool.get().await?;
-
-        let row = connection
+        let row = self
+            .db_client
             .query_opt(
                 "SELECT
                     liquidity_gross,
@@ -33,7 +80,7 @@ impl Db {
                     AND tick_id = $3
                 ORDER BY block_number DESC
                 LIMIT 1",
-                &[&chain_id, &pool, &id],
+                &[&self.chain_id, &pool, &id],
             )
             .await?;
 
@@ -42,16 +89,16 @@ impl Db {
                 id,
                 liquidity_gross: row.try_get("liquidity_gross")?,
                 liquidity_net: row.try_get("liquidity_net")?,
+                updated: false,
             }
         } else {
-            let db_transaction = connection.transaction().await?;
-            db_transaction
+            self.db_client
                 .execute(
                     "INSERT INTO ticks(chain_id, pool_id, id) VALUES ($1, $2, $3)",
-                    &[&chain_id, &pool, &id],
+                    &[&self.chain_id, &pool, &id],
                 )
                 .await?;
-            db_transaction
+            self.db_client
                 .execute(
                     "INSERT INTO tick_versions(
                         chain_id,
@@ -65,7 +112,7 @@ impl Db {
                     ON CONFLICT (chain_id, pool_id, tick_id, block_number)
                     DO NOTHING",
                     &[
-                        &chain_id,
+                        &self.chain_id,
                         &pool,
                         &id,
                         &native_u64_to_wrapped_u64(event_data.block_number)?,
@@ -75,26 +122,27 @@ impl Db {
                     ],
                 )
                 .await?;
-            db_transaction.commit().await?;
 
             Tick {
                 id,
                 liquidity_gross: U256::ZERO,
                 liquidity_net: I256::ZERO,
+                updated: false,
             }
         })
     }
 
     pub async fn update_tick(
         &self,
-        chain_id: i32,
         event_data: &EventData,
         pool: Address,
         tick: Tick,
     ) -> anyhow::Result<()> {
-        self.pool
-            .get()
-            .await?
+        if !tick.updated {
+            return Ok(());
+        }
+
+        self.db_client
             .execute(
                 "INSERT INTO tick_versions(
                     chain_id,
@@ -112,7 +160,7 @@ impl Db {
                     liquidity_gross = EXCLUDED.liquidity_gross,
                     liquidity_net = EXCLUDED.liquidity_net",
                 &[
-                    &chain_id,
+                    &self.chain_id,
                     &pool,
                     &tick.id,
                     &native_u64_to_wrapped_u64(event_data.block_number)?,
@@ -125,7 +173,7 @@ impl Db {
             .with_context(|| {
                 format!(
                     "Could not update tick with id {} on pool with id {} in chain with id {}",
-                    tick.id, pool, chain_id
+                    tick.id, pool, self.chain_id
                 )
             })?;
 
