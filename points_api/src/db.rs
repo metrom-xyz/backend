@@ -295,8 +295,8 @@ impl Db {
                         AND c.chain_id = ds.chain_id
                         AND c.id = ds.campaign_id
                 WHERE c.brand = $1
-                    AND ds.timestamp >= to_timestamp($2)
-                    AND ds.timestamp < to_timestamp($3)
+                    AND ds.timestamp >= $2
+                    AND ds.timestamp < $3
                     AND ($4::INTEGER IS NULL OR c.chain_id = $4)
                 GROUP BY ds.account",
                 &[
