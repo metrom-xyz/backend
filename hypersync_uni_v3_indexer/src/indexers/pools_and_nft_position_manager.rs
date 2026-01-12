@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use alloy::primitives::{B256, I256, U256};
 use anyhow::Context;
 use hypersync_client::{
-    Decoder, format::FixedSizeData, net_types::{BlockField, LogField, LogFilter, Query}
+    Decoder,
+    format::FixedSizeData,
+    net_types::{BlockField, LogField, LogFilter, Query},
 };
 use metrom_commons::types::address::Address;
 
@@ -34,26 +36,26 @@ struct DirectPositionKey {
 struct DirectPositionMetadata {
     pool: Address,
     lower_tick: i32,
-    upper_tick: i32
+    upper_tick: i32,
 }
 
 #[derive(Default)]
 struct TxContext {
     nft_direct_mints: HashMap<DirectPositionKey, DirectPositionMetadata>,
-    nft_transfer_tos: HashMap<B256, Address>
+    nft_transfer_tos: HashMap<B256, Address>,
 }
 
 pub struct PoolAndNftPositionManagerIndexer {
     hypersync_client: hypersync_client::Client,
     nft_position_manager_address: Address,
     decoder: Decoder,
-    tx_context: HashMap<FixedSizeData<32>, TxContext>
+    tx_context: HashMap<FixedSizeData<32>, TxContext>,
 }
 
 impl PoolAndNftPositionManagerIndexer {
     pub fn new(
         hypersync_client: hypersync_client::Client,
-        nft_position_manager_address: Address
+        nft_position_manager_address: Address,
     ) -> Self {
         Self {
             hypersync_client,
@@ -75,7 +77,12 @@ impl PoolAndNftPositionManagerIndexer {
         }
     }
 
-    pub async fn index(&mut self, db: &mut AtomicDb, mut from_block: u64, to_block: u64) -> anyhow::Result<u64> {
+    pub async fn index(
+        &mut self,
+        db: &mut AtomicDb,
+        mut from_block: u64,
+        to_block: u64,
+    ) -> anyhow::Result<u64> {
         let mut filtered_addresses = db
             .get_all_pool_addresses()
             .await
@@ -100,7 +107,7 @@ impl PoolAndNftPositionManagerIndexer {
                             SWAP_TOPIC0,
                             MINT_TOPIC0,
                             BURN_TOPIC0,
-                            SYNC_TOPIC0
+                            SYNC_TOPIC0,
                         ])
                         .unwrap(),
                 )
@@ -116,74 +123,92 @@ impl PoolAndNftPositionManagerIndexer {
                     LogField::Data,
                 ])
                 .select_block_fields([BlockField::Timestamp]);
-    
+
             let events = self.hypersync_client.get_events(query).await.unwrap();
             let events_amount = events.data.len();
-            archive_height = events.archive_height.context("Could not extract archive height from HyperSync response")?;
+            archive_height = events
+                .archive_height
+                .context("Could not extract archive height from HyperSync response")?;
 
             for event in events.data {
                 let event_data =
                     EventData::new(&self.decoder, event).context("Could not decode event data")?;
-    
+
                 let address = event_data.address;
                 let timestamp = event_data.timestamp;
                 let tx_hash = event_data.tx_hash.clone();
                 let log_index = event_data.log_index;
-    
+
                 match event_data.selector.to_string().as_str() {
                     INITIALIZED_TOPIC0 => {
                         self
                             .process_initialized(db, event_data)
                             .await
-                            .with_context(|| 
+                            .with_context(||
                                 format!("Could not process pool initialized event at {timestamp}, with transaction hash {tx_hash} and log index {log_index}")
                             )?;
-                        tracing::debug!("Initialize event successfully processed for pool {address} at {timestamp}");
+                        tracing::debug!(
+                            "Initialize event successfully processed for pool {address} at {timestamp}"
+                        );
                     }
                     MINT_TOPIC0 => {
-                        self.process_mint(db, event_data).await.with_context(|| 
+                        self.process_mint(db, event_data).await.with_context(||
                             format!("Could not process mint event at {timestamp}, with transaction hash {tx_hash} and log index {log_index}")
                         )?;
-                        tracing::debug!("Mint event successfully processed for pool {address} at {timestamp}");
+                        tracing::debug!(
+                            "Mint event successfully processed for pool {address} at {timestamp}"
+                        );
                     }
                     INCREASE_LIQUIDITY_TOPIC0 => {
-                        self.process_increase_liquidity(db, event_data).await.with_context(|| 
+                        self.process_increase_liquidity(db, event_data).await.with_context(||
                             format!("Could not process increase liquidity event at {timestamp}, with transaction hash {tx_hash} and log index {log_index}")
                         )?;
-                        tracing::debug!("Increase liquidity event successfully processed at {timestamp}");
+                        tracing::debug!(
+                            "Increase liquidity event successfully processed at {timestamp}"
+                        );
                     }
                     BURN_TOPIC0 => {
-                        self.process_burn(db, event_data).await.with_context(|| 
+                        self.process_burn(db, event_data).await.with_context(||
                             format!("Could not process burn event at {timestamp}, with transaction hash {tx_hash} and log index {log_index}")
                         )?;
-                        tracing::debug!("Burn event successfully processed for pool {address} at {timestamp}");
+                        tracing::debug!(
+                            "Burn event successfully processed for pool {address} at {timestamp}"
+                        );
                     }
                     DECREASE_LIQUIDITY_TOPIC0 => {
-                        self.process_decrease_liquidity(db, event_data).await.with_context(|| 
+                        self.process_decrease_liquidity(db, event_data).await.with_context(||
                             format!("Could not process decrease liquidity event at {timestamp}, with transaction hash {tx_hash} and log index {log_index}")
                         )?;
-                        tracing::debug!("Decrease liquidity event successfully processed at {timestamp}");
+                        tracing::debug!(
+                            "Decrease liquidity event successfully processed at {timestamp}"
+                        );
                     }
                     SWAP_TOPIC0 => {
-                        self.process_swap(db, event_data).await.with_context(|| 
+                        self.process_swap(db, event_data).await.with_context(||
                             format!("Could not process swap event at {timestamp}, with transaction hash {tx_hash} and log index {log_index}")
                         )?;
-                        tracing::debug!("Swap event successfully processed for pool {address} at {timestamp}");
+                        tracing::debug!(
+                            "Swap event successfully processed for pool {address} at {timestamp}"
+                        );
                     }
                     TRANSFER_TOPIC0 => {
-                        self.process_transfer(event_data).await.with_context(|| 
+                        self.process_transfer(event_data).await.with_context(||
                             format!("Could not process transfer event at {timestamp}, with transaction hash {tx_hash} and log index {log_index}")
                         )?;
                         tracing::debug!("Transfer event successfully processed at {timestamp}");
                     }
                     SYNC_TOPIC0 => {
-                        self.process_sync(db, event_data).await.with_context(|| 
+                        self.process_sync(db, event_data).await.with_context(||
                             format!("Could not process sync event at {timestamp}, with transaction hash {tx_hash} and log index {log_index}")
                         )?;
-                        tracing::debug!("Sync event successfully processed for pool {address} at {timestamp}");
+                        tracing::debug!(
+                            "Sync event successfully processed for pool {address} at {timestamp}"
+                        );
                     }
                     other => {
-                        anyhow::bail!("Received unknown and unhandled event with topic 0 {other} at {timestamp}, with transaction hash {tx_hash} and log index {log_index}")
+                        anyhow::bail!(
+                            "Received unknown and unhandled event with topic 0 {other} at {timestamp}, with transaction hash {tx_hash} and log index {log_index}"
+                        )
                     }
                 }
             }
@@ -194,7 +219,7 @@ impl PoolAndNftPositionManagerIndexer {
                 from_block,
                 events.next_block - 1
             );
-    
+
             // reset tx context
             self.tx_context = HashMap::new();
 
@@ -204,7 +229,11 @@ impl PoolAndNftPositionManagerIndexer {
         Ok(archive_height)
     }
 
-    async fn process_initialized(&self, db: &mut AtomicDb, event_data: EventData) -> anyhow::Result<Address> {
+    async fn process_initialized(
+        &self,
+        db: &mut AtomicDb,
+        event_data: EventData,
+    ) -> anyhow::Result<Address> {
         let address = event_data.address;
 
         let sqrt_price_x96: U256 = event_data
@@ -226,7 +255,8 @@ impl PoolAndNftPositionManagerIndexer {
             .try_into()
             .with_context(|| format!("Could not convert tick value {tick} to i32"))?;
 
-        let mut pool = db.get_pool_or_throw(address)
+        let mut pool = db
+            .get_pool_or_throw(address)
             .await
             .with_context(|| format!("Could not find pool with id {address} in the database"))?;
 
@@ -240,7 +270,11 @@ impl PoolAndNftPositionManagerIndexer {
         Ok(address)
     }
 
-    async fn process_increase_liquidity(&mut self, db: &mut AtomicDb, event_data: EventData) -> anyhow::Result<()> {
+    async fn process_increase_liquidity(
+        &mut self,
+        db: &mut AtomicDb,
+        event_data: EventData,
+    ) -> anyhow::Result<()> {
         let token_id: B256 = event_data
             .indexed
             .get(0)
@@ -257,7 +291,7 @@ impl PoolAndNftPositionManagerIndexer {
             .as_uint()
             .context("Could not convert liquidity to unsigned int in increase liquidity event")?
             .0;
-        
+
         let amount_0 = event_data
             .body
             .get(1)
@@ -265,7 +299,7 @@ impl PoolAndNftPositionManagerIndexer {
             .as_uint()
             .context("Could not convert amount - to unsigned int in increase liquidity event")?
             .0;
-        
+
         let amount_1 = event_data
             .body
             .get(2)
@@ -274,29 +308,36 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert amount - to unsigned int in increase liquidity event")?
             .0;
 
-        let mut tx_context = self.tx_context
+        let mut tx_context = self
+            .tx_context
             .remove(&event_data.tx_hash)
-            .with_context(|| format!("No context for transaction with hash {}", event_data.tx_hash))?;
+            .with_context(|| {
+                format!(
+                    "No context for transaction with hash {}",
+                    event_data.tx_hash
+                )
+            })?;
         let associated_direct_mint = tx_context
             .nft_direct_mints
             .remove(&DirectPositionKey {
                 liquidity,
                 amount_0,
-                amount_1
+                amount_1,
             })
             .context("No direct mint associated with NFT position increase liquidity event")?;
         let owner = tx_context.nft_transfer_tos.get(&token_id);
 
-        let mut position = db.get_or_create_position(
-            &event_data,
-            associated_direct_mint.pool,
-            token_id,
-            associated_direct_mint.lower_tick,
-            associated_direct_mint.upper_tick,
-            false
-        )
-        .await
-        .with_context(|| format!("Could not get or create NFT position with id {token_id}"))?;
+        let mut position = db
+            .get_or_create_position(
+                &event_data,
+                associated_direct_mint.pool,
+                token_id,
+                associated_direct_mint.lower_tick,
+                associated_direct_mint.upper_tick,
+                false,
+            )
+            .await
+            .with_context(|| format!("Could not get or create NFT position with id {token_id}"))?;
 
         if let Some(owner) = owner {
             position.update_owner(*owner);
@@ -305,7 +346,9 @@ impl PoolAndNftPositionManagerIndexer {
         position.increase_liquidity(liquidity).with_context(|| {
             format!(
                 "Could not add {} liquidity to NFT position with id {} (was {})",
-                liquidity, token_id, position.liquidity()
+                liquidity,
+                token_id,
+                position.liquidity()
             )
         })?;
 
@@ -318,7 +361,11 @@ impl PoolAndNftPositionManagerIndexer {
         Ok(())
     }
 
-    async fn process_decrease_liquidity(&self, db: &mut AtomicDb, event_data: EventData) -> anyhow::Result<()> {
+    async fn process_decrease_liquidity(
+        &self,
+        db: &mut AtomicDb,
+        event_data: EventData,
+    ) -> anyhow::Result<()> {
         let token_id: B256 = event_data
             .indexed
             .get(0)
@@ -337,7 +384,8 @@ impl PoolAndNftPositionManagerIndexer {
             .0
             .into();
 
-        let mut position = db.get_nft_position_or_throw(token_id)
+        let mut position = db
+            .get_nft_position_or_throw(token_id)
             .await
             .with_context(|| {
                 format!("Could not find NFT position with id {token_id} in the database")
@@ -346,7 +394,9 @@ impl PoolAndNftPositionManagerIndexer {
         position.decrease_liquidity(liquidity).with_context(|| {
             format!(
                 "Could not remove {} liquidity from NFT position with id {}: underflow (was {})",
-                liquidity, token_id, position.liquidity()
+                liquidity,
+                token_id,
+                position.liquidity()
             )
         })?;
 
@@ -358,8 +408,12 @@ impl PoolAndNftPositionManagerIndexer {
 
         Ok(())
     }
-    
-    async fn process_mint(&mut self, db: &mut AtomicDb, event_data: EventData) -> anyhow::Result<()> {
+
+    async fn process_mint(
+        &mut self,
+        db: &mut AtomicDb,
+        event_data: EventData,
+    ) -> anyhow::Result<()> {
         let pool_address = event_data.address;
 
         let owner: Address = event_data
@@ -370,7 +424,7 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert owner to address in mint event")?
             .0
             .into();
-        
+
         let lower_tick_idx = event_data
             .indexed
             .get(1)
@@ -381,7 +435,7 @@ impl PoolAndNftPositionManagerIndexer {
         let lower_tick_idx: i32 = lower_tick_idx
             .try_into()
             .with_context(|| format!("Could not convert lower tick {lower_tick_idx} to i32"))?;
-        
+
         let upper_tick_idx = event_data
             .indexed
             .get(2)
@@ -401,7 +455,7 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert liquidity to unsigned int in mint event")?
             .0
             .into();
-        
+
         let amount_0: U256 = event_data
             .body
             .get(2)
@@ -410,7 +464,7 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert amount0 to unsigned int in mint event")?
             .0
             .into();
-        
+
         let amount_1: U256 = event_data
             .body
             .get(3)
@@ -420,20 +474,24 @@ impl PoolAndNftPositionManagerIndexer {
             .0
             .into();
 
-        let mut pool = db.get_pool_or_throw(pool_address)
-            .await
-            .with_context(|| format!("Could not find pool with id {pool_address} in the database"))?;
+        let mut pool = db.get_pool_or_throw(pool_address).await.with_context(|| {
+            format!("Could not find pool with id {pool_address} in the database")
+        })?;
 
         pool.increase_token_0_tvl(amount_0).with_context(|| {
             format!(
                 "Could not add {} TVL to token 0 to pool with id {} (was {})",
-                amount_0, pool.id(), pool.token_0_tvl()
+                amount_0,
+                pool.id(),
+                pool.token_0_tvl()
             )
         })?;
         pool.increase_token_1_tvl(amount_1).with_context(|| {
             format!(
                 "Could not add {} TVL to token 1 to pool with id {} (was {})",
-                amount_1, pool.id(), pool.token_1_tvl()
+                amount_1,
+                pool.id(),
+                pool.token_1_tvl()
             )
         })?;
 
@@ -441,7 +499,9 @@ impl PoolAndNftPositionManagerIndexer {
             pool.increase_liquidity(liquidity).with_context(|| {
                 format!(
                     "Could not add {} liquidity to pool with id {} (was {})",
-                    liquidity, pool.id(), pool.liquidity()
+                    liquidity,
+                    pool.id(),
+                    pool.liquidity()
                 )
             })?;
         }
@@ -454,30 +514,62 @@ impl PoolAndNftPositionManagerIndexer {
             .try_into()
             .with_context(|| format!("Could not convert liquidity {liquidity} to I256"))?;
 
-        let mut lower_tick = db.get_or_create_tick(&event_data, pool_address, lower_tick_idx).await?;
-        lower_tick.increase_liquidity_gross(liquidity).with_context(|| format!(
-            "Could not add {} liquidity gross to tick {} on pool with id {} (was {})",
-            liquidity, lower_tick_idx, pool_address, lower_tick.liquidity_gross()
-        ))?;
-        lower_tick.increase_liquidity_net(liquidity_i256).with_context(|| format!(
-            "Could not add {} liquidity net to tick {} on pool with id {} (was {})",
-            liquidity, lower_tick_idx, pool_address, lower_tick.liquidity_net()
-        ))?;
+        let mut lower_tick = db
+            .get_or_create_tick(&event_data, pool_address, lower_tick_idx)
+            .await?;
+        lower_tick
+            .increase_liquidity_gross(liquidity)
+            .with_context(|| {
+                format!(
+                    "Could not add {} liquidity gross to tick {} on pool with id {} (was {})",
+                    liquidity,
+                    lower_tick_idx,
+                    pool_address,
+                    lower_tick.liquidity_gross()
+                )
+            })?;
+        lower_tick
+            .increase_liquidity_net(liquidity_i256)
+            .with_context(|| {
+                format!(
+                    "Could not add {} liquidity net to tick {} on pool with id {} (was {})",
+                    liquidity,
+                    lower_tick_idx,
+                    pool_address,
+                    lower_tick.liquidity_net()
+                )
+            })?;
         db.update_tick(&event_data, pool_address, lower_tick)
             .await
             .with_context(|| format!(
                 "Could not update lower tick {lower_tick_idx} on pool with id {pool_address} in the database"
             ))?;
-                
-        let mut upper_tick = db.get_or_create_tick(&event_data, pool_address, upper_tick_idx).await?;
-        upper_tick.increase_liquidity_gross(liquidity).with_context(|| format!(
-            "Could not add {} liquidity gross to tick {} on pool with id {} (was {})",
-            liquidity, upper_tick_idx, pool_address, upper_tick.liquidity_gross()
-        ))?;
-        upper_tick.decrease_liquidity_net(liquidity_i256).with_context( || format!(
-            "Could not subtract {} liquidity net to tick {} on pool with id {} (was {})",
-            liquidity, upper_tick_idx, pool_address, upper_tick.liquidity_net()
-        ))?;
+
+        let mut upper_tick = db
+            .get_or_create_tick(&event_data, pool_address, upper_tick_idx)
+            .await?;
+        upper_tick
+            .increase_liquidity_gross(liquidity)
+            .with_context(|| {
+                format!(
+                    "Could not add {} liquidity gross to tick {} on pool with id {} (was {})",
+                    liquidity,
+                    upper_tick_idx,
+                    pool_address,
+                    upper_tick.liquidity_gross()
+                )
+            })?;
+        upper_tick
+            .decrease_liquidity_net(liquidity_i256)
+            .with_context(|| {
+                format!(
+                    "Could not subtract {} liquidity net to tick {} on pool with id {} (was {})",
+                    liquidity,
+                    upper_tick_idx,
+                    pool_address,
+                    upper_tick.liquidity_net()
+                )
+            })?;
         db.update_tick(&event_data, pool_address, upper_tick)
             .await
             .with_context(|| format!(
@@ -496,44 +588,55 @@ impl PoolAndNftPositionManagerIndexer {
                     DirectPositionKey {
                         liquidity,
                         amount_0,
-                        amount_1
+                        amount_1,
                     },
                     DirectPositionMetadata {
                         pool: pool_address,
                         lower_tick: lower_tick_idx,
-                        upper_tick: upper_tick_idx
-                    }
+                        upper_tick: upper_tick_idx,
+                    },
                 );
         } else {
-            let mut position = db.get_or_create_position(
-                &event_data,
-                pool_address,
-                position_id,
-                lower_tick_idx,
-                upper_tick_idx,
-                true
-            )
-            .await
-            .with_context(|| format!("Could not get or create direct position with id {position_id}"))?;
-            
+            let mut position = db
+                .get_or_create_position(
+                    &event_data,
+                    pool_address,
+                    position_id,
+                    lower_tick_idx,
+                    upper_tick_idx,
+                    true,
+                )
+                .await
+                .with_context(|| {
+                    format!("Could not get or create direct position with id {position_id}")
+                })?;
+
             position.increase_liquidity(liquidity).with_context(|| {
                 format!(
                     "Could not add {} liquidity to direct position with id {} (was {})",
-                    liquidity, position_id, position.liquidity()
+                    liquidity,
+                    position_id,
+                    position.liquidity()
                 )
             })?;
-                
+
             db.update_position(&event_data, position)
                 .await
                 .with_context(|| {
-                    format!("Could not update direct position with id {position_id} in the database")
+                    format!(
+                        "Could not update direct position with id {position_id} in the database"
+                    )
                 })?;
         }
 
         Ok(())
     }
-    
-    async fn process_burn(&mut self, db: &mut AtomicDb, event_data: EventData) -> anyhow::Result<()> {
+
+    async fn process_burn(
+        &mut self,
+        db: &mut AtomicDb,
+        event_data: EventData,
+    ) -> anyhow::Result<()> {
         let pool_address = event_data.address;
 
         let owner: Address = event_data
@@ -544,7 +647,7 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert owner to address in burn event")?
             .0
             .into();
-        
+
         let lower_tick_idx = event_data
             .indexed
             .get(1)
@@ -555,7 +658,7 @@ impl PoolAndNftPositionManagerIndexer {
         let lower_tick_idx: i32 = lower_tick_idx
             .try_into()
             .with_context(|| format!("Could not convert lower tick {lower_tick_idx} to i32"))?;
-        
+
         let upper_tick_idx = event_data
             .indexed
             .get(2)
@@ -575,7 +678,7 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert liquidity to unsigned int in burn event")?
             .0
             .into();
-        
+
         let amount_0: U256 = event_data
             .body
             .get(1)
@@ -584,7 +687,7 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert amount 0 to unsigned int in burn event")?
             .0
             .into();
-        
+
         let amount_1: U256 = event_data
             .body
             .get(2)
@@ -594,21 +697,24 @@ impl PoolAndNftPositionManagerIndexer {
             .0
             .into();
 
-        let mut pool = db
-            .get_pool_or_throw(pool_address)
-            .await
-            .with_context(|| format!("Could not find pool with id {pool_address} in the database"))?;
+        let mut pool = db.get_pool_or_throw(pool_address).await.with_context(|| {
+            format!("Could not find pool with id {pool_address} in the database")
+        })?;
 
         pool.decrease_token_0_tvl(amount_0).with_context(|| {
             format!(
                 "Could not subtract {} TVL to token 0 to pool with id {} (was {})",
-                amount_0, pool.id(), pool.token_0_tvl()
+                amount_0,
+                pool.id(),
+                pool.token_0_tvl()
             )
         })?;
         pool.decrease_token_1_tvl(amount_1).with_context(|| {
             format!(
                 "Could not subtract {} TVL to token 1 to pool with id {} (was {})",
-                amount_1, pool.id(), pool.token_1_tvl()
+                amount_1,
+                pool.id(),
+                pool.token_1_tvl()
             )
         })?;
 
@@ -616,7 +722,9 @@ impl PoolAndNftPositionManagerIndexer {
             pool.decrease_liquidity(liquidity).with_context(|| {
                 format!(
                     "Could not subtract {} liquidity to pool with id {} (was {})",
-                    liquidity, pool.id(), pool.liquidity()
+                    liquidity,
+                    pool.id(),
+                    pool.liquidity()
                 )
             })?;
         }
@@ -629,29 +737,61 @@ impl PoolAndNftPositionManagerIndexer {
             .try_into()
             .with_context(|| format!("Could not convert liquidity {liquidity} to I256"))?;
 
-        let mut lower_tick = db.get_or_create_tick(&event_data, pool_address, lower_tick_idx).await?;
-        lower_tick.decrease_liquidity_gross(liquidity).with_context(|| format!(
-            "Could not subtract {} liquidity gross to tick {} on pool with id {} (was {})",
-            liquidity, lower_tick_idx, pool_address, lower_tick.liquidity_gross()
-        ))?;
-        lower_tick.decrease_liquidity_net(liquidity_i256).with_context(|| format!(
-            "Could not subtract {} liquidity net to tick {} on pool with id {} (was {})",
-            liquidity, lower_tick_idx, pool_address, lower_tick.liquidity_net()
-        ))?;
+        let mut lower_tick = db
+            .get_or_create_tick(&event_data, pool_address, lower_tick_idx)
+            .await?;
+        lower_tick
+            .decrease_liquidity_gross(liquidity)
+            .with_context(|| {
+                format!(
+                    "Could not subtract {} liquidity gross to tick {} on pool with id {} (was {})",
+                    liquidity,
+                    lower_tick_idx,
+                    pool_address,
+                    lower_tick.liquidity_gross()
+                )
+            })?;
+        lower_tick
+            .decrease_liquidity_net(liquidity_i256)
+            .with_context(|| {
+                format!(
+                    "Could not subtract {} liquidity net to tick {} on pool with id {} (was {})",
+                    liquidity,
+                    lower_tick_idx,
+                    pool_address,
+                    lower_tick.liquidity_net()
+                )
+            })?;
         db.update_tick(&event_data, pool_address, lower_tick)
             .await.with_context(|| format!(
                 "Could not update lower tick {lower_tick_idx} on pool with id {pool_address} in the database"
             ))?;
-                
-        let mut upper_tick = db.get_or_create_tick(&event_data, pool_address, upper_tick_idx).await?;
-        upper_tick.decrease_liquidity_gross(liquidity).with_context(|| format!(
-            "Could not subtract {} liquidity gross to tick {} on pool with id {} (was {})",
-            liquidity, upper_tick_idx, pool_address, upper_tick.liquidity_gross()
-        ))?;
-        upper_tick.increase_liquidity_net(liquidity_i256).with_context( || format!(
-            "Could not add {} liquidity net to tick {} on pool with id {} (was {})",
-            liquidity, upper_tick_idx, pool_address, upper_tick.liquidity_net()
-        ))?;
+
+        let mut upper_tick = db
+            .get_or_create_tick(&event_data, pool_address, upper_tick_idx)
+            .await?;
+        upper_tick
+            .decrease_liquidity_gross(liquidity)
+            .with_context(|| {
+                format!(
+                    "Could not subtract {} liquidity gross to tick {} on pool with id {} (was {})",
+                    liquidity,
+                    upper_tick_idx,
+                    pool_address,
+                    upper_tick.liquidity_gross()
+                )
+            })?;
+        upper_tick
+            .increase_liquidity_net(liquidity_i256)
+            .with_context(|| {
+                format!(
+                    "Could not add {} liquidity net to tick {} on pool with id {} (was {})",
+                    liquidity,
+                    upper_tick_idx,
+                    pool_address,
+                    upper_tick.liquidity_net()
+                )
+            })?;
         db.update_tick(&event_data, pool_address, upper_tick)
             .await
             .with_context(|| format!(
@@ -659,21 +799,26 @@ impl PoolAndNftPositionManagerIndexer {
             ))?;
 
         if owner == self.nft_position_manager_address {
-            return Ok(())
+            return Ok(());
         }
 
         let position_id = get_direct_position_id(owner, lower_tick_idx, upper_tick_idx);
 
-        let mut position = db.get_direct_position_or_throw(pool_address, position_id)
+        let mut position = db
+            .get_direct_position_or_throw(pool_address, position_id)
             .await
-            .with_context(|| format!(
-                "Could not find position with id {position_id} on pool with id {pool_address}")
-            )?;
+            .with_context(|| {
+                format!(
+                    "Could not find position with id {position_id} on pool with id {pool_address}"
+                )
+            })?;
 
         position.decrease_liquidity(liquidity).with_context(|| {
             format!(
                 "Could not remove {} liquidity from NFT position with id {}: underflow (was {})",
-                liquidity, position_id, position.liquidity()
+                liquidity,
+                position_id,
+                position.liquidity()
             )
         })?;
 
@@ -685,8 +830,12 @@ impl PoolAndNftPositionManagerIndexer {
 
         Ok(())
     }
-    
-    async fn process_swap(&mut self, db: &mut AtomicDb, event_data: EventData) -> anyhow::Result<()> {
+
+    async fn process_swap(
+        &mut self,
+        db: &mut AtomicDb,
+        event_data: EventData,
+    ) -> anyhow::Result<()> {
         let pool_address = event_data.address;
 
         let amount_0 = event_data
@@ -696,7 +845,7 @@ impl PoolAndNftPositionManagerIndexer {
             .as_int()
             .context("Could not convert amount 0 to unsigned int in swap event")?
             .0;
-        
+
         let amount_1 = event_data
             .body
             .get(1)
@@ -704,7 +853,7 @@ impl PoolAndNftPositionManagerIndexer {
             .as_int()
             .context("Could not convert amount 1 to unsigned int in swap event")?
             .0;
-        
+
         let sqrt_price_x96: U256 = event_data
             .body
             .get(2)
@@ -713,7 +862,7 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert sqrt price x96 to unsigned int in swap event")?
             .0
             .into();
-        
+
         let liquidity: U256 = event_data
             .body
             .get(3)
@@ -722,7 +871,7 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert liquidity to unsigned int in swap event")?
             .0
             .into();
-        
+
         let tick = event_data
             .body
             .get(4)
@@ -734,9 +883,9 @@ impl PoolAndNftPositionManagerIndexer {
             .try_into()
             .with_context(|| format!("Could not convert tick {tick} to i32"))?;
 
-        let mut pool = db.get_pool_or_throw(pool_address)
-            .await
-            .with_context(|| format!("Could not find pool with id {pool_address} in the database"))?;
+        let mut pool = db.get_pool_or_throw(pool_address).await.with_context(|| {
+            format!("Could not find pool with id {pool_address} in the database")
+        })?;
 
         let adjusted_amount_0 = fee_adjusted_amount(amount_0, pool.fee());
         let adjusted_amount_1 = fee_adjusted_amount(amount_1, pool.fee());
@@ -745,34 +894,46 @@ impl PoolAndNftPositionManagerIndexer {
             let adjusted_amount_0: U256 = adjusted_amount_0.try_into().unwrap();
             let adjusted_amount_1: U256 = (-adjusted_amount_1).try_into().unwrap();
 
-            pool.increase_token_0_tvl(adjusted_amount_0).with_context(|| {
-                format!(
-                    "Could not add {} TVL to token 0 to pool with id {} (was {})",
-                    adjusted_amount_0, pool.id(), pool.token_0_tvl()
-                )
-            })?;
-            pool.decrease_token_1_tvl(adjusted_amount_1).with_context(|| {
-                format!(
-                    "Could not subtract {} TVL to token 1 to pool with id {} (was {})",
-                    adjusted_amount_1, pool.id(), pool.token_1_tvl()
-                )
-            })?;
+            pool.increase_token_0_tvl(adjusted_amount_0)
+                .with_context(|| {
+                    format!(
+                        "Could not add {} TVL to token 0 to pool with id {} (was {})",
+                        adjusted_amount_0,
+                        pool.id(),
+                        pool.token_0_tvl()
+                    )
+                })?;
+            pool.decrease_token_1_tvl(adjusted_amount_1)
+                .with_context(|| {
+                    format!(
+                        "Could not subtract {} TVL to token 1 to pool with id {} (was {})",
+                        adjusted_amount_1,
+                        pool.id(),
+                        pool.token_1_tvl()
+                    )
+                })?;
         } else {
             let adjusted_amount_0: U256 = (-adjusted_amount_0).try_into().unwrap();
             let adjusted_amount_1: U256 = adjusted_amount_1.try_into().unwrap();
 
-            pool.decrease_token_0_tvl(adjusted_amount_0).with_context(|| {
-                format!(
-                    "Could not subtract {} TVL to token 0 to pool with id {} (was {})",
-                    adjusted_amount_0, pool.id(), pool.token_0_tvl()
-                )
-            })?;
-            pool.increase_token_1_tvl(adjusted_amount_1).with_context(|| {
-                format!(
-                    "Could not add {} TVL to token 1 to pool with id {} (was {})",
-                    adjusted_amount_1, pool.id(), pool.token_1_tvl()
-                )
-            })?;
+            pool.decrease_token_0_tvl(adjusted_amount_0)
+                .with_context(|| {
+                    format!(
+                        "Could not subtract {} TVL to token 0 to pool with id {} (was {})",
+                        adjusted_amount_0,
+                        pool.id(),
+                        pool.token_0_tvl()
+                    )
+                })?;
+            pool.increase_token_1_tvl(adjusted_amount_1)
+                .with_context(|| {
+                    format!(
+                        "Could not add {} TVL to token 1 to pool with id {} (was {})",
+                        adjusted_amount_1,
+                        pool.id(),
+                        pool.token_1_tvl()
+                    )
+                })?;
         }
 
         pool.update_liquidity(liquidity);
@@ -785,8 +946,8 @@ impl PoolAndNftPositionManagerIndexer {
 
         Ok(())
     }
-    
-    async fn process_transfer(&mut self, event_data: EventData) -> anyhow::Result<()> {        
+
+    async fn process_transfer(&mut self, event_data: EventData) -> anyhow::Result<()> {
         let to: Address = event_data
             .indexed
             .get(1)
@@ -794,7 +955,7 @@ impl PoolAndNftPositionManagerIndexer {
             .as_address()
             .context("Could not convert to to address in transfer event")?
             .into();
-        
+
         let token_id: B256 = event_data
             .indexed
             .get(2)
@@ -812,8 +973,12 @@ impl PoolAndNftPositionManagerIndexer {
 
         Ok(())
     }
-    
-    async fn process_sync(&mut self, db: &mut AtomicDb, event_data: EventData) -> anyhow::Result<()> {        
+
+    async fn process_sync(
+        &mut self,
+        db: &mut AtomicDb,
+        event_data: EventData,
+    ) -> anyhow::Result<()> {
         let pool_address = event_data.address;
 
         let reserve_0 = event_data
@@ -823,7 +988,7 @@ impl PoolAndNftPositionManagerIndexer {
             .as_uint()
             .context("Could not convert reserve 0 to unsigned int in sync event")?
             .0;
-        
+
         let reserve_1 = event_data
             .body
             .get(1)
@@ -831,10 +996,10 @@ impl PoolAndNftPositionManagerIndexer {
             .as_uint()
             .context("Could not convert reserve 1 to unsigned int in sync event")?
             .0;
-        
-        let mut pool = db.get_pool_or_throw(pool_address)
-            .await
-            .with_context(|| format!("Could not find pool with id {pool_address} in the database"))?;
+
+        let mut pool = db.get_pool_or_throw(pool_address).await.with_context(|| {
+            format!("Could not find pool with id {pool_address} in the database")
+        })?;
 
         pool.update_token_0_tvl(reserve_0);
         pool.update_token_1_tvl(reserve_1);
