@@ -58,7 +58,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
             .await
             .with_context(|| {
                 format!(
-                    "Could not fetch positions in chain with id {} at block {}",
+                    "Could not fetch concentrated pool state in chain with id {} at block {}",
                     self.chain_id, block_number
                 )
             })?;
@@ -106,6 +106,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
                 WHERE pv.chain_id = $1
                     AND pv.pool_id = $2
                     AND pv.block_number <= $3
+                    AND pv.deleted = FALSE
                     AND pv.liquidity > 0
                 ORDER BY pv.position_id, pv.block_number DESC",
                 &[

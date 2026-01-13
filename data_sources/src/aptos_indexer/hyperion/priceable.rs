@@ -260,6 +260,7 @@ impl PriceableAmmDataSource for HyperionPriceableAptosIndexerClient {
                 WHERE pv.chain_id = $1
                     AND pv.pool_id = $2
                     AND pv.owner = ANY($3)
+                    AND pv.deleted = FALSE
                     AND pv.liquidity > 0
                 ORDER BY pv.position_id, pv.block_number DESC",
                 &[
