@@ -7,7 +7,7 @@ use tokio_postgres::types::Type;
 use super::AtomicDb;
 
 impl AtomicDb {
-    pub async fn ensure_tokens_exist(&self, addresses: Vec<Address>) -> anyhow::Result<()> {
+    pub async fn ensure_tokens_exist(&self, addresses: Vec<Address>) -> anyhow::Result<bool> {
         let rows = self
             .db_client
             .query_typed(
@@ -27,10 +27,10 @@ impl AtomicDb {
         }
 
         if non_existing_addresses.is_empty() {
-            return Ok(());
+            return Ok(true);
         }
 
-        let tokens = self.chain_adapter_client
+        let mut tokens = self.chain_adapter_client
             .fetch_tokens_metadata(non_existing_addresses.clone())
             .await
             .with_context(|| {
@@ -39,6 +39,7 @@ impl AtomicDb {
                 )
             })?;
 
+        #[derive(Default)]
         struct InsertTokensParams {
             pub ids: Vec<Address>,
             pub symbols: Vec<String>,
@@ -46,29 +47,20 @@ impl AtomicDb {
             pub decimals: Vec<i32>,
         }
 
-        let InsertTokensParams {
-            ids,
-            symbols,
-            names,
-            decimals,
-        } = tokens.into_iter().fold(
-            InsertTokensParams {
-                ids: vec![],
-                symbols: vec![],
-                names: vec![],
-                decimals: vec![],
-            },
-            |mut acc, (address, mut metadata)| {
-                metadata.symbol.truncate(32);
-                metadata.name.truncate(32);
+        let mut params = InsertTokensParams::default();
+        for address in addresses {
+            if let Some(mut token) = tokens.remove(&address) {
+                token.symbol.truncate(32);
+                token.name.truncate(32);
 
-                acc.ids.push(address);
-                acc.symbols.push(metadata.symbol);
-                acc.names.push(metadata.name);
-                acc.decimals.push(metadata.decimals);
-                acc
-            },
-        );
+                params.ids.push(address);
+                params.symbols.push(token.symbol);
+                params.names.push(token.name);
+                params.decimals.push(token.decimals);
+            } else {
+                return Ok(false);
+            }
+        }
 
         self.db_client
             .execute(
@@ -96,11 +88,17 @@ impl AtomicDb {
                     \"name\",
                     decimals
                 ) ON CONFLICT DO NOTHING",
-                &[&self.chain_id, &ids, &symbols, &names, &decimals],
+                &[
+                    &self.chain_id,
+                    &params.ids,
+                    &params.symbols,
+                    &params.names,
+                    &params.decimals,
+                ],
             )
             .await
             .context("Could not insert tokens in the datdabase")?;
 
-        Ok(())
+        Ok(true)
     }
 }

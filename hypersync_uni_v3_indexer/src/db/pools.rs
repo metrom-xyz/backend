@@ -155,9 +155,16 @@ impl AtomicDb {
         tick: i32,
         sqrt_price_x96: U256,
     ) -> anyhow::Result<()> {
-        self.ensure_tokens_exist(vec![token_0, token_1])
+        if !self
+            .ensure_tokens_exist(vec![token_0, token_1])
             .await
-            .context("Could not ensure token 0 and 1 exist in the database")?;
+            .context("Could not ensure token 0 and 1 exist in the database")?
+        {
+            tracing::warn!(
+                "Could not ensure tokens {token_0} and/or {token_1} exist for pool {address}"
+            );
+            return Ok(());
+        }
 
         self.db_client
             .execute(
