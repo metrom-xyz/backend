@@ -308,18 +308,15 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert amount - to unsigned int in increase liquidity event")?
             .0;
 
-        let mut tx_context = self
-            .tx_context
-            .remove(&event_data.tx_hash)
-            .with_context(|| {
-                format!(
-                    "No context for transaction with hash {}",
-                    event_data.tx_hash
-                )
-            })?;
+        let tx_context = self.tx_context.get(&event_data.tx_hash).with_context(|| {
+            format!(
+                "No context for transaction with hash {}",
+                event_data.tx_hash
+            )
+        })?;
         let associated_direct_mint = tx_context
             .nft_direct_mints
-            .remove(&DirectPositionKey {
+            .get(&DirectPositionKey {
                 liquidity,
                 amount_0,
                 amount_1,
