@@ -113,6 +113,15 @@ where
     loop {
         match transaction_stream.get_next_transaction_batch().await {
             Ok(response) => {
+                tracing::info!(
+                    "Received batch from version {} to {} (range: {}) with {} transactions ({} bytes)",
+                    response.start_version,
+                    response.end_version,
+                    response.end_version - response.start_version,
+                    response.transactions.len(),
+                    response.size_in_bytes
+                );
+
                 let batch_db = db
                     .begin_indexing_batch()
                     .await
