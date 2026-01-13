@@ -220,11 +220,11 @@ impl PoolAndNftPositionManagerIndexer {
                 events.next_block - 1
             );
 
-            // reset tx context
-            self.tx_context = HashMap::new();
-
             from_block = events.next_block;
         }
+
+        // reset tx context
+        self.tx_context = HashMap::new();
 
         Ok(archive_height)
     }
