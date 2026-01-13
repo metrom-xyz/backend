@@ -358,6 +358,10 @@ async fn process_no_events_campaign(
     while iterations < MAX_STATE_ITERATIONS {
         new_updated_at = (new_updated_at + DURATION_30_MINUTES).min(to);
 
+        tracing::info!(
+            "Distributing points on campaign with id {campaign_id} in chain with id {campaign_chain_id} based on state fetched at {new_updated_at} ({iterations} iteration(s))"
+        );
+
         let block = resolver_client
             .resolve_block_at(campaign_chain_type, campaign_chain_id, new_updated_at)
             .await
@@ -398,8 +402,7 @@ async fn process_no_events_campaign(
         iterations += 1;
     }
 
-    let mut finalized_bundle = distributor.finalize(new_updated_at)?;
-    finalized_bundle.campaign.updated_at = Some(new_updated_at);
+    let finalized_bundle = distributor.finalize(new_updated_at)?;
 
     Ok(ProcessedCampaign {
         campaign: finalized_bundle.campaign,

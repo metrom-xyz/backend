@@ -116,6 +116,8 @@ impl<D, P: TokenizedVaultUnderlyingPosition<D>> Distributor<'_, D, P> {
     pub fn finalize(mut self, time: NaiveDateTime) -> anyhow::Result<FinalizedDistributions<D, P>> {
         self.distribute_points(time)?;
 
+        self.campaign.updated_at = Some(time);
+
         Ok(FinalizedDistributions {
             campaign: self.campaign,
             data: self.data,

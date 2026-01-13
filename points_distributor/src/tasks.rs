@@ -172,7 +172,7 @@ async fn update_campaign(
 
     let campaign_id = campaign.id;
 
-    let mut processed_campaign = match campaign.target.clone() {
+    let processed_campaign = match campaign.target.clone() {
         CampaignTarget::LiquityV2Debt(ref target)
         | CampaignTarget::LiquityV2StabilityPool(ref target) => process_base_campaign(
             db.clone(),
@@ -245,8 +245,6 @@ async fn update_campaign(
             format!("Could not process GMX v1 liquidity campaign with id {campaign_id}")
         })?,
     };
-
-    processed_campaign.campaign.updated_at = Some(to);
 
     db.save_processed_campaign(processed_campaign).await
 }
