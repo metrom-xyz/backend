@@ -48,7 +48,7 @@ impl AtomicDb {
         }
 
         let mut params = InsertTokensParams::default();
-        for address in addresses {
+        for address in non_existing_addresses {
             if let Some(mut token) = tokens.remove(&address) {
                 token.symbol.truncate(32);
                 token.name.truncate(32);
@@ -97,7 +97,7 @@ impl AtomicDb {
                 ],
             )
             .await
-            .context("Could not insert tokens in the datdabase")?;
+            .context("Could not insert tokens in the database")?;
 
         Ok(true)
     }
