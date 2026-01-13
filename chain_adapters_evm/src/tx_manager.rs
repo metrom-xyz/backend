@@ -339,6 +339,8 @@ impl TransactionsManager {
                 .await
                 .context("Could not sign the transaction")?;
 
+            tracing::debug!("Sending transaction {envelope:?}");
+
             let sent_transaction = provider
                 .send_tx_envelope(envelope)
                 .await
