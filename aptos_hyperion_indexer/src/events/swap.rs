@@ -25,11 +25,11 @@ pub async fn handle_swap<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
         .get_pool_or_throw(context.chain_id, event_data.pool_id.0)
         .await?;
 
-    pool.token_a.tvl = event_data.pool_reserve_a.0;
-    pool.token_b.tvl = event_data.pool_reserve_b.0;
-    pool.liquidity = event_data.active_liquidity.0;
-    pool.tick = event_data.current_tick.bits as i32;
-    pool.sqrt_price_x64 = event_data.sqrt_price.0;
+    pool.update_token_a_tvl(event_data.pool_reserve_a.0);
+    pool.update_token_b_tvl(event_data.pool_reserve_b.0);
+    pool.update_liquidity(event_data.active_liquidity.0);
+    pool.update_tick(event_data.current_tick.bits as i32);
+    pool.update_sqrt_price_x64(event_data.sqrt_price.0);
 
     context
         .db

@@ -6,9 +6,50 @@ use metrom_commons::types::address::Address;
 use super::BatchDb;
 
 pub struct Tick {
-    pub id: i32,
-    pub liquidity_gross: U256,
-    pub liquidity_net: I256,
+    id: i32,
+    liquidity_gross: U256,
+    liquidity_net: I256,
+    updated: bool,
+}
+
+impl Tick {
+    pub fn increase_liquidity_gross(&mut self, delta: U256) -> anyhow::Result<()> {
+        if !delta.is_zero() {
+            self.liquidity_gross = self
+                .liquidity_gross
+                .checked_add(delta)
+                .context("Overflow")?;
+            self.updated = true;
+        }
+        Ok(())
+    }
+
+    pub fn decrease_liquidity_gross(&mut self, delta: U256) -> anyhow::Result<()> {
+        if !delta.is_zero() {
+            self.liquidity_gross = self
+                .liquidity_gross
+                .checked_sub(delta)
+                .context("Underflow")?;
+            self.updated = true;
+        }
+        Ok(())
+    }
+
+    pub fn increase_liquidity_net(&mut self, delta: I256) -> anyhow::Result<()> {
+        if !delta.is_zero() {
+            self.liquidity_net = self.liquidity_net.checked_add(delta).context("Overflow")?;
+            self.updated = true;
+        }
+        Ok(())
+    }
+
+    pub fn decrease_liquidity_net(&mut self, delta: I256) -> anyhow::Result<()> {
+        if !delta.is_zero() {
+            self.liquidity_net = self.liquidity_net.checked_sub(delta).context("Underflow")?;
+            self.updated = true;
+        }
+        Ok(())
+    }
 }
 
 impl BatchDb {
@@ -40,6 +81,7 @@ impl BatchDb {
                 id,
                 liquidity_gross: row.try_get("liquidity_gross")?,
                 liquidity_net: row.try_get("liquidity_net")?,
+                updated: false,
             }
         } else {
             self.0
@@ -77,6 +119,7 @@ impl BatchDb {
                 id,
                 liquidity_gross: U256::ZERO,
                 liquidity_net: I256::ZERO,
+                updated: false,
             }
         })
     }
@@ -88,6 +131,10 @@ impl BatchDb {
         pool_id: Address,
         tick: Tick,
     ) -> anyhow::Result<()> {
+        if !tick.updated {
+            return Ok(());
+        }
+
         self.0
             .execute(
                 "INSERT INTO tick_versions(

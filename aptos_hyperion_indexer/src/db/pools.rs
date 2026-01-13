@@ -8,17 +8,51 @@ use metrom_commons::types::address::Address;
 
 use crate::db::BatchDb;
 
-pub struct PoolToken {
-    pub tvl: U256,
+pub struct Pool {
+    id: Address,
+    token_a_tvl: U256,
+    token_b_tvl: U256,
+    tick: i32,
+    sqrt_price_x64: U256,
+    liquidity: U256,
+    updated: bool,
 }
 
-pub struct Pool {
-    pub id: Address,
-    pub token_a: PoolToken,
-    pub token_b: PoolToken,
-    pub tick: i32,
-    pub sqrt_price_x64: U256,
-    pub liquidity: U256,
+impl Pool {
+    pub fn update_token_a_tvl(&mut self, token_a_tvl: U256) {
+        if self.token_a_tvl != token_a_tvl {
+            self.updated = true;
+            self.token_a_tvl = token_a_tvl;
+        }
+    }
+
+    pub fn update_token_b_tvl(&mut self, token_b_tvl: U256) {
+        if self.token_b_tvl != token_b_tvl {
+            self.updated = true;
+            self.token_b_tvl = token_b_tvl;
+        }
+    }
+
+    pub fn update_tick(&mut self, tick: i32) {
+        if self.tick != tick {
+            self.updated = true;
+            self.tick = tick;
+        }
+    }
+
+    pub fn update_sqrt_price_x64(&mut self, sqrt_price_x64: U256) {
+        if self.sqrt_price_x64 != sqrt_price_x64 {
+            self.updated = true;
+            self.sqrt_price_x64 = sqrt_price_x64;
+        }
+    }
+
+    pub fn update_liquidity(&mut self, liquidity: U256) {
+        if self.liquidity != liquidity {
+            self.updated = true;
+            self.liquidity = liquidity;
+        }
+    }
 }
 
 impl BatchDb {
@@ -108,15 +142,12 @@ impl BatchDb {
 
         Ok(Pool {
             id,
-            token_a: PoolToken {
-                tvl: row.try_get("token_a_tvl")?,
-            },
-            token_b: PoolToken {
-                tvl: row.try_get("token_b_tvl")?,
-            },
+            token_a_tvl: row.try_get("token_a_tvl")?,
+            token_b_tvl: row.try_get("token_b_tvl")?,
             tick: row.try_get("tick")?,
             sqrt_price_x64: row.try_get("sqrt_price_x64")?,
             liquidity: row.try_get("liquidity")?,
+            updated: false,
         })
     }
 
@@ -126,6 +157,10 @@ impl BatchDb {
         transaction: &ProcessableTransaction,
         pool: Pool,
     ) -> anyhow::Result<()> {
+        if !pool.updated {
+            return Ok(());
+        }
+
         self.0
             .execute(
                 "INSERT INTO pool_versions(
@@ -153,8 +188,8 @@ impl BatchDb {
                     &pool.id,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
                     &transaction.timestamp,
-                    &pool.token_a.tvl,
-                    &pool.token_b.tvl,
+                    &pool.token_a_tvl,
+                    &pool.token_b_tvl,
                     &pool.tick,
                     &pool.sqrt_price_x64,
                     &pool.liquidity,

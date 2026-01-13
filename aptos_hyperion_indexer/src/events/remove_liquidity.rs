@@ -38,11 +38,11 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
             .get_pool_or_throw(context.chain_id, event_data.pool_id.0)
             .await?;
 
-        pool.token_a.tvl = v3_data.pool_reserve_a.0;
-        pool.token_b.tvl = v3_data.pool_reserve_b.0;
-        pool.liquidity = v3_data.active_liquidity.0;
-        pool.tick = v3_data.current_tick.bits as i32;
-        pool.sqrt_price_x64 = v3_data.sqrt_price.0;
+        pool.update_token_a_tvl(v3_data.pool_reserve_a.0);
+        pool.update_token_b_tvl(v3_data.pool_reserve_b.0);
+        pool.update_liquidity(v3_data.active_liquidity.0);
+        pool.update_tick(v3_data.current_tick.bits as i32);
+        pool.update_sqrt_price_x64(v3_data.sqrt_price.0);
 
         context
             .db
@@ -75,24 +75,18 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
             context.chain_id,
             context.transaction,
             event_data.pool_id.0,
-            position.lower_tick,
+            position.lower_tick(),
         )
         .await?;
-    lower_tick.liquidity_gross = lower_tick
-        .liquidity_gross
-        .checked_sub(event_data.burned_lp_amount.0)
+    lower_tick
+        .decrease_liquidity_gross(event_data.burned_lp_amount.0)
         .with_context(|| {
-            format!(
-                "Could not decrease lower tick's liquidity gross on pool with id {pool_id}: underflow",
-            )
+            format!("Could not decrease lower tick's liquidity gross on pool with id {pool_id}",)
         })?;
-    lower_tick.liquidity_net = lower_tick
-        .liquidity_net
-        .checked_sub(burned_lp_amount_i256)
+    lower_tick
+        .decrease_liquidity_net(burned_lp_amount_i256)
         .with_context(|| {
-            format!(
-                "Could not decrease lower tick's liquidity net on pool with id {pool_id}: underflow",
-            )
+            format!("Could not decrease lower tick's liquidity net on pool with id {pool_id}",)
         })?;
     context
         .db
@@ -110,24 +104,18 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
             context.chain_id,
             context.transaction,
             event_data.pool_id.0,
-            position.upper_tick,
+            position.upper_tick(),
         )
         .await?;
-    upper_tick.liquidity_gross = upper_tick
-        .liquidity_gross
-        .checked_sub(event_data.burned_lp_amount.0)
+    upper_tick
+        .decrease_liquidity_gross(event_data.burned_lp_amount.0)
         .with_context(|| {
-            format!(
-                "Could not decrease upper tick's liquidity gross on pool with id {pool_id}: underflow",
-            )
+            format!("Could not decrease upper tick's liquidity gross on pool with id {pool_id}",)
         })?;
-    upper_tick.liquidity_net = upper_tick
-        .liquidity_net
-        .checked_add(burned_lp_amount_i256)
+    upper_tick
+        .increase_liquidity_net(burned_lp_amount_i256)
         .with_context(|| {
-            format!(
-                "Could not increase upper tick's liquidity net on pool with id {pool_id}: overflow",
-            )
+            format!("Could not increase upper tick's liquidity net on pool with id {pool_id}",)
         })?;
     context
         .db
@@ -139,13 +127,12 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
         )
         .await?;
 
-    position.liquidity = position
-        .liquidity
-        .checked_sub(event_data.burned_lp_amount.0)
+    position
+        .decrease_liquidity(event_data.burned_lp_amount.0)
         .with_context(|| {
             format!("Could not subtract removed liquidity from position: underflow")
         })?;
-    position.deleted = event_data.is_delete;
+    position.update_deleted(event_data.is_delete);
 
     context
         .db

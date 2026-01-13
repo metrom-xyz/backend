@@ -12,11 +12,49 @@ use metrom_commons::types::address::Address;
 use super::BatchDb;
 
 pub struct Position {
-    pub id: Address,
-    pub lower_tick: i32,
-    pub upper_tick: i32,
-    pub liquidity: U256,
-    pub deleted: bool,
+    id: Address,
+    lower_tick: i32,
+    upper_tick: i32,
+    liquidity: U256,
+    deleted: bool,
+    updated: bool,
+}
+
+impl Position {
+    pub fn id(&self) -> Address {
+        self.id
+    }
+
+    pub fn lower_tick(&self) -> i32 {
+        self.lower_tick
+    }
+
+    pub fn upper_tick(&self) -> i32 {
+        self.upper_tick
+    }
+
+    pub fn increase_liquidity(&mut self, delta: U256) -> anyhow::Result<()> {
+        if !delta.is_zero() {
+            self.liquidity = self.liquidity.checked_add(delta).context("Overflow")?;
+            self.updated = true;
+        }
+        Ok(())
+    }
+
+    pub fn decrease_liquidity(&mut self, delta: U256) -> anyhow::Result<()> {
+        if !delta.is_zero() {
+            self.liquidity = self.liquidity.checked_sub(delta).context("Underflow")?;
+            self.updated = true;
+        }
+        Ok(())
+    }
+
+    pub fn update_deleted(&mut self, deleted: bool) {
+        if self.deleted != deleted {
+            self.updated = true;
+            self.deleted = deleted;
+        }
+    }
 }
 
 impl BatchDb {
@@ -50,6 +88,7 @@ impl BatchDb {
                 upper_tick,
                 liquidity: row.try_get("liquidity")?,
                 deleted: row.try_get("deleted")?,
+                updated: false,
             }
         } else {
             self.0
@@ -101,6 +140,7 @@ impl BatchDb {
                 upper_tick,
                 liquidity: U256::ZERO,
                 deleted: false,
+                updated: false,
             }
         })
     }
@@ -144,6 +184,7 @@ impl BatchDb {
             upper_tick: row.try_get("upper_tick")?,
             liquidity: row.try_get("liquidity")?,
             deleted: row.try_get("deleted")?,
+            updated: false,
         })
     }
 
@@ -154,6 +195,10 @@ impl BatchDb {
         pool_id: Address,
         position: Position,
     ) -> anyhow::Result<()> {
+        if !position.updated {
+            return Ok(());
+        }
+
         self.0
             .execute(
                 "INSERT INTO position_versions(
