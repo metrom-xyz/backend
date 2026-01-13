@@ -314,14 +314,20 @@ impl PoolAndNftPositionManagerIndexer {
                 event_data.tx_hash
             )
         })?;
-        let associated_direct_mint = tx_context
-            .nft_direct_mints
-            .get(&DirectPositionKey {
-                liquidity,
-                amount_0,
-                amount_1,
-            })
-            .context("No direct mint associated with NFT position increase liquidity event")?;
+        let associated_direct_mint = tx_context.nft_direct_mints.get(&DirectPositionKey {
+            liquidity,
+            amount_0,
+            amount_1,
+        });
+
+        if associated_direct_mint.is_none() {
+            // We end up here on a NFT position mint without an associated underlying direct mint: the likely
+            // cause is a mint on an invalid pool (ERC20 token resolution related)
+            return Ok(());
+        }
+
+        let associated_direct_mint = associated_direct_mint.unwrap();
+
         let owner = tx_context.nft_transfer_tos.get(&token_id);
 
         let mut position = db
