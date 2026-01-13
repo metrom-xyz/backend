@@ -5,9 +5,9 @@ use anyhow::Context;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 
-use super::Db;
+use super::BatchDb;
 
-impl Db {
+impl BatchDb {
     pub async fn upsert_whitelisted_token(
         &self,
         chain_adapter_client: Arc<ChainAdapterClient>,
@@ -21,9 +21,7 @@ impl Db {
             .await
             .context("Could not ensure whitelisted reward token existed")?;
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 &format!(
                     "INSERT INTO {}(chain_id, \"address\", metrom_address, minimum_rate)

@@ -5,9 +5,9 @@ use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 use tokio_postgres::types::Type;
 
-use super::Db;
+use super::BatchDb;
 
-impl Db {
+impl BatchDb {
     pub async fn ensure_tokens_exist(
         &self,
         chain_adapter_client: Arc<ChainAdapterClient>,
@@ -15,9 +15,7 @@ impl Db {
         addresses: Vec<Address>,
     ) -> anyhow::Result<()> {
         let rows = self
-            .pool
-            .get()
-            .await?
+            .0
             .query_typed(
                 "SELECT UNNEST($2::BYTEA[]) AS \"address\"
                 EXCEPT
@@ -72,9 +70,7 @@ impl Db {
             },
         );
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO tokens(
                     chain_id,

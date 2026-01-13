@@ -10,7 +10,7 @@ use metrom_aptos_indexer_sdk::{
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 
-use super::Db;
+use super::BatchDb;
 
 pub struct Reward {
     pub token: Address,
@@ -44,7 +44,7 @@ pub struct PointsCampaign {
     pub points: U64,
 }
 
-impl Db {
+impl BatchDb {
     pub async fn insert_rewards_campaign(
         &self,
         chain_id: i32,
@@ -61,9 +61,7 @@ impl Db {
         let creation_block_number = native_u64_to_wrapped_u64(campaign.creation_block_number)?;
 
         // insert campaign
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO rewards_campaigns(
                     chain_id,
@@ -106,9 +104,7 @@ impl Db {
         let event_id = get_event_id(transaction, event_index);
 
         // insert campaign event
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO create_rewards_campaign_events(
                     chain_id,
@@ -164,9 +160,7 @@ impl Db {
 
         for reward in campaign.rewards {
             // insert reward
-            self.pool
-                .get()
-                .await?
+            self.0
                 .execute(
                     "INSERT INTO rewards(
                         chain_id,
@@ -184,9 +178,7 @@ impl Db {
                 .await?;
 
             // insert reward for event
-            self.pool
-                .get()
-                .await?
+            self.0
                 .execute(
                     "INSERT INTO created_campaigns_rewards(
                         chain_id,
@@ -230,9 +222,7 @@ impl Db {
         let creation_block_number: U64 = native_u64_to_wrapped_u64(campaign.creation_block_number)?;
 
         // insert campaign
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO points_campaigns(
                     chain_id,
@@ -278,9 +268,7 @@ impl Db {
             .await?;
 
         // insert campaign event
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO create_points_campaign_events(
                     chain_id,
@@ -338,18 +326,14 @@ impl Db {
         campaign_id: B256,
         new_owner: Address,
     ) -> anyhow::Result<()> {
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "UPDATE rewards_campaigns SET \"owner\" = $1 WHERE chain_id = $2 AND id = $3",
                 &[&new_owner, &chain_id, &campaign_id],
             )
             .await?;
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "UPDATE points_campaigns SET \"owner\" = $1 WHERE chain_id = $2 AND id = $3",
                 &[&new_owner, &chain_id, &campaign_id],

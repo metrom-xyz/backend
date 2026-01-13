@@ -9,7 +9,7 @@ use metrom_aptos_indexer_sdk::{
 };
 use metrom_commons::types::address::Address;
 
-use super::Db;
+use super::BatchDb;
 
 pub struct Position {
     pub id: Address,
@@ -19,7 +19,7 @@ pub struct Position {
     pub deleted: bool,
 }
 
-impl Db {
+impl BatchDb {
     pub async fn get_or_create_position(
         &self,
         chain_id: i32,
@@ -29,9 +29,8 @@ impl Db {
         lower_tick: i32,
         upper_tick: i32,
     ) -> anyhow::Result<Position> {
-        let mut connection = self.pool.get().await?;
-
-        let row = connection
+        let row = self
+            .0
             .query_opt(
                 "SELECT liquidity, deleted
                 FROM position_versions
@@ -53,8 +52,7 @@ impl Db {
                 deleted: row.try_get("deleted")?,
             }
         } else {
-            let db_transaction = connection.transaction().await?;
-            db_transaction
+            self.0
                 .execute(
                     "INSERT INTO positions(
                         chain_id,
@@ -66,7 +64,7 @@ impl Db {
                     &[&chain_id, &id, &pool_id, &lower_tick, &upper_tick],
                 )
                 .await?;
-            db_transaction
+            self.0
                 .execute(
                     "INSERT INTO position_versions(
                         chain_id,
@@ -96,7 +94,6 @@ impl Db {
                     ],
                 )
                 .await?;
-            db_transaction.commit().await?;
 
             Position {
                 id,
@@ -114,9 +111,7 @@ impl Db {
         id: Address,
     ) -> anyhow::Result<Position> {
         let row = self
-            .pool
-            .get()
-            .await?
+            .0
             .query_opt(
                 "SELECT
                     p.lower_tick,
@@ -159,9 +154,7 @@ impl Db {
         pool_id: Address,
         position: Position,
     ) -> anyhow::Result<()> {
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO position_versions(
                     chain_id,
@@ -212,11 +205,10 @@ impl Db {
             return Ok(());
         }
 
-        let connection = self.pool.get().await?;
-
         let object_ids: Vec<Address> = object_id_to_owners.keys().copied().collect();
 
-        let updated_positions = connection
+        let updated_positions = self
+            .0
             .query(
                 "SELECT DISTINCT ON (chain_id, pool_id, position_id)
                     pool_id,
@@ -291,7 +283,7 @@ impl Db {
             }
         }
 
-        connection
+        self.0
             .query(
                 "INSERT INTO position_versions(
                     chain_id,

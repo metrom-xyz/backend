@@ -9,9 +9,9 @@ use metrom_aptos_indexer_sdk::{
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 
-use super::Db;
+use super::BatchDb;
 
-impl Db {
+impl BatchDb {
     #[allow(clippy::too_many_arguments)]
     pub async fn insert_claim_event(
         &self,
@@ -33,9 +33,7 @@ impl Db {
             .await
             .context("Could not ensure reward tokens existed in the database")?;
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO claim_events(
                     chain_id,

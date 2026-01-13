@@ -3,7 +3,7 @@ use anyhow::Context;
 use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_commons::types::address::Address;
 
-use super::Db;
+use super::BatchDb;
 
 pub struct Tick {
     pub id: i32,
@@ -11,7 +11,7 @@ pub struct Tick {
     pub liquidity_net: I256,
 }
 
-impl Db {
+impl BatchDb {
     pub async fn get_or_create_tick(
         &self,
         chain_id: i32,
@@ -19,9 +19,8 @@ impl Db {
         pool_id: Address,
         id: i32,
     ) -> anyhow::Result<Tick> {
-        let mut connection = self.pool.get().await?;
-
-        let row = connection
+        let row = self
+            .0
             .query_opt(
                 "SELECT
                     liquidity_gross,
@@ -43,14 +42,13 @@ impl Db {
                 liquidity_net: row.try_get("liquidity_net")?,
             }
         } else {
-            let db_transaction = connection.transaction().await?;
-            db_transaction
+            self.0
                 .execute(
                     "INSERT INTO ticks(chain_id, pool_id, id) VALUES ($1, $2, $3)",
                     &[&chain_id, &pool_id, &id],
                 )
                 .await?;
-            db_transaction
+            self.0
                 .execute(
                     "INSERT INTO tick_versions(
                         chain_id,
@@ -74,7 +72,6 @@ impl Db {
                     ],
                 )
                 .await?;
-            db_transaction.commit().await?;
 
             Tick {
                 id,
@@ -91,9 +88,7 @@ impl Db {
         pool_id: Address,
         tick: Tick,
     ) -> anyhow::Result<()> {
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO tick_versions(
                     chain_id,

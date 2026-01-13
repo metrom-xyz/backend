@@ -2,9 +2,9 @@ use anyhow::Context;
 use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_commons::types::address::Address;
 
-use super::Db;
+use super::BatchDb;
 
-impl Db {
+impl BatchDb {
     pub async fn insert_metrom(
         &self,
         chain_id: i32,
@@ -15,9 +15,7 @@ impl Db {
             .await
             .context("Could not insert transaction entity in the database")?;
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO metroms(
                     chain_id,

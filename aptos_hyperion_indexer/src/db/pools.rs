@@ -6,7 +6,7 @@ use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 
-use super::Db;
+use crate::db::BatchDb;
 
 pub struct PoolToken {
     pub tvl: U256,
@@ -21,7 +21,7 @@ pub struct Pool {
     pub liquidity: U256,
 }
 
-impl Db {
+impl BatchDb {
     #[allow(clippy::too_many_arguments)]
     pub async fn insert_pool(
         &self,
@@ -39,9 +39,7 @@ impl Db {
             .await
             .context("Could not ensure token a and b exist in the database")?;
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO pools(chain_id, id, token_a, token_b, fee)
                 VALUES ($1, $2, $3, $4, $5)
@@ -50,9 +48,7 @@ impl Db {
             )
             .await?;
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO pool_versions(
                     chain_id,
@@ -85,9 +81,7 @@ impl Db {
 
     pub async fn get_pool_or_throw(&self, chain_id: i32, id: Address) -> anyhow::Result<Pool> {
         let row = self
-            .pool
-            .get()
-            .await?
+            .0
             .query_opt(
                 "SELECT
                     pv.token_a_tvl,
@@ -132,9 +126,7 @@ impl Db {
         transaction: &ProcessableTransaction,
         pool: Pool,
     ) -> anyhow::Result<()> {
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO pool_versions(
                     chain_id,

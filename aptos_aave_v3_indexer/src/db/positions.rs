@@ -7,17 +7,15 @@ use metrom_commons::types::address::Address;
 
 use crate::{db::tokens::AaveTokenInfo, utils::get_position_id};
 
-use super::Db;
+use super::BatchDb;
 
-impl Db {
+impl BatchDb {
     pub async fn ensure_position_created(
         &self,
         aave_token_info: &AaveTokenInfo,
         account: Address,
     ) -> anyhow::Result<()> {
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO positions(
                     chain_id,
@@ -52,9 +50,7 @@ impl Db {
         let id = get_position_id(aave_token_info.reserve_token, aave_token_info.debt, account);
 
         let previous_balance = self
-            .pool
-            .get()
-            .await?
+            .0
             .query_opt(
                 "SELECT balance
                 FROM position_versions
@@ -79,9 +75,7 @@ impl Db {
             );
         }
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO position_versions(chain_id, position_id, block_number, balance)
                 VALUES ($1, $2, $3, $4)
@@ -110,9 +104,7 @@ impl Db {
     ) -> anyhow::Result<()> {
         let id = get_position_id(aave_token_info.reserve_token, aave_token_info.debt, account);
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO liquidity_changes(
                     chain_id,
@@ -161,9 +153,7 @@ impl Db {
         to: Address,
         scaled_amount: U256,
     ) -> anyhow::Result<()> {
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO liquidity_transfers(
                     chain_id,

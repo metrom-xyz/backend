@@ -51,6 +51,8 @@ async fn main() -> Result<()> {
             chain_id,
             IndexerConfig {
                 base: indexer_config.base,
+                node_api_url: indexer_config.node_api_url,
+                stale_data_cutoff_seconds: indexer_config.stale_data_cutoff_seconds,
                 additional_context_data: Arc::new(ContextData {
                     metrom_address: indexer_config.additional_context_data.metrom_address.0,
                     chain_adapter_client,

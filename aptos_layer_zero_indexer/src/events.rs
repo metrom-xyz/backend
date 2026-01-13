@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::I256;
 use anyhow::Context;
@@ -10,11 +10,11 @@ use metrom_commons::types::{
 };
 use serde::Deserialize;
 
-use crate::db::Db;
+use crate::db::BatchDb;
 
 pub struct EventHandlerContext<'a> {
     pub chain_id: i32,
-    pub db: Db,
+    pub db: Arc<BatchDb>,
     pub transaction: &'a ProcessableTransaction,
     pub event_index: usize,
     pub event: &'a Event,

@@ -2,7 +2,7 @@ use alloy::primitives::{I256, U64};
 use anyhow::Context;
 use chrono::{NaiveDateTime, Utc};
 use metrom_aptos_indexer_sdk::{
-    types::{AptosIndexerDb, ProcessableTransaction},
+    types::{AptosIndexerDb, BatchAptosIndexerDb, Checkpoint, ProcessableTransaction},
     utils::{get_event_id, native_u64_to_wrapped_u64},
 };
 use metrom_commons::{db, types::address::Address};
@@ -43,7 +43,42 @@ impl Db {
 
         Ok(())
     }
+}
 
+#[async_trait::async_trait]
+impl AptosIndexerDb for Db {
+    type BatchDb = BatchDb;
+
+    async fn get_latest_indexed_version(&self, chain_id: i32) -> anyhow::Result<Option<u64>> {
+        let maybe_row = self
+            .pool
+            .get()
+            .await?
+            .query_opt(
+                "SELECT last_success_version FROM checkpoints WHERE chain_id = $1",
+                &[&chain_id],
+            )
+            .await?;
+        if let Some(row) = maybe_row {
+            let version: U64 = row.try_get("last_success_version")?;
+            let version: u64 = version.try_into().unwrap(); //safe to unwrap
+            Ok(Some(version))
+        } else {
+            Ok(None)
+        }
+    }
+
+    async fn begin_indexing_batch(&self) -> anyhow::Result<BatchDb> {
+        let db_client = self.pool.get().await?;
+        db_client.execute("BEGIN", &[]).await?;
+
+        Ok(BatchDb(db_client))
+    }
+}
+
+pub struct BatchDb(deadpool_postgres::Client);
+
+impl BatchDb {
     #[allow(clippy::too_many_arguments)]
     pub async fn insert_event(
         &self,
@@ -54,9 +89,7 @@ impl Db {
         account: Address,
         delta: I256,
     ) -> anyhow::Result<()> {
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO events(
                     chain_id,
@@ -89,35 +122,14 @@ impl Db {
 }
 
 #[async_trait::async_trait]
-impl AptosIndexerDb for Db {
-    async fn get_latest_indexed_version(&self, chain_id: i32) -> anyhow::Result<Option<u64>> {
-        let maybe_row = self
-            .pool
-            .get()
-            .await?
-            .query_opt(
-                "SELECT last_success_version FROM checkpoints WHERE chain_id = $1",
-                &[&chain_id],
-            )
-            .await?;
-        if let Some(row) = maybe_row {
-            let version: U64 = row.try_get("last_success_version")?;
-            let version: u64 = version.try_into().unwrap(); //safe to unwrap
-            Ok(Some(version))
-        } else {
-            Ok(None)
-        }
-    }
-
-    async fn update_checkpoint(
+impl BatchAptosIndexerDb for BatchDb {
+    async fn commit_indexing_batch(
         &self,
         chain_id: i32,
-        last_success_version: u64,
-        last_success_timestamp: Option<NaiveDateTime>,
-    ) -> anyhow::Result<()> {
-        self.pool
-            .get()
-            .await?
+        checkpoint: Checkpoint,
+        _: Option<NaiveDateTime>, // we don't delete stale data here
+    ) -> anyhow::Result<u64> {
+        self.0
             .execute(
                 "INSERT INTO checkpoints(
                     chain_id,
@@ -138,12 +150,12 @@ impl AptosIndexerDb for Db {
                     last_success_timestamp = COALESCE(EXCLUDED.last_success_timestamp, checkpoints.last_success_timestamp)",
                 &[
                     &chain_id,
-                    &native_u64_to_wrapped_u64(last_success_version)?,
+                    &native_u64_to_wrapped_u64(checkpoint.version)?,
                     &Utc::now().naive_utc(),
-                    &last_success_timestamp,
+                    &checkpoint.timestamp,
                 ],
             )
             .await?;
-        Ok(())
+        Ok(0)
     }
 }

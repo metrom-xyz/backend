@@ -1,16 +1,14 @@
 use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 
-use super::Db;
+use super::BatchDb;
 
-impl Db {
+impl BatchDb {
     pub async fn insert_transaction(
         &self,
         chain_id: i32,
         transaction: &ProcessableTransaction,
     ) -> anyhow::Result<()> {
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO transactions(
                     chain_id,

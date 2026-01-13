@@ -6,9 +6,9 @@ use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{constants::U256_RAY, types::address::Address};
 
-use super::Db;
+use super::BatchDb;
 
-impl Db {
+impl BatchDb {
     #[allow(clippy::too_many_arguments)]
     pub async fn insert_reserve(
         &self,
@@ -28,9 +28,7 @@ impl Db {
         .await
         .context("Could not ensure reserve, a and v tokens existed in the database")?;
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO reserves(chain_id, \"pool\", token, a_token, v_token)
                 VALUES ($1, $2, $3, $4, $5)
@@ -39,9 +37,7 @@ impl Db {
             )
             .await?;
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO reserve_versions(
                     chain_id,
@@ -83,9 +79,7 @@ impl Db {
         token: Address,
     ) -> anyhow::Result<(U256, U256)> {
         let row = self
-            .pool
-            .get()
-            .await?
+            .0
             .query_one(
                 "SELECT
                     rv.liquidity_index,
@@ -122,9 +116,7 @@ impl Db {
         normalized_debt_delta: I256,
     ) -> anyhow::Result<()> {
         let row = self
-            .pool
-            .get()
-            .await?
+            .0
             .query_opt(
                 "SELECT
                     liquidity_index,
@@ -158,9 +150,7 @@ impl Db {
         let new_debt = last_debt + normalized_debt_delta;
 
         if balances_updated || indexes_updated {
-            self.pool
-                .get()
-                .await?
+            self.0
                 .execute(
                     "INSERT INTO reserve_versions(
                         chain_id,

@@ -6,9 +6,9 @@ use metrom_aptos_indexer_sdk::{
 };
 use metrom_commons::types::address::Address;
 
-use super::Db;
+use super::BatchDb;
 
-impl Db {
+impl BatchDb {
     #[allow(clippy::too_many_arguments)]
     pub async fn insert_distribute_reward_event(
         &self,
@@ -24,9 +24,7 @@ impl Db {
             .await
             .context("Could not insert transaction entity in the database")?;
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO distribute_reward_events(
                     chain_id,

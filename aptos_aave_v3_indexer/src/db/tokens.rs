@@ -5,7 +5,7 @@ use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 use tokio_postgres::types::Type;
 
-use super::Db;
+use super::BatchDb;
 
 pub struct AaveTokenInfo {
     pub chain_id: i32,
@@ -15,7 +15,7 @@ pub struct AaveTokenInfo {
     pub debt: bool,
 }
 
-impl Db {
+impl BatchDb {
     pub async fn get_aave_token_info(
         &self,
         chain_id: i32,
@@ -23,9 +23,7 @@ impl Db {
         a_or_v_token: Address,
     ) -> anyhow::Result<AaveTokenInfo> {
         let row = self
-            .pool
-            .get()
-            .await?
+            .0
             .query_one(
                 "SELECT
                     token,
@@ -59,9 +57,7 @@ impl Db {
         addresses: Vec<Address>,
     ) -> anyhow::Result<()> {
         let rows = self
-            .pool
-            .get()
-            .await?
+            .0
             .query_typed(
                 "SELECT UNNEST($2::BYTEA[]) AS \"address\"
                 EXCEPT
@@ -116,9 +112,7 @@ impl Db {
             },
         );
 
-        self.pool
-            .get()
-            .await?
+        self.0
             .execute(
                 "INSERT INTO tokens(
                     chain_id,

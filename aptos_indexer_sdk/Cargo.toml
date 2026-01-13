@@ -12,8 +12,10 @@ aptos-indexer-processor-sdk = { git = "https://github.com/aptos-labs/aptos-index
     "postgres_partial",
 ] }
 chrono = "0.4.42"
+governor = "0.10.0"
 metrom-commons = { path = "../commons" }
 metrom-chain-adapter-client = { path = "../chain_adapters_client" }
 serde = "1.0.225"
+serde_json = "1.0.145"
 tokio = "1.47.1"
 tracing = "0.1.41"

@@ -1,9 +1,9 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use anyhow::Context;
 use aptos_indexer_processor_sdk::{
     aptos_indexer_transaction_stream::{TransactionStream, TransactionStreamConfig},
-    aptos_protos::{transaction::v1::transaction::TxnData, util::timestamp::Timestamp},
+    aptos_protos::transaction::v1::transaction::TxnData,
     server_framework::register_probes_and_metrics_handler,
 };
 use chrono::DateTime;
@@ -11,8 +11,15 @@ use metrom_commons::types::address::Address;
 use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
 
-use crate::types::{AptosIndexerDb, EventHandlerContext, IndexerConfig, ProcessableTransaction};
+use crate::{
+    node_api_client::NodeApiClient,
+    types::{
+        AptosIndexerDb, BatchAptosIndexerDb, Checkpoint, EventHandlerContext, IndexerConfig,
+        ProcessableTransaction,
+    },
+};
 
+pub mod node_api_client;
 pub mod types;
 pub mod utils;
 
@@ -25,7 +32,7 @@ pub async fn process<D, A, P, F>(
 where
     D: AptosIndexerDb,
     A: Clone + Send + Sync + 'static,
-    P: Fn(EventHandlerContext<D, A>) -> F + Clone + Send + Sync + 'static,
+    P: Fn(EventHandlerContext<D::BatchDb, A>) -> F + Clone + Send + Sync + 'static,
     F: std::future::Future<Output = anyhow::Result<()>> + Send + 'static,
 {
     let mut tasks = JoinSet::new();
@@ -63,7 +70,7 @@ async fn start_indexer<D, A, P, F>(
 where
     D: AptosIndexerDb,
     A: Clone + Send + Sync + 'static,
-    P: Fn(EventHandlerContext<D, A>) -> F + Send + Sync + 'static,
+    P: Fn(EventHandlerContext<D::BatchDb, A>) -> F + Send + Sync + 'static,
     F: std::future::Future<Output = anyhow::Result<()>> + Send + 'static,
 {
     let transaction_stream = TransactionStream::new(indexer_config.base.clone())
@@ -80,6 +87,12 @@ where
             "Chain id mismatch from transactions streaming service: expected {chain_id}, got {remote_chain_id}"
         );
     }
+
+    let node_api_client = NodeApiClient::new(
+        indexer_config.node_api_url.clone(),
+        indexer_config.base.auth_token.clone(),
+    )
+    .context("Could not instantiate the Aptos node API client")?;
 
     let db_starting_version = db
         .get_latest_indexed_version(chain_id)
@@ -100,19 +113,21 @@ where
     loop {
         match transaction_stream.get_next_transaction_batch().await {
             Ok(response) => {
+                let batch_db = db
+                    .begin_indexing_batch()
+                    .await
+                    .map(Arc::new)
+                    .with_context(|| format!("Could not begin indexing batch"))?;
+
                 let mut context = EventHandlerContext {
                     chain_id,
-                    db: db.clone(),
+                    db: batch_db.clone(),
                     data: indexer_config.additional_context_data.clone(),
                     transactions: vec![],
                 };
 
-                let mut last_block_timestamp = None;
                 for transaction in response.transactions {
-                    if let Some(TxnData::BlockMetadata(_)) = transaction.txn_data {
-                        last_block_timestamp = transaction.timestamp;
-                    } else if let Some(TxnData::User(user_transaction_data)) = transaction.txn_data
-                    {
+                    if let Some(TxnData::User(user_transaction_data)) = transaction.txn_data {
                         let request = user_transaction_data
                             .request
                             .context("No request object in transaction")?;
@@ -157,15 +172,61 @@ where
                     .await
                     .context("Could not process transactions batch")?;
 
-                update_checkpoint(
-                    db.clone(),
-                    chain_id,
-                    response.end_version,
-                    response.end_txn_timestamp.or(last_block_timestamp),
-                )
-                .await
-                .context("Could not update checkpoint")?;
-                tracing::info!("Indexed batch up to version {}", response.end_version);
+                let last_tx_timestamp = if let Some(batch_end_timestamp) =
+                    response.end_txn_timestamp
+                {
+                    DateTime::from_timestamp(
+                        batch_end_timestamp.seconds,
+                        batch_end_timestamp.nanos as u32,
+                    )
+                    .context("Could not convert last transaction in batch timestamp to DateTime")?
+                    .naive_utc()
+                } else {
+                    node_api_client
+                        .fetch_timestamp_at_version(response.end_version)
+                        .await
+                        .with_context(|| {
+                            format!(
+                                "Could not fetch timestamp for transaction at version {}",
+                                response.end_version
+                            )
+                        })?
+                };
+                let last_tx_version = response.end_version;
+
+                let stale_data_cutoff = if let Some(stale_data_cutoff_seconds) =
+                    indexer_config.stale_data_cutoff_seconds
+                {
+                    let stale_data_cutoff =
+                        last_tx_timestamp.and_utc().timestamp() - stale_data_cutoff_seconds as i64;
+                    Some(
+                        DateTime::from_timestamp(stale_data_cutoff, 0)
+                            .with_context(|| {
+                                format!("Could not convert stale data cutoff timestamp to DateTime")
+                            })?
+                            .naive_utc(),
+                    )
+                } else {
+                    None
+                };
+
+                let deleted_stale_rows = batch_db
+                    .commit_indexing_batch(
+                        chain_id,
+                        Checkpoint {
+                            timestamp: last_tx_timestamp,
+                            version: last_tx_version,
+                        },
+                        stale_data_cutoff,
+                    )
+                    .await
+                    .with_context(|| {
+                        format!("Could not update checkpoint for chain with id {chain_id}")
+                    })?;
+
+                tracing::info!(
+                    "Deleted {deleted_stale_rows} stale rows and persisted checkpoint with tx version {last_tx_version} at date {last_tx_timestamp}"
+                );
             }
             Err(err) => {
                 // TransactionStream closes connections every 5 minutes. We should try to reconnect
@@ -178,32 +239,4 @@ where
             }
         }
     }
-}
-
-async fn update_checkpoint<D: AptosIndexerDb>(
-    db: D,
-    chain_id: i32,
-    last_success_version: u64,
-    last_success_timestamp: Option<Timestamp>,
-) -> anyhow::Result<()> {
-    let last_success_timestamp = if let Some(last_success_timestamp) = last_success_timestamp {
-        Some(
-            DateTime::from_timestamp(
-                last_success_timestamp.seconds,
-                last_success_timestamp.nanos as u32,
-            )
-            .context("Could not build chrono timestamp from Aptos timestamp")?
-            .naive_utc(),
-        )
-    } else {
-        None
-    };
-
-    db.update_checkpoint(chain_id, last_success_version, last_success_timestamp)
-        .await
-        .with_context(|| {
-            format!("Could not insert or update checkpoint for chain with id {chain_id}")
-        })?;
-
-    Ok(())
 }

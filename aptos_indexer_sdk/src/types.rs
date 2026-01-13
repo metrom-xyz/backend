@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use aptos_indexer_processor_sdk::{
     aptos_indexer_transaction_stream::TransactionStreamConfig,
     aptos_protos::transaction::v1::{Event, WriteSetChange},
@@ -12,18 +14,33 @@ pub struct IndexerConfig<A: Clone> {
     pub base: TransactionStreamConfig,
     #[serde(flatten)]
     pub additional_context_data: A,
+    pub node_api_url: String,
+    pub stale_data_cutoff_seconds: Option<u64>,
+}
+
+#[derive(Deserialize)]
+pub struct Checkpoint {
+    pub version: u64,
+    pub timestamp: NaiveDateTime,
 }
 
 #[async_trait::async_trait]
 pub trait AptosIndexerDb: Clone + Send + Sync + 'static {
+    type BatchDb: BatchAptosIndexerDb;
+
     async fn get_latest_indexed_version(&self, chain_id: i32) -> anyhow::Result<Option<u64>>;
 
-    async fn update_checkpoint(
+    async fn begin_indexing_batch(&self) -> anyhow::Result<Self::BatchDb>;
+}
+
+#[async_trait::async_trait]
+pub trait BatchAptosIndexerDb: Send + Sync + 'static {
+    async fn commit_indexing_batch(
         &self,
         chain_id: i32,
-        last_success_version: u64,
-        last_success_timestamp: Option<NaiveDateTime>,
-    ) -> anyhow::Result<()>;
+        checkpoint: Checkpoint,
+        stale_data_cutoff: Option<NaiveDateTime>,
+    ) -> anyhow::Result<u64>;
 }
 
 pub struct ProcessableTransaction {
@@ -35,9 +52,9 @@ pub struct ProcessableTransaction {
     pub changes: Vec<WriteSetChange>,
 }
 
-pub struct EventHandlerContext<D: AptosIndexerDb, A> {
+pub struct EventHandlerContext<D: BatchAptosIndexerDb, A> {
     pub chain_id: i32,
-    pub db: D,
+    pub db: Arc<D>,
     pub data: A,
     pub transactions: Vec<ProcessableTransaction>,
 }
