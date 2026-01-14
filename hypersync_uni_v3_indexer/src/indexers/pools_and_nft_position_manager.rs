@@ -25,20 +25,21 @@ const SWAP_TOPIC0: &str = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed80
 const MINT_TOPIC0: &str = "0x7a53080ba414158be7ec69b987b5fb7d07dee101fe85488f0853ae16239d0bde";
 const BURN_TOPIC0: &str = "0x0c396cd989a39f4459b5fa1aed6a9a8dcdbc45908acfd67e028cd568da98982c";
 
-#[derive(PartialEq, Eq, Hash)]
+#[derive(PartialEq, Eq, Hash, Debug)]
 struct DirectPositionKey {
     liquidity: I256,
     amount_0: I256,
     amount_1: I256,
 }
 
+#[derive(Debug)]
 struct DirectPositionMetadata {
     pool: Address,
     lower_tick: i32,
     upper_tick: i32,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct TxContext {
     nft_direct_mints: HashMap<DirectPositionKey, DirectPositionMetadata>,
     nft_direct_burns: HashMap<DirectPositionKey, DirectPositionMetadata>,
@@ -304,7 +305,7 @@ impl PoolAndNftPositionManagerIndexer {
             .as_uint()
             .context("Could not convert amount 1 to unsigned int in increase liquidity event")?
             .0;
-        let amount_1: I256 = amount_0
+        let amount_1: I256 = amount_1
             .try_into()
             .with_context(|| format!("Could not convert amount 1 value {amount_1} to I256"))?;
 
@@ -802,7 +803,7 @@ impl PoolAndNftPositionManagerIndexer {
             .0;
         let liquidity: I256 = liquidity
             .try_into()
-            .with_context(|| format!("Could not convert liquidity value {} to I256", liquidity))?;
+            .with_context(|| format!("Could not convert liquidity value {liquidity} to I256"))?;
 
         let tick = event_data
             .body

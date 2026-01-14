@@ -2,7 +2,7 @@ use alloy::primitives::{B256, I256, U256};
 use anyhow::Context;
 use metrom_commons::types::address::Address;
 
-use crate::utils::{EventData, native_u64_to_wrapped_u64};
+use crate::utils::{EventData, native_u64_to_wrapped_u64, token_id_to_bytes};
 
 use super::AtomicDb;
 
@@ -11,6 +11,7 @@ pub struct Position {
     pool: Address,
     owner: Address,
     liquidity: I256,
+    direct: bool,
     updated: bool,
 }
 
@@ -40,6 +41,12 @@ impl AtomicDb {
         upper_tick: i32,
         direct: bool,
     ) -> anyhow::Result<Position> {
+        let db_id = if direct {
+            &id.0
+        } else {
+            token_id_to_bytes(&id)
+        };
+
         let row = self
             .db_client
             .query_opt(
@@ -50,7 +57,7 @@ impl AtomicDb {
                     AND position_id = $3
                 ORDER BY block_number DESC
                 LIMIT 1",
-                &[&self.chain_id, &pool, &id],
+                &[&self.chain_id, &pool, &db_id],
             )
             .await?;
 
@@ -60,6 +67,7 @@ impl AtomicDb {
                 pool,
                 owner: row.try_get("owner")?,
                 liquidity: row.try_get("liquidity")?,
+                direct,
                 updated: false,
             }
         } else {
@@ -69,7 +77,7 @@ impl AtomicDb {
                     VALUES ($1, $2, $3, $4, $5, $6)",
                     &[
                         &self.chain_id,
-                        &id,
+                        &db_id,
                         &pool,
                         &lower_tick,
                         &upper_tick,
@@ -91,7 +99,7 @@ impl AtomicDb {
                     &[
                         &self.chain_id,
                         &pool,
-                        &id,
+                        &db_id,
                         &native_u64_to_wrapped_u64(event_data.block_number)?,
                         &event_data.timestamp,
                         &Address::ZERO_B160,
@@ -105,6 +113,7 @@ impl AtomicDb {
                 pool,
                 owner: Address::ZERO_B160,
                 liquidity: I256::ZERO,
+                direct,
                 updated: false,
             }
         })
@@ -127,7 +136,7 @@ impl AtomicDb {
                     AND p.id = $2
                 ORDER BY pv.block_number DESC
                 LIMIT 1",
-                &[&self.chain_id, &token_id],
+                &[&self.chain_id, &token_id_to_bytes(&token_id)],
             )
             .await?;
 
@@ -147,6 +156,7 @@ impl AtomicDb {
             pool: row.try_get("pool_id")?,
             owner: row.try_get("owner")?,
             liquidity: row.try_get("liquidity")?,
+            direct: false,
             updated: false,
         })
     }
@@ -188,6 +198,7 @@ impl AtomicDb {
             pool: row.try_get("pool_id")?,
             owner: row.try_get("owner")?,
             liquidity: row.try_get("liquidity")?,
+            direct: true,
             updated: false,
         })
     }
@@ -200,6 +211,12 @@ impl AtomicDb {
         if !position.updated {
             return Ok(());
         }
+
+        let db_id = if position.direct {
+            &position.id.0
+        } else {
+            token_id_to_bytes(&position.id)
+        };
 
         self.db_client
             .execute(
@@ -221,7 +238,7 @@ impl AtomicDb {
                 &[
                     &self.chain_id,
                     &position.pool,
-                    &position.id,
+                    &db_id,
                     &native_u64_to_wrapped_u64(event_data.block_number)?,
                     &event_data.timestamp,
                     &position.owner,
