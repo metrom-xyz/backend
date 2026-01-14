@@ -370,7 +370,7 @@ async fn process_no_events_campaign(
             .await
             .with_context(|| format!("Could not resolve block at timestamp {new_updated_at}"))?;
 
-        let (data, new_positions) = fetch_concentrated_amm_pool_liquidity_positions_and_data(
+        let (data, new_positions) = match fetch_concentrated_amm_pool_liquidity_positions_and_data(
             data_source,
             block,
             block.timestamp,
@@ -382,7 +382,15 @@ async fn process_no_events_campaign(
             price_range.clone(),
         )
         .await
-        .context("Could not fetch concentrated AMM pool liquidity positions and data")?;
+        {
+            Ok(res) => res,
+            Err(err) => {
+                tracing::warn!(
+                    "Could not fetch concentrated AMM pool liquidity positions and data at {new_updated_at}, ignoring further campaign processing: {err:?}"
+                );
+                break;
+            }
+        };
 
         let (positions, _) = distributor.positions_with_data_mut();
 
