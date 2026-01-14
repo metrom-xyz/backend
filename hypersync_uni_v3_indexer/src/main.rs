@@ -25,7 +25,7 @@ use crate::{
 
 use crate::db::Db;
 
-pub const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(20);
+pub const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[tokio::main]
 pub async fn main() -> anyhow::Result<()> {
