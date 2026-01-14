@@ -42,6 +42,7 @@ struct DirectPositionMetadata {
 #[derive(Default)]
 struct TxContext {
     nft_direct_mints: HashMap<DirectPositionKey, DirectPositionMetadata>,
+    nft_direct_burns: HashMap<DirectPositionKey, DirectPositionMetadata>,
     nft_transfer_tos: HashMap<B256, Address>,
 }
 
@@ -322,7 +323,9 @@ impl PoolAndNftPositionManagerIndexer {
 
         if associated_direct_mint.is_none() {
             // We end up here on a NFT position mint without an associated underlying direct mint: the likely
-            // cause is a mint on an invalid pool (ERC20 token resolution related)
+            // cause is a mint on an invalid pool (ERC20 token resolution related). In this case the decrease
+            // liquidity event is still handled as it's not linked to a specific pool, but there's no underlying
+            // direct pool mint, so we ignore.
             return Ok(());
         }
 
@@ -386,6 +389,42 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert liquidity to unsigned int in decrease liquidity event")?
             .0
             .into();
+
+        let amount_0 = event_data
+            .body
+            .get(1)
+            .context("No 1 index entry in body topics for decrease liquidity event")?
+            .as_uint()
+            .context("Could not convert amount - to unsigned int in decrease liquidity event")?
+            .0;
+
+        let amount_1 = event_data
+            .body
+            .get(2)
+            .context("No 1 index entry in body topics for decrease liquidity event")?
+            .as_uint()
+            .context("Could not convert amount - to unsigned int in decrease liquidity event")?
+            .0;
+
+        let tx_context = self.tx_context.get(&event_data.tx_hash).with_context(|| {
+            format!(
+                "No context for transaction with hash {}",
+                event_data.tx_hash
+            )
+        })?;
+        let associated_direct_burn = tx_context.nft_direct_burns.get(&DirectPositionKey {
+            liquidity,
+            amount_0,
+            amount_1,
+        });
+
+        if associated_direct_burn.is_none() {
+            // We end up here on a NFT position burn without an associated underlying direct burn: the likely
+            // cause is a burn on an invalid pool (ERC20 token resolution related). In this case the decrease
+            // liquidity event is still handled as it's not linked to a specific pool, but there's no underlying
+            // direct pool burn, so we ignore.
+            return Ok(());
+        }
 
         let mut position = db
             .get_nft_position_or_throw(token_id)
@@ -802,34 +841,50 @@ impl PoolAndNftPositionManagerIndexer {
             ))?;
 
         if owner == self.nft_position_manager_address {
-            return Ok(());
-        }
+            // this direct burn is linked with an NFT position burn
+            self.tx_context
+                .entry(event_data.tx_hash.clone())
+                .or_default()
+                .nft_direct_burns
+                .insert(
+                    DirectPositionKey {
+                        liquidity,
+                        amount_0,
+                        amount_1,
+                    },
+                    DirectPositionMetadata {
+                        pool: pool_address,
+                        lower_tick: lower_tick_idx,
+                        upper_tick: upper_tick_idx,
+                    },
+                );
+        } else {
+            let position_id = get_direct_position_id(owner, lower_tick_idx, upper_tick_idx);
 
-        let position_id = get_direct_position_id(owner, lower_tick_idx, upper_tick_idx);
+            let mut position = db
+                .get_direct_position_or_throw(pool_address, position_id)
+                .await
+                .with_context(|| {
+                    format!(
+                        "Could not find position with id {position_id} on pool with id {pool_address}"
+                    )
+                })?;
 
-        let mut position = db
-            .get_direct_position_or_throw(pool_address, position_id)
-            .await
-            .with_context(|| {
+            position.decrease_liquidity(liquidity).with_context(|| {
                 format!(
-                    "Could not find position with id {position_id} on pool with id {pool_address}"
+                    "Could not remove {} liquidity from NFT position with id {}: underflow (was {})",
+                    liquidity,
+                    position_id,
+                    position.liquidity()
                 )
             })?;
 
-        position.decrease_liquidity(liquidity).with_context(|| {
-            format!(
-                "Could not remove {} liquidity from NFT position with id {}: underflow (was {})",
-                liquidity,
-                position_id,
-                position.liquidity()
-            )
-        })?;
-
-        db.update_position(&event_data, position)
-            .await
-            .with_context(|| {
-                format!("Could not update NFT position with id {position_id} in the database")
-            })?;
+            db.update_position(&event_data, position)
+                .await
+                .with_context(|| {
+                    format!("Could not update NFT position with id {position_id} in the database")
+                })?;
+        }
 
         Ok(())
     }
