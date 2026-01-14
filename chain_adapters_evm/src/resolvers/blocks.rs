@@ -47,7 +47,6 @@ impl BlocksResolver {
     }
 
     pub async fn resolve_latest_safe(&self) -> anyhow::Result<BlockNumberAndTimestamp> {
-        self.rate_limiter.until_ready().await;
         let raw_block = self.fetch_latest_safe_raw_block().await?;
 
         let number = raw_block.header.number as i64;
@@ -62,6 +61,10 @@ impl BlocksResolver {
         &self,
         timestamp: NaiveDateTime,
     ) -> anyhow::Result<BlockNumberAndTimestamp> {
+        if let Some(block) = self.block_at_timestamp_cache.get(&timestamp).await {
+            return Ok(block);
+        }
+
         let (latest_safe_block, mut average_block_time_millis) = self
             .fetch_latest_safe_block_and_calculate_average_block_time_millis()
             .await?;
@@ -81,7 +84,6 @@ impl BlocksResolver {
             let range_upper_bound = (predicted_block_number + self.max_batch_call_size / 2)
                 .min(latest_safe_block.header.number);
 
-            self.rate_limiter.until_ready().await;
             let blocks = self
                 .fetch_blocks_in_range(range_lower_bound, range_upper_bound)
                 .await?;
@@ -140,7 +142,6 @@ impl BlocksResolver {
             latest_fetched_raw_block.header.number - AVERAGE_BLOCK_TIME_MILLIS_RANGE;
 
         self.rate_limiter.until_ready().await;
-
         let previous_block = self
             .rpc_provider
             .get_block_by_number(BlockNumberOrTag::Number(previous_block_number))
@@ -212,6 +213,7 @@ impl BlocksResolver {
             );
         }
 
+        self.rate_limiter.until_ready().await;
         batch
             .send()
             .await
