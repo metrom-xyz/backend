@@ -279,25 +279,34 @@ impl PoolAndNftPositionManagerIndexer {
             .body
             .get(0)
             .context("No 0 index entry in body topics for increase liquidity event")?
-            .as_int()
-            .context("Could not convert liquidity to signed int in increase liquidity event")?
+            .as_uint()
+            .context("Could not convert liquidity to unsigned int in increase liquidity event")?
             .0;
+        let liquidity: I256 = liquidity
+            .try_into()
+            .with_context(|| format!("Could not convert liquidity value {liquidity} to I256"))?;
 
         let amount_0 = event_data
             .body
             .get(1)
             .context("No 1 index entry in body topics for increase liquidity event")?
-            .as_int()
-            .context("Could not convert amount - to signed int in increase liquidity event")?
+            .as_uint()
+            .context("Could not convert amount 0 to unsigned int in increase liquidity event")?
             .0;
+        let amount_0: I256 = amount_0
+            .try_into()
+            .with_context(|| format!("Could not convert amount 0 value {amount_0} to I256"))?;
 
         let amount_1 = event_data
             .body
             .get(2)
             .context("No 1 index entry in body topics for increase liquidity event")?
-            .as_int()
-            .context("Could not convert amount - to signed int in increase liquidity event")?
+            .as_uint()
+            .context("Could not convert amount 1 to unsigned int in increase liquidity event")?
             .0;
+        let amount_1: I256 = amount_0
+            .try_into()
+            .with_context(|| format!("Could not convert amount 1 value {amount_1} to I256"))?;
 
         let tx_context = self.tx_context.get(&event_data.tx_hash);
 
@@ -373,25 +382,34 @@ impl PoolAndNftPositionManagerIndexer {
             .body
             .get(0)
             .context("No 0 index entry in body topics for decrease liquidity event")?
-            .as_int()
-            .context("Could not convert liquidity to signed int in decrease liquidity event")?
+            .as_uint()
+            .context("Could not convert liquidity to unsigned int in decrease liquidity event")?
             .0;
+        let liquidity: I256 = liquidity
+            .try_into()
+            .with_context(|| format!("Could not convert liquidity value {liquidity} to I256"))?;
 
         let amount_0 = event_data
             .body
             .get(1)
             .context("No 1 index entry in body topics for decrease liquidity event")?
-            .as_int()
-            .context("Could not convert amount 0 to signed int in decrease liquidity event")?
+            .as_uint()
+            .context("Could not convert amount 0 to unsigned int in decrease liquidity event")?
             .0;
+        let amount_0: I256 = amount_0
+            .try_into()
+            .with_context(|| format!("Could not convert amount 0 value {amount_0} to I256"))?;
 
         let amount_1 = event_data
             .body
             .get(2)
-            .context("No 1 index entry in body topics for decrease liquidity event")?
-            .as_int()
-            .context("Could not convert amount 1 to signed int in decrease liquidity event")?
+            .context("No 2 index entry in body topics for decrease liquidity event")?
+            .as_uint()
+            .context("Could not convert amount 1 to unsigned int in decrease liquidity event")?
             .0;
+        let amount_1: I256 = amount_1
+            .try_into()
+            .with_context(|| format!("Could not convert amount 1 value {amount_1} to I256"))?;
 
         let associated_direct_burn =
             self.tx_context
@@ -472,25 +490,34 @@ impl PoolAndNftPositionManagerIndexer {
             .body
             .get(1)
             .context("No 1 index entry in body topics for mint event")?
-            .as_int()
-            .context("Could not convert liquidity to signed int in mint event")?
+            .as_uint()
+            .context("Could not convert liquidity to unsigned int in mint event")?
             .0;
+        let liquidity: I256 = liquidity
+            .try_into()
+            .with_context(|| format!("Could not convert liquidity value {liquidity} to I256"))?;
 
         let amount_0 = event_data
             .body
             .get(2)
             .context("No 2 index entry in body topics for mint event")?
-            .as_int()
-            .context("Could not convert amount0 to signed int in mint event")?
+            .as_uint()
+            .context("Could not convert amount 0 to unsigned int in mint event")?
             .0;
+        let amount_0: I256 = amount_0
+            .try_into()
+            .with_context(|| format!("Could not convert amount 0 value {amount_0} to I256"))?;
 
         let amount_1 = event_data
             .body
             .get(3)
             .context("No 3 index entry in body topics for mint event")?
-            .as_int()
-            .context("Could not convert amount1 to signed int in mint event")?
+            .as_uint()
+            .context("Could not convert amount 1 to unsigned int in mint event")?
             .0;
+        let amount_1: I256 = amount_1
+            .try_into()
+            .with_context(|| format!("Could not convert amount 1 value {amount_1} to I256"))?;
 
         let mut pool = db.get_pool_or_throw(pool_address).await.with_context(|| {
             format!("Could not find pool with id {pool_address} in the database")
@@ -624,25 +651,34 @@ impl PoolAndNftPositionManagerIndexer {
             .body
             .get(0)
             .context("No 0 index entry in body topics for burn event")?
-            .as_int()
-            .context("Could not convert liquidity to signed int in burn event")?
+            .as_uint()
+            .context("Could not convert liquidity to unsigned int in burn event")?
             .0;
+        let liquidity: I256 = liquidity
+            .try_into()
+            .with_context(|| format!("Could not convert liquidity value {liquidity} to I256"))?;
 
         let amount_0 = event_data
             .body
             .get(1)
             .context("No 1 index entry in body topics for burn event")?
-            .as_int()
-            .context("Could not convert amount 0 to signed int in burn event")?
+            .as_uint()
+            .context("Could not convert amount 0 to unsigned int in burn event")?
             .0;
+        let amount_0: I256 = amount_0
+            .try_into()
+            .with_context(|| format!("Could not convert amount 0 value {amount_0} to I256"))?;
 
         let amount_1 = event_data
             .body
             .get(2)
             .context("No 2 index entry in body topics for burn event")?
-            .as_int()
-            .context("Could not convert amount 1 to signed int in burn event")?
+            .as_uint()
+            .context("Could not convert amount 1 to unsigned int in burn event")?
             .0;
+        let amount_1: I256 = amount_1
+            .try_into()
+            .with_context(|| format!("Could not convert amount 1 value {} to I256", amount_1))?;
 
         let mut pool = db.get_pool_or_throw(pool_address).await.with_context(|| {
             format!("Could not find pool with id {pool_address} in the database")
@@ -761,10 +797,12 @@ impl PoolAndNftPositionManagerIndexer {
             .body
             .get(3)
             .context("No 3 index entry in body topics for swap event")?
-            .as_int()
-            .context("Could not convert liquidity to signed int in swap event")?
-            .0
-            .into();
+            .as_uint()
+            .context("Could not convert liquidity to unsigned int in swap event")?
+            .0;
+        let liquidity: I256 = liquidity
+            .try_into()
+            .with_context(|| format!("Could not convert liquidity value {} to I256", liquidity))?;
 
         let tick = event_data
             .body
