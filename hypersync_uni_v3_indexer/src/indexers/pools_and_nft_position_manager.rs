@@ -309,12 +309,17 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert amount - to unsigned int in increase liquidity event")?
             .0;
 
-        let tx_context = self.tx_context.get(&event_data.tx_hash).with_context(|| {
-            format!(
-                "No context for transaction with hash {}",
-                event_data.tx_hash
-            )
-        })?;
+        let tx_context = self.tx_context.get(&event_data.tx_hash);
+
+        if tx_context.is_none() {
+            // We end up here on a NFT position mint without an associated underlying direct mint: the likely
+            // cause is a mint on an invalid pool (ERC20 token resolution related). In this case the decrease
+            // liquidity event is still handled as it's not linked to a specific pool, but there's no underlying
+            // direct pool mint, so we ignore.
+            return Ok(());
+        }
+
+        let tx_context = tx_context.unwrap();
         let associated_direct_mint = tx_context.nft_direct_mints.get(&DirectPositionKey {
             liquidity,
             amount_0,
@@ -406,17 +411,16 @@ impl PoolAndNftPositionManagerIndexer {
             .context("Could not convert amount - to unsigned int in decrease liquidity event")?
             .0;
 
-        let tx_context = self.tx_context.get(&event_data.tx_hash).with_context(|| {
-            format!(
-                "No context for transaction with hash {}",
-                event_data.tx_hash
-            )
-        })?;
-        let associated_direct_burn = tx_context.nft_direct_burns.get(&DirectPositionKey {
-            liquidity,
-            amount_0,
-            amount_1,
-        });
+        let associated_direct_burn =
+            self.tx_context
+                .get(&event_data.tx_hash)
+                .and_then(|tx_context| {
+                    tx_context.nft_direct_burns.get(&DirectPositionKey {
+                        liquidity,
+                        amount_0,
+                        amount_1,
+                    })
+                });
 
         if associated_direct_burn.is_none() {
             // We end up here on a NFT position burn without an associated underlying direct burn: the likely
