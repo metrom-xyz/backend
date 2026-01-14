@@ -18,6 +18,10 @@ pub fn native_u64_to_wrapped_u64(value: u64) -> anyhow::Result<U64> {
     Ok(out)
 }
 
+pub fn truncate_chars(s: String, max_chars: usize) -> String {
+    s.chars().take(max_chars).collect()
+}
+
 pub struct EventData {
     pub block_number: u64,
     pub timestamp: NaiveDateTime,

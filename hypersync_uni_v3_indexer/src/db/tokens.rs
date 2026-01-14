@@ -4,6 +4,8 @@ use anyhow::Context;
 use metrom_commons::types::address::Address;
 use tokio_postgres::types::Type;
 
+use crate::utils::truncate_chars;
+
 use super::AtomicDb;
 
 impl AtomicDb {
@@ -49,13 +51,10 @@ impl AtomicDb {
 
         let mut params = InsertTokensParams::default();
         for address in non_existing_addresses {
-            if let Some(mut token) = tokens.remove(&address) {
-                token.symbol.truncate(32);
-                token.name.truncate(32);
-
+            if let Some(token) = tokens.remove(&address) {
                 params.ids.push(address);
-                params.symbols.push(token.symbol);
-                params.names.push(token.name);
+                params.symbols.push(truncate_chars(token.symbol, 32));
+                params.names.push(truncate_chars(token.name, 32));
                 params.decimals.push(token.decimals);
             } else {
                 return Ok(false);
