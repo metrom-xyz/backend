@@ -8,56 +8,24 @@ use super::AtomicDb;
 
 pub struct Tick {
     id: i32,
-    liquidity_gross: U256,
+    liquidity_gross: I256,
     liquidity_net: I256,
     updated: bool,
 }
 
 impl Tick {
-    pub fn liquidity_gross(&self) -> U256 {
-        self.liquidity_gross
-    }
-
-    pub fn liquidity_net(&self) -> I256 {
-        self.liquidity_net
-    }
-
-    pub fn increase_liquidity_gross(&mut self, delta: U256) -> anyhow::Result<()> {
+    pub fn apply_liquidity_gross_delta(&mut self, delta: I256) {
         if !delta.is_zero() {
-            self.liquidity_gross = self
-                .liquidity_gross
-                .checked_add(delta)
-                .context("Overflow")?;
+            self.liquidity_gross += delta;
             self.updated = true;
         }
-        Ok(())
     }
 
-    pub fn decrease_liquidity_gross(&mut self, delta: U256) -> anyhow::Result<()> {
+    pub fn apply_liquidity_net_delta(&mut self, delta: I256) {
         if !delta.is_zero() {
-            self.liquidity_gross = self
-                .liquidity_gross
-                .checked_sub(delta)
-                .context("Underflow")?;
+            self.liquidity_net += delta;
             self.updated = true;
         }
-        Ok(())
-    }
-
-    pub fn increase_liquidity_net(&mut self, delta: I256) -> anyhow::Result<()> {
-        if !delta.is_zero() {
-            self.liquidity_net = self.liquidity_net.checked_add(delta).context("Overflow")?;
-            self.updated = true;
-        }
-        Ok(())
-    }
-
-    pub fn decrease_liquidity_net(&mut self, delta: I256) -> anyhow::Result<()> {
-        if !delta.is_zero() {
-            self.liquidity_net = self.liquidity_net.checked_sub(delta).context("Underflow")?;
-            self.updated = true;
-        }
-        Ok(())
     }
 }
 
@@ -125,7 +93,7 @@ impl AtomicDb {
 
             Tick {
                 id,
-                liquidity_gross: U256::ZERO,
+                liquidity_gross: I256::ZERO,
                 liquidity_net: I256::ZERO,
                 updated: false,
             }

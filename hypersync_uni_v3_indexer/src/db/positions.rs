@@ -1,4 +1,4 @@
-use alloy::primitives::{B256, U256};
+use alloy::primitives::{B256, I256, U256};
 use anyhow::Context;
 use metrom_commons::types::address::Address;
 
@@ -10,29 +10,16 @@ pub struct Position {
     id: B256,
     pool: Address,
     owner: Address,
-    liquidity: U256,
+    liquidity: I256,
     updated: bool,
 }
 
 impl Position {
-    pub fn liquidity(&self) -> U256 {
-        self.liquidity
-    }
-
-    pub fn increase_liquidity(&mut self, delta: U256) -> anyhow::Result<()> {
+    pub fn apply_liquidity_delta(&mut self, delta: I256) {
         if !delta.is_zero() {
-            self.liquidity = self.liquidity.checked_add(delta).context("Overflow")?;
+            self.liquidity += delta;
             self.updated = true;
         }
-        Ok(())
-    }
-
-    pub fn decrease_liquidity(&mut self, delta: U256) -> anyhow::Result<()> {
-        if !delta.is_zero() {
-            self.liquidity = self.liquidity.checked_sub(delta).context("Underflow")?;
-            self.updated = true;
-        }
-        Ok(())
     }
 
     pub fn update_owner(&mut self, owner: Address) {
@@ -117,7 +104,7 @@ impl AtomicDb {
                 id,
                 pool,
                 owner: Address::ZERO_B160,
-                liquidity: U256::ZERO,
+                liquidity: I256::ZERO,
                 updated: false,
             }
         })

@@ -1,4 +1,4 @@
-use alloy::primitives::U256;
+use alloy::primitives::{I256, U256};
 use anyhow::Context;
 use metrom_commons::types::address::Address;
 
@@ -9,83 +9,35 @@ use super::AtomicDb;
 pub struct Pool {
     id: Address,
     fee: i32,
-    token_0_tvl: U256,
-    token_1_tvl: U256,
+    token_0_tvl: I256,
+    token_1_tvl: I256,
     tick: i32,
     sqrt_price_x96: U256,
-    liquidity: U256,
+    liquidity: I256,
     updated: bool,
 }
 
 impl Pool {
-    pub fn id(&self) -> Address {
-        self.id
-    }
-
     pub fn fee(&self) -> i32 {
         self.fee
-    }
-
-    pub fn token_0_tvl(&self) -> U256 {
-        self.token_0_tvl
-    }
-
-    pub fn token_1_tvl(&self) -> U256 {
-        self.token_1_tvl
     }
 
     pub fn tick(&self) -> i32 {
         self.tick
     }
 
-    pub fn liquidity(&self) -> U256 {
-        self.liquidity
-    }
-
-    pub fn update_token_0_tvl(&mut self, token_0_tvl: U256) {
-        if self.token_0_tvl != token_0_tvl {
-            self.updated = true;
-            self.token_0_tvl = token_0_tvl;
-        }
-    }
-
-    pub fn update_token_1_tvl(&mut self, token_1_tvl: U256) {
-        if self.token_1_tvl != token_1_tvl {
-            self.updated = true;
-            self.token_1_tvl = token_1_tvl;
-        }
-    }
-
-    pub fn increase_token_0_tvl(&mut self, delta: U256) -> anyhow::Result<()> {
+    pub fn apply_token_0_tvl_delta(&mut self, delta: I256) {
         if !delta.is_zero() {
-            self.token_0_tvl = self.token_0_tvl.checked_add(delta).context("Overflow")?;
+            self.token_0_tvl += delta;
             self.updated = true;
         }
-        Ok(())
     }
 
-    pub fn increase_token_1_tvl(&mut self, delta: U256) -> anyhow::Result<()> {
+    pub fn apply_token_1_tvl_delta(&mut self, delta: I256) {
         if !delta.is_zero() {
-            self.token_1_tvl = self.token_1_tvl.checked_add(delta).context("Overflow")?;
+            self.token_1_tvl += delta;
             self.updated = true;
         }
-        Ok(())
-    }
-
-    pub fn decrease_token_0_tvl(&mut self, delta: U256) -> anyhow::Result<()> {
-        if !delta.is_zero() {
-            self.token_0_tvl = self.token_0_tvl.checked_sub(delta).context("Underflow")?;
-            self.updated = true;
-        }
-        Ok(())
-    }
-
-    pub fn decrease_token_1_tvl(&mut self, delta: U256) -> anyhow::Result<()> {
-        if !delta.is_zero() {
-            self.token_1_tvl = self.token_1_tvl.checked_sub(delta).context("Underflow")?;
-            self.updated = true;
-        }
-        Ok(())
     }
 
     pub fn update_tick(&mut self, tick: i32) {
@@ -102,27 +54,18 @@ impl Pool {
         }
     }
 
-    pub fn update_liquidity(&mut self, liquidity: U256) {
+    pub fn update_liquidity(&mut self, liquidity: I256) {
         if self.liquidity != liquidity {
             self.updated = true;
             self.liquidity = liquidity;
         }
     }
 
-    pub fn increase_liquidity(&mut self, delta: U256) -> anyhow::Result<()> {
+    pub fn apply_liquidity_delta(&mut self, delta: I256) {
         if !delta.is_zero() {
-            self.liquidity = self.liquidity.checked_add(delta).context("Overflow")?;
+            self.liquidity += delta;
             self.updated = true;
         }
-        Ok(())
-    }
-
-    pub fn decrease_liquidity(&mut self, delta: U256) -> anyhow::Result<()> {
-        if !delta.is_zero() {
-            self.liquidity = self.liquidity.checked_sub(delta).context("Underflow")?;
-            self.updated = true;
-        }
-        Ok(())
     }
 }
 
@@ -240,9 +183,9 @@ impl AtomicDb {
 
         Ok(Pool {
             id,
+            fee: row.try_get("fee")?,
             token_0_tvl: row.try_get("token_0_tvl")?,
             token_1_tvl: row.try_get("token_1_tvl")?,
-            fee: row.try_get("fee")?,
             tick: row.try_get("tick")?,
             sqrt_price_x96: row.try_get("sqrt_price_x96")?,
             liquidity: row.try_get("liquidity")?,
