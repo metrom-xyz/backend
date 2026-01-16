@@ -5452,6 +5452,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "governor",
+ "md-5",
  "metrom-chain-adapter-client",
  "metrom-commons",
  "serde",

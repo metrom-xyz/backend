@@ -27,7 +27,7 @@ pub async fn handle_reserve_initialized<'a>(
         .insert_reserve(
             context.chain_id,
             context.transaction,
-            context.chain_adapter_client.clone(),
+            context.chain_adapter_client,
             pool_address,
             event_data.asset.0,
             event_data.a_token.0,

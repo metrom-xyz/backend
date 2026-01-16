@@ -1,10 +1,8 @@
-use std::sync::Arc;
-
 use alloy::primitives::{B256, Bytes, U64};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_aptos_indexer_sdk::{
-    types::ProcessableTransaction,
+    traits::ProcessableTransaction,
     utils::{get_event_id, native_u64_to_wrapped_u64},
 };
 use metrom_chain_adapter_client::ChainAdapterClient;
@@ -48,7 +46,7 @@ impl BatchDb {
     pub async fn insert_rewards_campaign(
         &self,
         chain_id: i32,
-        chain_adapter_client: Arc<ChainAdapterClient>,
+        chain_adapter_client: &ChainAdapterClient,
         metrom_address: Address,
         transaction: &ProcessableTransaction,
         event_index: usize,

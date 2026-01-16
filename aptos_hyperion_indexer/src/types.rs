@@ -1,7 +1,6 @@
-use std::{collections::HashMap, sync::Arc};
+use std::collections::HashMap;
 
-use metrom_aptos_indexer_sdk::{types::IndexerConfig, utils::get_normalized_address_string};
-use metrom_chain_adapter_client::ChainAdapterClient;
+use metrom_aptos_indexer_sdk::types::IndexerConfig as AptosIndexerConfig;
 use metrom_commons::types::{address::Address, serde::SerdeAddress};
 use serde::Deserialize;
 
@@ -12,33 +11,18 @@ pub struct DbConfig {
     pub ca_certificate_path: Option<String>,
 }
 
-#[derive(Clone)]
-pub struct ContextData {
-    pub address: Address,
-    pub chain_adapter_client: Arc<ChainAdapterClient>,
-}
-
-impl ContextData {
-    pub fn event_signature(&self, type_str: &str) -> String {
-        format!(
-            "{}::{}",
-            get_normalized_address_string(&self.address),
-            type_str
-        )
-    }
-}
-
-#[derive(Deserialize, Clone)]
-pub struct AdditionalIndexerConfig {
-    pub address: SerdeAddress,
+#[derive(Deserialize)]
+pub struct IndexerConfig {
+    pub hyperion_address: Address,
+    #[serde(flatten)]
+    pub base: AptosIndexerConfig,
 }
 
 #[derive(Deserialize)]
 pub struct Config {
     pub chain_adapter_url: String,
     pub db: DbConfig,
-    pub health_check_port: u16,
-    pub indexers: HashMap<i32, IndexerConfig<AdditionalIndexerConfig>>,
+    pub indexers: HashMap<i32, IndexerConfig>,
 }
 
 #[derive(Deserialize)]

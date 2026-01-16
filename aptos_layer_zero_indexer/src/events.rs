@@ -1,9 +1,12 @@
-use std::{collections::HashMap, sync::Arc};
+use std::collections::HashMap;
 
 use alloy::primitives::I256;
 use anyhow::Context;
 use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Event;
-use metrom_aptos_indexer_sdk::types::ProcessableTransaction;
+use metrom_aptos_indexer_sdk::{
+    traits::{AptosProcessor, ProcessableTransaction},
+    utils::get_normalized_address_string,
+};
 use metrom_commons::types::{
     address::Address,
     serde::{SerdeAddress, SerdeBytes, SerdeU256},
@@ -11,14 +14,6 @@ use metrom_commons::types::{
 use serde::Deserialize;
 
 use crate::db::BatchDb;
-
-pub struct EventHandlerContext<'a> {
-    pub chain_id: i32,
-    pub db: Arc<BatchDb>,
-    pub transaction: &'a ProcessableTransaction,
-    pub event_index: usize,
-    pub event: &'a Event,
-}
 
 #[derive(Deserialize)]
 struct CoinType {
@@ -200,4 +195,84 @@ pub async fn handle_usdc_cctp_receive<'a>(context: EventHandlerContext<'a>) -> a
     tracing::info!("Receive successfully processed");
 
     Ok(())
+}
+
+pub struct EventHandlerContext<'a> {
+    pub chain_id: i32,
+    pub db: &'a BatchDb,
+    pub transaction: &'a ProcessableTransaction,
+    pub event_index: usize,
+    pub event: &'a Event,
+}
+
+pub struct EventsProcessor {
+    pub chain_id: i32,
+    pub oft_address: Address,
+    pub usdc_cctp_address: Address,
+    pub tracked_assets: HashMap<String, Address>,
+}
+
+impl EventsProcessor {
+    fn oft_event_signature(&self, type_str: &str) -> String {
+        format!(
+            "{}::{}",
+            get_normalized_address_string(&self.oft_address),
+            type_str
+        )
+    }
+
+    fn usdc_cctp_event_signature(&self, type_str: &str) -> String {
+        format!(
+            "{}::{}",
+            get_normalized_address_string(&self.usdc_cctp_address),
+            type_str
+        )
+    }
+}
+
+#[async_trait::async_trait]
+impl AptosProcessor<BatchDb> for EventsProcessor {
+    async fn process(
+        &mut self,
+        db: &mut BatchDb,
+        transactions: Vec<ProcessableTransaction>,
+    ) -> anyhow::Result<()> {
+        for transaction in &transactions {
+            for (i, event) in transaction.events.iter().enumerate() {
+                let event_type = event.type_str.clone();
+
+                let handler_context = EventHandlerContext {
+                    db,
+                    chain_id: self.chain_id,
+                    transaction,
+                    event_index: i,
+                    event,
+                };
+
+                if event_type == self.oft_event_signature("coin_bridge::SendEvent") {
+                    handle_standard_send(&self.tracked_assets, handler_context)
+                        .await
+                        .context("Could not process standard send event")?;
+                } else if event_type == self.oft_event_signature("coin_bridge::ReceiveEvent") {
+                    handle_standard_receive(&self.tracked_assets, handler_context)
+                        .await
+                        .context("Could not process standard receive event")?;
+                } else if event_type
+                    == self.usdc_cctp_event_signature("token_messenger::DepositForBurn")
+                {
+                    handle_usdc_cctp_send(handler_context)
+                        .await
+                        .context("Could not process USDC CCTP send event")?;
+                } else if event_type
+                    == self.usdc_cctp_event_signature("token_messenger::MintAndWithdraw")
+                {
+                    handle_usdc_cctp_receive(handler_context)
+                        .await
+                        .context("Could not process USDC CCTP receive event")?;
+                }
+            }
+        }
+
+        Ok(())
+    }
 }

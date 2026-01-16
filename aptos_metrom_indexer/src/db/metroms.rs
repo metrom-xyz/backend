@@ -1,5 +1,5 @@
 use anyhow::Context;
-use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
+use metrom_aptos_indexer_sdk::{traits::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_commons::types::address::Address;
 
 use super::BatchDb;

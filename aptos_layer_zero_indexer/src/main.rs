@@ -1,17 +1,12 @@
-use std::{collections::HashMap, sync::Arc};
+use std::collections::HashMap;
 
 use anyhow::{Context, Result};
-use metrom_aptos_indexer_sdk::{process, types::IndexerConfig};
+use metrom_aptos_indexer_sdk::index;
 use metrom_commons::types::address::Address;
+use tokio::task::JoinSet;
+use tracing::{Instrument, error_span};
 
-use crate::{
-    db::Db,
-    events::{
-        EventHandlerContext, handle_standard_receive, handle_standard_send,
-        handle_usdc_cctp_receive, handle_usdc_cctp_send,
-    },
-    types::{Config, ContextData},
-};
+use crate::{db::Db, events::EventsProcessor, types::Config};
 
 mod db;
 mod events;
@@ -30,10 +25,10 @@ async fn main() -> Result<()> {
     .await
     .expect("Could not connect to the database");
 
-    let mut indexer_configs = HashMap::new();
-    for (chain_id, indexer_config) in config.indexers.into_iter() {
-        let tracked_assets: HashMap<String, Address> = indexer_config
-            .additional_context_data
+    let mut tasks = JoinSet::new();
+
+    for (chain_id, config) in config.indexers.into_iter() {
+        let tracked_assets: HashMap<String, Address> = config
             .tracked_assets
             .into_iter()
             .map(|(symbol, address)| (symbol, address.0))
@@ -43,74 +38,22 @@ async fn main() -> Result<()> {
             .await
             .context("Could not insert supported assets in the database")?;
 
-        indexer_configs.insert(
+        let processor = EventsProcessor {
             chain_id,
-            IndexerConfig {
-                base: indexer_config.base,
-                node_api_url: indexer_config.node_api_url,
-                stale_data_cutoff_seconds: indexer_config.stale_data_cutoff_seconds,
-                additional_context_data: Arc::new(ContextData {
-                    oft_address: indexer_config.additional_context_data.oft_address.0,
-                    usdc_cctp_address: indexer_config.additional_context_data.usdc_cctp_address.0,
-                    tracked_assets,
-                }),
-            },
+            oft_address: config.oft_address.0,
+            usdc_cctp_address: config.usdc_cctp_address.0,
+            tracked_assets,
+        };
+
+        tasks.spawn(
+            index(db.clone(), chain_id, config.base, processor)
+                .instrument(error_span!("index", chain = chain_id)),
         );
     }
 
-    process(
-        db.clone(),
-        config.health_check_port,
-        indexer_configs,
-        |context| async move {
-            for transaction in context.transactions.iter() {
-                for (i, event) in transaction.events.iter().enumerate() {
-                    let event_type = event.type_str.clone();
-
-                    let handler_context = EventHandlerContext {
-                        db: context.db.clone(),
-                        chain_id: context.chain_id,
-                        transaction,
-                        event_index: i,
-                        event,
-                    };
-
-                    if event_type == context.data.oft_event_signature("coin_bridge::SendEvent") {
-                        handle_standard_send(&context.data.tracked_assets, handler_context)
-                            .await
-                            .context("Could not process standard send event")?;
-                    } else if event_type
-                        == context
-                            .data
-                            .oft_event_signature("coin_bridge::ReceiveEvent")
-                    {
-                        handle_standard_receive(&context.data.tracked_assets, handler_context)
-                            .await
-                            .context("Could not process standard receive event")?;
-                    } else if event_type
-                        == context
-                            .data
-                            .usdc_cctp_event_signature("token_messenger::DepositForBurn")
-                    {
-                        handle_usdc_cctp_send(handler_context)
-                            .await
-                            .context("Could not process USDC CCTP send event")?;
-                    } else if event_type
-                        == context
-                            .data
-                            .usdc_cctp_event_signature("token_messenger::MintAndWithdraw")
-                    {
-                        handle_usdc_cctp_receive(handler_context)
-                            .await
-                            .context("Could not process USDC CCTP receive event")?;
-                    }
-                }
-            }
-
-            Ok(())
-        },
-    )
-    .await?;
+    if let Some(res) = tasks.join_next().in_current_span().await {
+        anyhow::bail!("An indexing task stopped, address immediately: {res:?}");
+    }
 
     Ok(())
 }

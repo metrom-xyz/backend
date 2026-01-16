@@ -2,7 +2,7 @@ use alloy::primitives::{I256, U64};
 use anyhow::Context;
 use chrono::{NaiveDateTime, Utc};
 use metrom_aptos_indexer_sdk::{
-    types::{AptosIndexerDb, BatchAptosIndexerDb, Checkpoint, ProcessableTransaction},
+    traits::{AptosIndexerDb, BatchAptosIndexerDb, Checkpoint, ProcessableTransaction},
     utils::{get_event_id, native_u64_to_wrapped_u64},
 };
 use metrom_commons::{db, types::address::Address};

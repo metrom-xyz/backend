@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use alloy::primitives::U64;
 use anyhow::Context;
 use metrom_chain_adapter_client::ChainAdapterClient;
@@ -10,7 +8,7 @@ use super::BatchDb;
 impl BatchDb {
     pub async fn upsert_whitelisted_token(
         &self,
-        chain_adapter_client: Arc<ChainAdapterClient>,
+        chain_adapter_client: &ChainAdapterClient,
         chain_id: i32,
         metrom_address: Address,
         token: Address,

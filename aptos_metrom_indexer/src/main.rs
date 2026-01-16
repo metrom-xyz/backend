@@ -1,20 +1,12 @@
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
-use metrom_aptos_indexer_sdk::{process, types::IndexerConfig};
+use metrom_aptos_indexer_sdk::index;
 use metrom_chain_adapter_client::ChainAdapterClient;
+use tokio::task::JoinSet;
+use tracing::{Instrument, error_span};
 
-use crate::{
-    db::Db,
-    events::{
-        EventHandlerContext, accept_campaign_ownership::handle_accept_campaign_ownership,
-        claim_reward::handle_claim_reward, create_points_campaign::handle_create_points_campaign,
-        create_rewards_campaign::handle_create_rewards_campaign,
-        distribute_reward::handle_distribute_reward, initialize::handle_initialize,
-        whitelisted_tokens::handle_set_minimum_token_rate,
-    },
-    types::{Config, ContextData},
-};
+use crate::{db::Db, events::EventsProcessor, types::Config};
 
 mod db;
 mod events;
@@ -35,102 +27,33 @@ async fn main() -> Result<()> {
     .await
     .expect("Could not connect to the database");
 
-    let mut indexer_configs = HashMap::new();
-    for (chain_id, indexer_config) in config.indexers.into_iter() {
+    let mut tasks = JoinSet::new();
+
+    for (chain_id, indexer_config) in config.indexers {
         let chain_adapter_client = ChainAdapterClient::new(
             chain_id,
             config.chain_adapter_url.clone(),
             CHAIN_ADAPTER_TIMEOUT,
         )
-        .map(Arc::new)
         .with_context(|| {
             format!("Could not instantiate chain adapter client for chain with id {chain_id}")
         })?;
 
-        indexer_configs.insert(
+        let processor = EventsProcessor {
             chain_id,
-            IndexerConfig {
-                base: indexer_config.base,
-                node_api_url: indexer_config.node_api_url,
-                stale_data_cutoff_seconds: indexer_config.stale_data_cutoff_seconds,
-                additional_context_data: Arc::new(ContextData {
-                    metrom_address: indexer_config.additional_context_data.metrom_address.0,
-                    chain_adapter_client,
-                }),
-            },
+            chain_adapter_client,
+            metrom_address: indexer_config.metrom_address.0,
+        };
+
+        tasks.spawn(
+            index(db.clone(), chain_id, indexer_config.base, processor)
+                .instrument(error_span!("index", chain = chain_id)),
         );
     }
 
-    process(
-        db.clone(),
-        config.health_check_port,
-        indexer_configs,
-        |context| async move {
-            for transaction in context.transactions.iter() {
-                for (i, event) in transaction.events.iter().enumerate() {
-                    let event_type = event.type_str.clone();
-
-                    let handler_context = EventHandlerContext {
-                        db: context.db.clone(),
-                        chain_id: context.chain_id,
-                        chain_adapter_client: context.data.chain_adapter_client.clone(),
-                        transaction,
-                        event_index: i,
-                        event,
-                    };
-
-                    if event_type == context.data.metrom_event("metrom::Initialize") {
-                        handle_initialize(handler_context)
-                            .await
-                            .context("Could not process initialize event")?;
-                    } else if event_type
-                        == context.data.metrom_event("metrom::CreateRewardsCampaign")
-                    {
-                        handle_create_rewards_campaign(handler_context)
-                            .await
-                            .context("Could not process create rewards campaign event")?;
-                    } else if event_type
-                        == context.data.metrom_event("metrom::CreatePointsCampaign")
-                    {
-                        handle_create_points_campaign(handler_context)
-                            .await
-                            .context("Could not process create points campaign event")?;
-                    } else if event_type
-                        == context
-                            .data
-                            .metrom_event("metrom::SetMinimumRewardTokenRate")
-                    {
-                        handle_set_minimum_token_rate(handler_context, true)
-                            .await
-                            .context("Could not process set minimum reward token rate event")?;
-                    } else if event_type
-                        == context.data.metrom_event("metrom::SetMinimumFeeTokenRate")
-                    {
-                        handle_set_minimum_token_rate(handler_context, false)
-                            .await
-                            .context("Could not process set minimum fee token rate event")?;
-                    } else if event_type
-                        == context.data.metrom_event("metrom::AcceptCampaignOwnership")
-                    {
-                        handle_accept_campaign_ownership(handler_context)
-                            .await
-                            .context("Could not process accept campaign ownership event")?;
-                    } else if event_type == context.data.metrom_event("metrom::ClaimReward") {
-                        handle_claim_reward(handler_context)
-                            .await
-                            .context("Could not process claim reward event")?;
-                    } else if event_type == context.data.metrom_event("metrom::DistributeReward") {
-                        handle_distribute_reward(handler_context)
-                            .await
-                            .context("Could not process distribute reward event")?;
-                    }
-                }
-            }
-
-            Ok(())
-        },
-    )
-    .await?;
+    if let Some(res) = tasks.join_next().in_current_span().await {
+        anyhow::bail!("An indexing task stopped, address immediately: {res:?}");
+    }
 
     Ok(())
 }

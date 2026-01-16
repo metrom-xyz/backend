@@ -1,21 +1,14 @@
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
-use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::write_set_change::Change;
-use metrom_aptos_indexer_sdk::{process, types::IndexerConfig};
+use metrom_aptos_indexer_sdk::index;
 use metrom_chain_adapter_client::ChainAdapterClient;
-use metrom_commons::types::{address::Address, serde::SerdeAddress};
+use metrom_commons::types::serde::SerdeAddress;
 use serde::Deserialize;
+use tokio::task::JoinSet;
+use tracing::{Instrument, error_span};
 
-use crate::{
-    db::Db,
-    events::{
-        EventHandlerContext, add_liquidity::handle_add_liquidity, create_pool::handle_create_pool,
-        create_position::handle_create_position, remove_liquidity::handle_remove_liquidity,
-        swap::handle_swap,
-    },
-    types::{Config, ContextData},
-};
+use crate::{db::Db, events::EventsProcessor, types::Config};
 
 mod db;
 mod events;
@@ -41,134 +34,33 @@ async fn main() -> Result<()> {
     .await
     .expect("Could not connect to the database");
 
-    let mut indexer_configs = HashMap::new();
+    let mut tasks = JoinSet::new();
+
     for (chain_id, indexer_config) in config.indexers.into_iter() {
         let chain_adapter_client = ChainAdapterClient::new(
             chain_id,
             config.chain_adapter_url.clone(),
             CHAIN_ADAPTER_TIMEOUT,
         )
-        .map(Arc::new)
         .with_context(|| {
             format!("Could not instantiate chain adapter client for chain with id {chain_id}")
         })?;
 
-        indexer_configs.insert(
+        let processor = EventsProcessor {
             chain_id,
-            IndexerConfig {
-                base: indexer_config.base,
-                stale_data_cutoff_seconds: indexer_config.stale_data_cutoff_seconds,
-                node_api_url: indexer_config.node_api_url,
-                additional_context_data: Arc::new(ContextData {
-                    address: indexer_config.additional_context_data.address.0,
-                    chain_adapter_client,
-                }),
-            },
+            hyperion_address: indexer_config.hyperion_address,
+            chain_adapter_client,
+        };
+
+        tasks.spawn(
+            index(db.clone(), chain_id, indexer_config.base, processor)
+                .instrument(error_span!("index", chain = chain_id)),
         );
     }
 
-    process(
-        db.clone(),
-        config.health_check_port,
-        indexer_configs,
-        |context| async move {
-            for transaction in &context.transactions {
-                for event in &transaction.events {
-                    let event_type = event.type_str.clone();
+    if let Some(res) = tasks.join_next().in_current_span().await {
+        anyhow::bail!("An indexing task stopped, address immediately: {res:?}");
+    }
 
-                    let handler_context = EventHandlerContext {
-                        db: context.db.clone(),
-                        chain_id: context.chain_id,
-                        chain_adapter_client: context.data.chain_adapter_client.clone(),
-                        transaction,
-                        event,
-                    };
-
-                    if event_type.starts_with(&context.data.event_signature("pool_v3::CreatePool")) {
-                        handle_create_pool(handler_context).await.with_context(|| {
-                            format!(
-                                "Could not process create pool event in transaction {}",
-                                transaction.version
-                            )
-                        })?;
-                    } else if event_type.starts_with(
-                        &context
-                            .data
-                            .event_signature("position_v3::CreatePosition"))
-                    {
-                        handle_create_position(handler_context)
-                            .await
-                            .with_context(|| {
-                                format!(
-                                    "Could not process create position event in transaction {}",
-                                    transaction.version
-                                )
-                            })?;
-                    } else if event_type.starts_with(
-                        &context.data.event_signature("pool_v3::AddLiquidity"))
-                    {
-                        handle_add_liquidity(handler_context)
-                            .await
-                            .with_context(|| {
-                                format!(
-                                    "Could not process add liquidity event in transaction {}",
-                                    transaction.version
-                                )
-                            })?;
-                    } else if event_type.starts_with(
-                        &context
-                            .data
-                            .event_signature("pool_v3::RemoveLiquidity"))
-                    {
-                        handle_remove_liquidity(handler_context)
-                            .await
-                            .with_context(|| {
-                                format!(
-                                    "Could not process remove liquidity event in transaction {}",
-                                    transaction.version
-                                )
-                            })?;
-                    } else if event_type.starts_with(&context.data.event_signature("pool_v3::SwapEventV3")) {
-                        handle_swap(handler_context).await.with_context(|| {
-                            format!(
-                                "Could not process swap event in transaction {}",
-                                transaction.version
-                            )
-                        })?;
-                    }
-                }
-
-                let mut object_id_to_owners: HashMap<Address, Address> = HashMap::new();
-                for (i, change) in transaction.changes.iter().enumerate() {
-                    if let Some(ref change) = change.change
-                        && let Change::WriteResource(write) = change
-                        && write.type_str == "0x1::object::ObjectCore"
-                    {
-                        let object_id: Address = write.address.parse().with_context(|| format!(
-                            "Could not deserialize object id in transaction with version {} at index {}",
-                            transaction.version,
-                            i
-                        ))?;
-                        let data: ObjectCoreData = serde_json::from_str(&write.data).with_context(|| format!(
-                            "Could not deserialize object core change set data in transaction with version {} at index {}",
-                            transaction.version,
-                            i
-                        ))?;
-                        object_id_to_owners.insert(object_id, data.owner.0);
-                    }
-                }
-
-                context.db.update_position_owners(context.chain_id, transaction, object_id_to_owners)
-                    .await
-                    .with_context(|| format!(
-                        "Could not update position owners in chain with id {}",
-                        context.chain_id
-                    ))?;
-
-                }
-            Ok(())
-        },
-    )
-    .await
-    .context("The indexing task stopped")
+    Ok(())
 }

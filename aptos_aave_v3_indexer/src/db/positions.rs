@@ -1,6 +1,6 @@
 use alloy::primitives::{I256, U256};
 use metrom_aptos_indexer_sdk::{
-    types::ProcessableTransaction,
+    traits::ProcessableTransaction,
     utils::{get_event_id, native_u64_to_wrapped_u64},
 };
 use metrom_commons::types::address::Address;

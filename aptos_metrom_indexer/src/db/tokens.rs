@@ -1,4 +1,4 @@
-use std::{collections::HashSet, sync::Arc};
+use std::collections::HashSet;
 
 use anyhow::Context;
 use metrom_chain_adapter_client::ChainAdapterClient;
@@ -10,7 +10,7 @@ use super::BatchDb;
 impl BatchDb {
     pub async fn ensure_tokens_exist(
         &self,
-        chain_adapter_client: Arc<ChainAdapterClient>,
+        chain_adapter_client: &ChainAdapterClient,
         chain_id: i32,
         addresses: Vec<Address>,
     ) -> anyhow::Result<()> {

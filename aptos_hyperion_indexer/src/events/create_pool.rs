@@ -28,7 +28,7 @@ pub async fn handle_create_pool<'a>(context: EventHandlerContext<'a>) -> anyhow:
         .insert_pool(
             context.chain_id,
             context.transaction,
-            context.chain_adapter_client.clone(),
+            context.chain_adapter_client,
             event_data.pool.inner.0,
             event_data.token_a.inner.0,
             event_data.token_b.inner.0,

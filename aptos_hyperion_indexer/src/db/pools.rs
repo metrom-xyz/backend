@@ -1,8 +1,6 @@
-use std::sync::Arc;
-
 use alloy::primitives::{U64, U256};
 use anyhow::Context;
-use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
+use metrom_aptos_indexer_sdk::{traits::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 
@@ -61,7 +59,7 @@ impl BatchDb {
         &self,
         chain_id: i32,
         transaction: &ProcessableTransaction,
-        chain_adapter_client: Arc<ChainAdapterClient>,
+        chain_adapter_client: &ChainAdapterClient,
         id: Address,
         token_a: Address,
         token_b: Address,

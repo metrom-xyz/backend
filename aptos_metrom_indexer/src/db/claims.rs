@@ -1,9 +1,7 @@
-use std::sync::Arc;
-
 use alloy::primitives::{B256, U64};
 use anyhow::Context;
 use metrom_aptos_indexer_sdk::{
-    types::ProcessableTransaction,
+    traits::ProcessableTransaction,
     utils::{get_event_id, native_u64_to_wrapped_u64},
 };
 use metrom_chain_adapter_client::ChainAdapterClient;
@@ -15,7 +13,7 @@ impl BatchDb {
     #[allow(clippy::too_many_arguments)]
     pub async fn insert_claim_event(
         &self,
-        chain_adapter_client: Arc<ChainAdapterClient>,
+        chain_adapter_client: &ChainAdapterClient,
         chain_id: i32,
         transaction: &ProcessableTransaction,
         index: usize,
