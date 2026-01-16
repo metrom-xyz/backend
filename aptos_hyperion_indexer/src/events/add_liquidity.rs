@@ -25,8 +25,6 @@ struct AddLiquidityData {
 }
 
 pub async fn handle_add_liquidity<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
-    tracing::info!("Processing add liquidity event");
-
     let event_data: AddLiquidityData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for add liquidity event")?;
 
@@ -147,8 +145,6 @@ pub async fn handle_add_liquidity<'a>(context: EventHandlerContext<'a>) -> anyho
             position,
         )
         .await?;
-
-    tracing::info!("Add liquidity event successfully processed");
 
     Ok(())
 }

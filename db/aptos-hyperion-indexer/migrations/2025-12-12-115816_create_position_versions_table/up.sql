@@ -3,6 +3,7 @@ CREATE TABLE position_versions (
     pool_id BYTEA NOT NULL,
     position_id BYTEA NOT NULL,
     block_number NUMERIC NOT NULL,
+    "timestamp" TIMESTAMP(0) NOT NULL,
     "owner" BYTEA NOT NULL,
     liquidity NUMERIC NOT NULL,
     deleted BOOLEAN NOT NULL,

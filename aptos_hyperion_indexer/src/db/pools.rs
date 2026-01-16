@@ -73,10 +73,32 @@ impl BatchDb {
 
         self.0
             .execute(
-                "INSERT INTO pools(chain_id, id, token_a, token_b, fee)
-                VALUES ($1, $2, $3, $4, $5)
+                "INSERT INTO pools(
+                    chain_id,
+                    id,
+                    token_a,
+                    token_b,
+                    fee,
+                    token_a_tvl,
+                    token_b_tvl,
+                    tick,
+                    sqrt_price_x64,
+                    liquidity
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                 ON CONFLICT DO NOTHING",
-                &[&chain_id, &id, &token_a, &token_b, &fee],
+                &[
+                    &chain_id,
+                    &id,
+                    &token_a,
+                    &token_b,
+                    &fee,
+                    &U256::ZERO,
+                    &U256::ZERO,
+                    &tick,
+                    &sqrt_price_x64,
+                    &U256::ZERO,
+                ],
             )
             .await?;
 
@@ -115,16 +137,9 @@ impl BatchDb {
         let row = self
             .0
             .query_opt(
-                "SELECT
-                    pv.token_a_tvl,
-                    pv.token_b_tvl,
-                    pv.tick,
-                    pv.sqrt_price_x64,
-                    pv.liquidity
-                FROM pool_versions pv
-                WHERE pv.chain_id = $1 AND pv.pool_id = $2
-                ORDER BY pv.block_number DESC
-                LIMIT 1",
+                "SELECT token_a_tvl, token_b_tvl, tick, sqrt_price_x64, liquidity
+                FROM pools
+                WHERE chain_id = $1 AND pool_id = $2",
                 &[&chain_id, &id],
             )
             .await?;
@@ -158,6 +173,34 @@ impl BatchDb {
         if !pool.updated {
             return Ok(());
         }
+
+        self.0
+            .execute(
+                "UPDATE pools
+                SET
+                    token_a_tvl = $1,
+                    token_b_tvl = $2,
+                    tick = $3,
+                    sqrt_price_x64 = $4,
+                    liquidity = $5
+                WHERE chain_id = $6 AND id = $7",
+                &[
+                    &pool.token_a_tvl,
+                    &pool.token_b_tvl,
+                    &pool.tick,
+                    &pool.sqrt_price_x64,
+                    &pool.liquidity,
+                    &chain_id,
+                    &pool.id,
+                ],
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not update pool with id {} in chain with id {}",
+                    pool.id, chain_id
+                )
+            })?;
 
         self.0
             .execute(

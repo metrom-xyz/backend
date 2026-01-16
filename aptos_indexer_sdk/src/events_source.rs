@@ -50,8 +50,6 @@ impl EventsSource {
             None
         };
 
-        println!("{:?}", transaction_stream_config);
-
         let stream_starting_version = match (db_starting_version, &cache) {
             // No DB starting version but cache present, we start streaming at the
             // cache's end block + 1 if the cache is not empty, otherwise from the
@@ -82,8 +80,6 @@ impl EventsSource {
             // No DB starting version nor cache, we stream from the 0 block
             (None, None) => transaction_stream_config.starting_version.unwrap_or(0),
         };
-
-        println!("{stream_starting_version}");
 
         let stream = TransactionStream::new(TransactionStreamConfig {
             starting_version: Some(stream_starting_version),

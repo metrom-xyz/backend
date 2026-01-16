@@ -13,8 +13,6 @@ struct CreatePositionEventData {
 }
 
 pub async fn handle_create_position<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
-    tracing::info!("Processing create position event");
-
     let event_data: CreatePositionEventData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for create position event")?;
 
@@ -30,8 +28,6 @@ pub async fn handle_create_position<'a>(context: EventHandlerContext<'a>) -> any
         )
         .await
         .context("Could not insert position entity in the database")?;
-
-    tracing::info!("Create position event successfully processed");
 
     Ok(())
 }

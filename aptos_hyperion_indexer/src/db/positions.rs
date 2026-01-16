@@ -2,11 +2,7 @@ use std::collections::HashMap;
 
 use alloy::primitives::U256;
 use anyhow::Context;
-use chrono::NaiveDateTime;
-use metrom_aptos_indexer_sdk::{
-    traits::ProcessableTransaction,
-    utils::{get_event_id, native_u64_to_wrapped_u64},
-};
+use metrom_aptos_indexer_sdk::{traits::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_commons::types::address::Address;
 
 use super::BatchDb;
@@ -15,6 +11,7 @@ pub struct Position {
     id: Address,
     lower_tick: i32,
     upper_tick: i32,
+    owner: Address,
     liquidity: U256,
     deleted: bool,
     updated: bool,
@@ -70,13 +67,9 @@ impl BatchDb {
         let row = self
             .0
             .query_opt(
-                "SELECT liquidity, deleted
-                FROM position_versions
-                WHERE chain_id = $1
-                    AND pool_id = $2
-                    AND position_id = $3
-                ORDER BY block_number DESC
-                LIMIT 1",
+                "SELECT \"owner\", liquidity, deleted
+                FROM positions
+                WHERE chain_id = $1 AND pool_id = $2 AND id = $3",
                 &[&chain_id, &pool_id, &id],
             )
             .await?;
@@ -86,6 +79,7 @@ impl BatchDb {
                 id,
                 lower_tick,
                 upper_tick,
+                owner: row.try_get("owner")?,
                 liquidity: row.try_get("liquidity")?,
                 deleted: row.try_get("deleted")?,
                 updated: false,
@@ -95,14 +89,27 @@ impl BatchDb {
                 .execute(
                     "INSERT INTO positions(
                         chain_id,
-                        id,
                         pool_id,
+                        id,
                         lower_tick,
-                        upper_tick
-                    ) VALUES ($1, $2, $3, $4, $5)",
-                    &[&chain_id, &id, &pool_id, &lower_tick, &upper_tick],
+                        upper_tick,
+                        \"owner\",
+                        liquidity,
+                        deleted
+                    ) VALUES (
+                        $1,
+                        $2,
+                        $3,
+                        $4,
+                        $5,
+                        '\\x0000000000000000000000000000000000000000000000000000000000000000',
+                        0,
+                        FALSE
+                    )",
+                    &[&chain_id, &pool_id, &id, &lower_tick, &upper_tick],
                 )
                 .await?;
+
             self.0
                 .execute(
                     "INSERT INTO position_versions(
@@ -138,6 +145,7 @@ impl BatchDb {
                 id,
                 lower_tick,
                 upper_tick,
+                owner: Address::ZERO_B256,
                 liquidity: U256::ZERO,
                 deleted: false,
                 updated: false,
@@ -153,18 +161,9 @@ impl BatchDb {
         let row = self
             .0
             .query_opt(
-                "SELECT
-                    p.lower_tick,
-                    p.upper_tick,
-                    pv.owner,
-                    pv.liquidity,
-                    pv.deleted
-                FROM positions p
-                    JOIN position_versions pv ON pv.chain_id = p.chain_id
-                        AND pv.position_id = p.id
-                WHERE p.chain_id = $1 AND p.id = $2
-                ORDER BY pv.block_number DESC
-                LIMIT 1",
+                "SELECT \"owner\", lower_tick, upper_tick, liquidity, deleted
+                FROM positions
+                WHERE chain_id = $1 AND id = $2",
                 &[&chain_id, &id],
             )
             .await?;
@@ -182,6 +181,7 @@ impl BatchDb {
             id,
             lower_tick: row.try_get("lower_tick")?,
             upper_tick: row.try_get("upper_tick")?,
+            owner: row.try_get("owner")?,
             liquidity: row.try_get("liquidity")?,
             deleted: row.try_get("deleted")?,
             updated: false,
@@ -201,20 +201,42 @@ impl BatchDb {
 
         self.0
             .execute(
+                "UPDATE positions
+                SET liquidity = $1, deleted = $2, \"owner\" = $3
+                WHERE chain_id = $4 AND pool_id = $5 AND id = $6",
+                &[
+                    &position.liquidity,
+                    &position.deleted,
+                    &position.owner,
+                    &chain_id,
+                    &pool_id,
+                    &position.id,
+                ],
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not update position with id {} on pool with id {} in chain with id {}",
+                    position.id, pool_id, chain_id
+                )
+            })?;
+
+        self.0
+            .execute(
                 "INSERT INTO position_versions(
                     chain_id,
                     pool_id,
                     position_id,
                     block_number,
                     \"timestamp\",
-                    owner,
+                    \"owner\",
                     liquidity,
                     deleted
                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                 ON CONFLICT (chain_id, pool_id, position_id, block_number)
                 DO UPDATE
                 SET
-                    owner = EXCLUDED.owner,
+                    \"owner\" = EXCLUDED.\"owner\",
                     liquidity = EXCLUDED.liquidity,
                     deleted = EXCLUDED.deleted,
                     \"timestamp\" = EXCLUDED.\"timestamp\"",
@@ -224,7 +246,7 @@ impl BatchDb {
                     &position.id,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
                     &transaction.timestamp,
-                    &Address::ZERO_B256,
+                    &position.owner,
                     &position.liquidity,
                     &position.deleted,
                 ],
@@ -232,7 +254,7 @@ impl BatchDb {
             .await
             .with_context(|| {
                 format!(
-                    "Could not update position with id {} on pool with id {} in chain with id {}",
+                    "Could not upsert position with id {} on pool with id {} in chain with id {}",
                     position.id, pool_id, chain_id
                 )
             })?;
@@ -255,15 +277,16 @@ impl BatchDb {
         let updated_positions = self
             .0
             .query(
-                "SELECT DISTINCT ON (chain_id, pool_id, position_id)
+                "SELECT
                     pool_id,
-                    position_id,
-                    owner,
+                    id,
+                    lower_tick,
+                    upper_tick,
+                    \"owner\",
                     liquidity,
                     deleted
-                FROM position_versions
-                WHERE chain_id = $1 AND position_id = ANY($2)
-                ORDER BY chain_id, pool_id, position_id, block_number DESC",
+                FROM positions
+                WHERE chain_id = $1 AND id = ANY($2)",
                 &[&chain_id, &object_ids],
             )
             .await
@@ -273,27 +296,18 @@ impl BatchDb {
 
         #[derive(Default)]
         struct UpdatePositionsParams {
-            ids: Vec<Address>,
             pool_ids: Vec<Address>,
+            ids: Vec<Address>,
+            lower_ticks: Vec<i32>,
+            upper_ticks: Vec<i32>,
             owners: Vec<Address>,
             liquidities: Vec<U256>,
             deleteds: Vec<bool>,
         }
 
-        #[derive(Default)]
-        struct InsertLiquidityTransfersParams {
-            ids: Vec<Vec<u8>>,
-            pool_ids: Vec<Address>,
-            position_ids: Vec<Address>,
-            timestamps: Vec<NaiveDateTime>,
-            froms: Vec<Address>,
-            tos: Vec<Address>,
-        }
-
         let mut update_position_params = UpdatePositionsParams::default();
-        let mut insert_liquidity_transfer_params = InsertLiquidityTransfersParams::default();
         for position in updated_positions {
-            let id: Address = position.try_get("position_id")?;
+            let id: Address = position.try_get("id")?;
             let current_owner: Address = position.try_get("owner")?;
 
             if let Some(new_owner) = object_id_to_owners.remove(&id)
@@ -301,8 +315,14 @@ impl BatchDb {
             {
                 let pool_id = position.try_get("pool_id")?;
 
-                update_position_params.ids.push(id);
                 update_position_params.pool_ids.push(pool_id);
+                update_position_params.ids.push(id);
+                update_position_params
+                    .lower_ticks
+                    .push(position.try_get("lower_tick")?);
+                update_position_params
+                    .upper_ticks
+                    .push(position.try_get("upper_tick")?);
                 update_position_params.owners.push(new_owner);
                 update_position_params
                     .liquidities
@@ -310,23 +330,63 @@ impl BatchDb {
                 update_position_params
                     .deleteds
                     .push(position.try_get("deleted")?);
-
-                if !current_owner.is_zero() {
-                    insert_liquidity_transfer_params
-                        .ids
-                        .push(get_event_id(transaction, 10_000_000_000));
-                    insert_liquidity_transfer_params.pool_ids.push(pool_id);
-                    insert_liquidity_transfer_params
-                        .position_ids
-                        .push(position.try_get("position_id")?);
-                    insert_liquidity_transfer_params
-                        .timestamps
-                        .push(transaction.timestamp);
-                    insert_liquidity_transfer_params.froms.push(current_owner);
-                    insert_liquidity_transfer_params.tos.push(new_owner);
-                }
             }
         }
+
+        self.0
+            .query(
+                "INSERT INTO positions(
+                    chain_id,
+                    pool_id,
+                    id,
+                    lower_tick,
+                    upper_tick,
+                    \"owner\",
+                    liquidity,
+                    deleted
+                )
+                SELECT
+                    $1,
+                    pool_id,
+                    id,
+                    lower_tick,
+                    upper_tick,
+                    \"owner\",
+                    liquidity,
+                    deleted
+                FROM UNNEST(
+                    $2::BYTEA[],
+                    $3::BYTEA[],
+                    $4::INTEGER[],
+                    $5::INTEGER[],
+                    $6::BYTEA[],
+                    $7::NUMERIC[],
+                    $8::BOOLEAN[]
+                )
+                AS t(
+                    pool_id,
+                    id,
+                    lower_tick,
+                    upper_tick,
+                    \"owner\",
+                    liquidity,
+                    deleted
+                )
+                ON CONFLICT (chain_id, pool_id, id)
+                DO UPDATE SET \"owner\" = EXCLUDED.\"owner\"",
+                &[
+                    &chain_id,
+                    &update_position_params.pool_ids,
+                    &update_position_params.ids,
+                    &update_position_params.lower_ticks,
+                    &update_position_params.upper_ticks,
+                    &update_position_params.owners,
+                    &update_position_params.liquidities,
+                    &update_position_params.deleteds,
+                ],
+            )
+            .await
+            .with_context(|| format!("Could not update positions"))?;
 
         self.0
             .query(
@@ -336,7 +396,7 @@ impl BatchDb {
                     \"timestamp\",
                     pool_id,
                     position_id,
-                    owner,
+                    \"owner\",
                     liquidity,
                     deleted
                 )
@@ -346,7 +406,7 @@ impl BatchDb {
                     $3,
                     pool_id,
                     position_id,
-                    owner,
+                    \"owner\",
                     liquidity,
                     deleted
                 FROM UNNEST(
@@ -359,13 +419,13 @@ impl BatchDb {
                 AS t(
                     pool_id,
                     position_id,
-                    owner,
+                    \"owner\",
                     liquidity,
                     deleted
                 )
                 ON CONFLICT (chain_id, pool_id, position_id, block_number)
                 DO UPDATE SET
-                    owner = EXCLUDED.owner,
+                    \"owner\" = EXCLUDED.\"owner\",
                     \"timestamp\" = EXCLUDED.\"timestamp\"",
                 &[
                     &chain_id,
@@ -379,7 +439,7 @@ impl BatchDb {
                 ],
             )
             .await
-            .with_context(|| format!("Could not update positions"))?;
+            .with_context(|| format!("Could not update position owners"))?;
 
         Ok(())
     }

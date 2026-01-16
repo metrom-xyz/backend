@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use anyhow::Context;
 use chrono::DateTime;
 
@@ -46,6 +48,8 @@ where
     .with_context(|| format!("Could not initialize events source for chain with id {chain_id}"))?;
 
     loop {
+        let instant = Instant::now();
+
         let batch = events_source.get_next_batch().await.with_context(|| {
             format!("Could not get next transactions batch in chain with id {chain_id}")
         })?;
@@ -99,7 +103,8 @@ where
             .with_context(|| format!("Could not update checkpoint for chain with id {chain_id}"))?;
 
         tracing::info!(
-            "Deleted {deleted_stale_rows} stale rows and persisted checkpoint with tx version {last_tx_version} at date {last_tx_timestamp}"
+            "Deleted {deleted_stale_rows} stale rows and persisted checkpoint with tx version {last_tx_version} at date {last_tx_timestamp} (taken {}ms)",
+            (Instant::now() - instant).as_millis()
         );
     }
 }

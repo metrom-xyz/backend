@@ -15,8 +15,6 @@ struct SwapData {
 }
 
 pub async fn handle_swap<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
-    tracing::info!("Processing swap event");
-
     let event_data: SwapData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for swap event")?;
 
@@ -41,8 +39,6 @@ pub async fn handle_swap<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
                 event_data.pool_id.0, context.chain_id
             )
         })?;
-
-    tracing::info!("Swap event successfully processed");
 
     Ok(())
 }

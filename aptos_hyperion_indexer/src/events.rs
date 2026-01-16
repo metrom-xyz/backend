@@ -56,6 +56,8 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
         db: &mut BatchDb,
         transactions: Vec<ProcessableTransaction>,
     ) -> anyhow::Result<()> {
+        let mut processed_events = 0usize;
+
         for transaction in &transactions {
             for event in &transaction.events {
                 let event_type = event.type_str.clone();
@@ -113,6 +115,8 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                         )
                     })?;
                 }
+
+                processed_events += 1;
             }
 
             let mut object_id_to_owners: HashMap<Address, Address> = HashMap::new();
@@ -143,6 +147,10 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                         self.chain_id
                     )
                 })?;
+        }
+
+        if processed_events > 0 {
+            tracing::info!("Processed {processed_events} events in batch");
         }
 
         Ok(())

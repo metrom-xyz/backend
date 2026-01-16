@@ -18,8 +18,6 @@ struct CreatePoolEventData {
 }
 
 pub async fn handle_create_pool<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
-    tracing::info!("Processing create pool event");
-
     let event_data: CreatePoolEventData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for create pool event")?;
 
@@ -38,8 +36,6 @@ pub async fn handle_create_pool<'a>(context: EventHandlerContext<'a>) -> anyhow:
         )
         .await
         .context("Could not insert pool entity in the database")?;
-
-    tracing::info!("Create pool event successfully processed");
 
     Ok(())
 }

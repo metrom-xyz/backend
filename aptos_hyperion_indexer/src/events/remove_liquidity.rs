@@ -25,8 +25,6 @@ struct RemoveLiquidityData {
 }
 
 pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
-    tracing::info!("Processing remove liquidity event");
-
     let event_data: RemoveLiquidityData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for remove liquidity event")?;
 
@@ -143,8 +141,6 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
             position,
         )
         .await?;
-
-    tracing::info!("Remove liquidity event successfully processed");
 
     Ok(())
 }

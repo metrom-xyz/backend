@@ -63,15 +63,9 @@ impl BatchDb {
         let row = self
             .0
             .query_opt(
-                "SELECT
-                    liquidity_gross,
-                    liquidity_net
-                FROM tick_versions
-                WHERE chain_id = $1
-                    AND pool_id = $2
-                    AND tick_id = $3
-                ORDER BY block_number DESC
-                LIMIT 1",
+                "SELECT liquidity_gross, liquidity_net
+                FROM ticks
+                WHERE chain_id = $1 AND pool_id = $2 AND id = $3",
                 &[&chain_id, &pool_id, &id],
             )
             .await?;
@@ -86,10 +80,17 @@ impl BatchDb {
         } else {
             self.0
                 .execute(
-                    "INSERT INTO ticks(chain_id, pool_id, id) VALUES ($1, $2, $3)",
+                    "INSERT INTO ticks(
+                        chain_id,
+                        pool_id,
+                        id,
+                        liquidity_gross,
+                        liquidity_net
+                    ) VALUES ($1, $2, $3, 0, 0)",
                     &[&chain_id, &pool_id, &id],
                 )
                 .await?;
+
             self.0
                 .execute(
                     "INSERT INTO tick_versions(
@@ -100,7 +101,7 @@ impl BatchDb {
                         \"timestamp\",
                         liquidity_gross,
                         liquidity_net
-                    ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+                    ) VALUES ($1, $2, $3, $4, $5, 0, 0)
                     ON CONFLICT (chain_id, pool_id, tick_id, block_number)
                     DO NOTHING",
                     &[
@@ -109,8 +110,6 @@ impl BatchDb {
                         &id,
                         &native_u64_to_wrapped_u64(transaction.block_number)?,
                         &transaction.timestamp,
-                        &U256::ZERO,
-                        &I256::ZERO,
                     ],
                 )
                 .await?;
@@ -134,6 +133,27 @@ impl BatchDb {
         if !tick.updated {
             return Ok(());
         }
+
+        self.0
+            .execute(
+                "UPDATE ticks
+                SET liquidity_gross = $1, liquidity_net = $2
+                WHERE chain_id = $3 AND pool_id = $4 AND id = $5",
+                &[
+                    &tick.liquidity_gross,
+                    &tick.liquidity_net,
+                    &chain_id,
+                    &pool_id,
+                    &tick.id,
+                ],
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not update tick with id {} on pool with id {} in chain with id {}",
+                    tick.id, pool_id, chain_id
+                )
+            })?;
 
         self.0
             .execute(
@@ -165,7 +185,7 @@ impl BatchDb {
             .await
             .with_context(|| {
                 format!(
-                    "Could not update tick with id {} on pool with id {} in chain with id {}",
+                    "Could not upsert tick with id {} on pool with id {} in chain with id {}",
                     tick.id, pool_id, chain_id
                 )
             })?;
