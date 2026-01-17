@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
-use metrom_aptos_indexer_sdk::index;
+use metrom_aptos_indexer_sdk::Indexer;
 use metrom_commons::types::address::Address;
 use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
@@ -45,8 +45,13 @@ async fn main() -> Result<()> {
             tracked_assets,
         };
 
+        let indexer = Indexer::new(db.clone(), chain_id, config.base, processor)
+            .await
+            .with_context(|| format!("Could not initialize indexer in chain with id {chain_id}"))?;
+
         tasks.spawn(
-            index(db.clone(), chain_id, config.base, processor)
+            indexer
+                .index()
                 .instrument(error_span!("index", chain = chain_id)),
         );
     }

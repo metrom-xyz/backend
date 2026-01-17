@@ -2,7 +2,7 @@ use alloy::primitives::U64;
 use anyhow::Context;
 use chrono::{NaiveDateTime, Utc};
 use metrom_aptos_indexer_sdk::{
-    traits::{AptosIndexerDb, BatchAptosIndexerDb, Checkpoint},
+    traits::{AptosIndexerDb, BatchAptosIndexerDb},
     utils::native_u64_to_wrapped_u64,
 };
 use metrom_commons::db;
@@ -58,89 +58,22 @@ impl AptosIndexerDb for Db {
         let db_client = self.pool.get().await?;
         db_client.execute("BEGIN", &[]).await?;
 
-        Ok(BatchDb {
-            counter: 0,
-            client: db_client,
-        })
+        Ok(BatchDb { client: db_client })
     }
 }
 
 pub struct BatchDb {
-    counter: usize,
     client: deadpool_postgres::Client,
 }
 
 #[async_trait::async_trait]
 impl BatchAptosIndexerDb for BatchDb {
-    async fn commit_indexing_batch(
+    async fn update_checkpointing(
         &mut self,
         chain_id: i32,
-        checkpoint: Checkpoint,
-        stale_data_cutoff: Option<NaiveDateTime>,
-    ) -> anyhow::Result<u64> {
-        let mut deleted_pool_versions = 0;
-        let mut deleted_tick_versions = 0;
-        let mut deleted_position_versions = 0;
-
-        // We only delete stale data if a cutoff date is specified and once every 5 checkpointings are done,
-        // to avoid running this heavy operation too often
-        if let Some(stale_data_cutoff) = stale_data_cutoff
-            && self.counter % 5 == 0
-        {
-            deleted_pool_versions = self
-                .client
-                .execute(
-                    "DELETE FROM pool_versions pv
-                    WHERE pv.chain_id = $1
-                    AND pv.\"timestamp\" < $2
-                    AND EXISTS (
-                        SELECT 1
-                        FROM pool_versions newer
-                        WHERE newer.chain_id = pv.chain_id
-                            AND newer.pool_id = pv.pool_id
-                            AND newer.\"timestamp\" > pv.\"timestamp\"
-                    )",
-                    &[&chain_id, &stale_data_cutoff],
-                )
-                .await?;
-
-            deleted_tick_versions = self
-                .client
-                .execute(
-                    "DELETE FROM tick_versions tv
-                    WHERE tv.chain_id = $1
-                    AND tv.\"timestamp\" < $2
-                    AND EXISTS (
-                        SELECT 1
-                        FROM tick_versions newer
-                        WHERE newer.chain_id = tv.chain_id
-                            AND newer.pool_id = tv.pool_id
-                            AND newer.tick_id = tv.tick_id
-                            AND newer.\"timestamp\" > tv.\"timestamp\"
-                    )",
-                    &[&chain_id, &stale_data_cutoff],
-                )
-                .await?;
-
-            deleted_position_versions = self
-                .client
-                .execute(
-                    "DELETE FROM position_versions pv
-                    WHERE pv.chain_id = $1
-                    AND pv.\"timestamp\" < $2
-                    AND EXISTS (
-                        SELECT 1
-                        FROM position_versions newer
-                        WHERE newer.chain_id = pv.chain_id
-                            AND newer.pool_id = pv.pool_id
-                            AND newer.position_id = pv.position_id
-                            AND newer.\"timestamp\" > pv.\"timestamp\"
-                    )",
-                    &[&chain_id, &stale_data_cutoff],
-                )
-                .await?;
-        }
-
+        tx_version: u64,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<()> {
         self.client
             .execute(
                 "INSERT INTO checkpoints(
@@ -157,17 +90,79 @@ impl BatchAptosIndexerDb for BatchDb {
                     last_updated = EXCLUDED.last_updated",
                 &[
                     &chain_id,
-                    &native_u64_to_wrapped_u64(checkpoint.version)?,
-                    &checkpoint.timestamp,
+                    &native_u64_to_wrapped_u64(tx_version)?,
+                    &timestamp,
                     &Utc::now().naive_utc(),
                 ],
             )
             .await?;
 
-        self.client.execute("COMMIT", &[]).await?;
+        Ok(())
+    }
 
-        self.counter += 1;
+    async fn delete_stale_data(
+        &mut self,
+        chain_id: i32,
+        cutoff: NaiveDateTime,
+    ) -> anyhow::Result<u64> {
+        let deleted_pool_versions = self
+            .client
+            .execute(
+                "DELETE FROM pool_versions pv
+                    WHERE pv.chain_id = $1
+                    AND pv.\"timestamp\" < $2
+                    AND EXISTS (
+                        SELECT 1
+                        FROM pool_versions newer
+                        WHERE newer.chain_id = pv.chain_id
+                            AND newer.pool_id = pv.pool_id
+                            AND newer.\"timestamp\" > pv.\"timestamp\"
+                    )",
+                &[&chain_id, &cutoff],
+            )
+            .await?;
+
+        let deleted_tick_versions = self
+            .client
+            .execute(
+                "DELETE FROM tick_versions tv
+                    WHERE tv.chain_id = $1
+                    AND tv.\"timestamp\" < $2
+                    AND EXISTS (
+                        SELECT 1
+                        FROM tick_versions newer
+                        WHERE newer.chain_id = tv.chain_id
+                            AND newer.pool_id = tv.pool_id
+                            AND newer.tick_id = tv.tick_id
+                            AND newer.\"timestamp\" > tv.\"timestamp\"
+                    )",
+                &[&chain_id, &cutoff],
+            )
+            .await?;
+
+        let deleted_position_versions = self
+            .client
+            .execute(
+                "DELETE FROM position_versions pv
+                    WHERE pv.chain_id = $1
+                    AND pv.\"timestamp\" < $2
+                    AND EXISTS (
+                        SELECT 1
+                        FROM position_versions newer
+                        WHERE newer.chain_id = pv.chain_id
+                            AND newer.pool_id = pv.pool_id
+                            AND newer.position_id = pv.position_id
+                            AND newer.\"timestamp\" > pv.\"timestamp\"
+                    )",
+                &[&chain_id, &cutoff],
+            )
+            .await?;
 
         Ok(deleted_pool_versions + deleted_tick_versions + deleted_position_versions)
+    }
+
+    async fn commit(&mut self) -> anyhow::Result<()> {
+        self.client.execute("COMMIT", &[]).await?;
+        Ok(())
     }
 }

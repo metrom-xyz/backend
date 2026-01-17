@@ -10,12 +10,18 @@ pub enum EventsCacheConfig {
 }
 
 #[derive(Deserialize)]
+pub struct StaleDataConfig {
+    pub cutoff_seconds: u64,
+    pub run_every_seconds: u64,
+}
+
+#[derive(Deserialize)]
 pub struct IndexerConfig {
     #[serde(flatten)]
     pub base: TransactionStreamConfig,
     pub node_api_url: String,
     pub events_cache: Option<EventsCacheConfig>,
-    pub stale_data_cutoff_seconds: Option<u64>,
+    pub stale_data: Option<StaleDataConfig>,
 }
 
 #[derive(Deserialize)]

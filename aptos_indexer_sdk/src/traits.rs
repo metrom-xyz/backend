@@ -12,20 +12,22 @@ pub trait AptosIndexerDb: Clone + Send + Sync + 'static {
     async fn begin_indexing_batch(&self) -> anyhow::Result<Self::BatchDb>;
 }
 
-#[derive(Deserialize)]
-pub struct Checkpoint {
-    pub version: u64,
-    pub timestamp: NaiveDateTime,
-}
-
 #[async_trait::async_trait]
 pub trait BatchAptosIndexerDb: Send + Sync + 'static {
-    async fn commit_indexing_batch(
+    async fn update_checkpointing(
         &mut self,
         chain_id: i32,
-        checkpoint: Checkpoint,
-        stale_data_cutoff: Option<NaiveDateTime>,
+        tx_version: u64,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<()>;
+
+    async fn delete_stale_data(
+        &mut self,
+        chain_id: i32,
+        cutoff: NaiveDateTime,
     ) -> anyhow::Result<u64>;
+
+    async fn commit(&mut self) -> anyhow::Result<()>;
 }
 
 #[derive(Serialize, Deserialize)]

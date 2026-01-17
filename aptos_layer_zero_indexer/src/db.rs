@@ -2,7 +2,7 @@ use alloy::primitives::{I256, U64};
 use anyhow::Context;
 use chrono::{NaiveDateTime, Utc};
 use metrom_aptos_indexer_sdk::{
-    traits::{AptosIndexerDb, BatchAptosIndexerDb, Checkpoint, ProcessableTransaction},
+    traits::{AptosIndexerDb, BatchAptosIndexerDb, ProcessableTransaction},
     utils::{get_event_id, native_u64_to_wrapped_u64},
 };
 use metrom_commons::{db, types::address::Address};
@@ -123,12 +123,12 @@ impl BatchDb {
 
 #[async_trait::async_trait]
 impl BatchAptosIndexerDb for BatchDb {
-    async fn commit_indexing_batch(
+    async fn update_checkpointing(
         &mut self,
         chain_id: i32,
-        checkpoint: Checkpoint,
-        _: Option<NaiveDateTime>, // we don't delete stale data here
-    ) -> anyhow::Result<u64> {
+        tx_version: u64,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<()> {
         self.0
             .execute(
                 "INSERT INTO checkpoints(
@@ -150,12 +150,22 @@ impl BatchAptosIndexerDb for BatchDb {
                     last_success_timestamp = COALESCE(EXCLUDED.last_success_timestamp, checkpoints.last_success_timestamp)",
                 &[
                     &chain_id,
-                    &native_u64_to_wrapped_u64(checkpoint.version)?,
+                    &native_u64_to_wrapped_u64(tx_version)?,
                     &Utc::now().naive_utc(),
-                    &checkpoint.timestamp,
+                    &timestamp,
                 ],
             )
             .await?;
+        Ok(())
+    }
+
+    async fn delete_stale_data(&mut self, _: i32, _: NaiveDateTime) -> anyhow::Result<u64> {
+        // we do not delete stale data here
         Ok(0)
+    }
+
+    async fn commit(&mut self) -> anyhow::Result<()> {
+        self.0.execute("COMMIT", &[]).await?;
+        Ok(())
     }
 }
