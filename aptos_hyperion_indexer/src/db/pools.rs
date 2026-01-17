@@ -139,7 +139,7 @@ impl BatchDb {
             .query_opt(
                 "SELECT token_a_tvl, token_b_tvl, tick, sqrt_price_x64, liquidity
                 FROM pools
-                WHERE chain_id = $1 AND pool_id = $2",
+                WHERE chain_id = $1 AND id = $2",
                 &[&chain_id, &id],
             )
             .await?;
