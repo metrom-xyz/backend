@@ -81,19 +81,15 @@ impl BatchAptosIndexerDb for BatchDb {
                 .0
                 .execute(
                     "DELETE FROM pool_versions pv
-                    USING (
-                        SELECT
-                            chain_id,
-                            pool_id,
-                            MAX(timestamp) AS latest_ts
-                        FROM pool_versions
-                        WHERE chain_id = $1
-                        GROUP BY chain_id, pool_id
-                    ) latest
                     WHERE pv.chain_id = $1
-                        AND pv.pool_id = latest.pool_id
-                        AND pv.timestamp < $2
-                        AND pv.timestamp < latest.latest_ts",
+                    AND pv.\"timestamp\" < $2
+                    AND EXISTS (
+                        SELECT 1
+                        FROM pool_versions newer
+                        WHERE newer.chain_id = pv.chain_id
+                            AND newer.pool_id = pv.pool_id
+                            AND newer.\"timestamp\" > pv.\"timestamp\"
+                    )",
                     &[&chain_id, &stale_data_cutoff],
                 )
                 .await?;
@@ -102,21 +98,16 @@ impl BatchAptosIndexerDb for BatchDb {
                 .0
                 .execute(
                     "DELETE FROM tick_versions tv
-                    USING (
-                        SELECT
-                            chain_id,
-                            pool_id,
-                            tick_id,
-                            MAX(timestamp) AS latest_ts
-                        FROM tick_versions
-                        WHERE chain_id = $1
-                        GROUP BY chain_id, pool_id, tick_id
-                    ) latest
                     WHERE tv.chain_id = $1
-                        AND tv.pool_id = latest.pool_id
-                        AND tv.tick_id = latest.tick_id
-                        AND tv.timestamp < $2
-                        AND tv.timestamp < latest.latest_ts",
+                    AND tv.\"timestamp\" < $2
+                    AND EXISTS (
+                        SELECT 1
+                        FROM tick_versions newer
+                        WHERE newer.chain_id = tv.chain_id
+                            AND newer.pool_id = tv.pool_id
+                            AND newer.tick_id = tv.tick_id
+                            AND newer.\"timestamp\" > tv.\"timestamp\"
+                    )",
                     &[&chain_id, &stale_data_cutoff],
                 )
                 .await?;
@@ -125,21 +116,16 @@ impl BatchAptosIndexerDb for BatchDb {
                 .0
                 .execute(
                     "DELETE FROM position_versions pv
-                    USING (
-                        SELECT
-                            chain_id,
-                            pool_id,
-                            position_id,
-                            MAX(timestamp) AS latest_ts
-                        FROM position_versions
-                        WHERE chain_id = $1
-                        GROUP BY chain_id, pool_id, position_id
-                    ) latest
                     WHERE pv.chain_id = $1
-                        AND pv.pool_id = latest.pool_id
-                        AND pv.position_id = latest.position_id
-                        AND pv.timestamp < $2
-                        AND pv.timestamp < latest.latest_ts",
+                    AND pv.\"timestamp\" < $2
+                    AND EXISTS (
+                        SELECT 1
+                        FROM position_versions newer
+                        WHERE newer.chain_id = pv.chain_id
+                            AND newer.pool_id = pv.pool_id
+                            AND newer.position_id = pv.position_id
+                            AND newer.\"timestamp\" > pv.\"timestamp\"
+                    )",
                     &[&chain_id, &stale_data_cutoff],
                 )
                 .await?;
