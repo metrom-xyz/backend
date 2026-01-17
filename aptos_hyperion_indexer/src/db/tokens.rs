@@ -15,7 +15,7 @@ impl BatchDb {
         addresses: Vec<Address>,
     ) -> anyhow::Result<()> {
         let rows = self
-            .0
+            .client
             .query_typed(
                 "SELECT UNNEST($2::BYTEA[]) AS \"address\"
                 EXCEPT
@@ -70,7 +70,7 @@ impl BatchDb {
             },
         );
 
-        self.0
+        self.client
             .execute(
                 "INSERT INTO tokens(
                     chain_id,

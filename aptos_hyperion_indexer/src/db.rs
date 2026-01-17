@@ -58,16 +58,22 @@ impl AptosIndexerDb for Db {
         let db_client = self.pool.get().await?;
         db_client.execute("BEGIN", &[]).await?;
 
-        Ok(BatchDb(db_client))
+        Ok(BatchDb {
+            counter: 0,
+            client: db_client,
+        })
     }
 }
 
-pub struct BatchDb(deadpool_postgres::Client);
+pub struct BatchDb {
+    counter: usize,
+    client: deadpool_postgres::Client,
+}
 
 #[async_trait::async_trait]
 impl BatchAptosIndexerDb for BatchDb {
     async fn commit_indexing_batch(
-        &self,
+        &mut self,
         chain_id: i32,
         checkpoint: Checkpoint,
         stale_data_cutoff: Option<NaiveDateTime>,
@@ -76,9 +82,13 @@ impl BatchAptosIndexerDb for BatchDb {
         let mut deleted_tick_versions = 0;
         let mut deleted_position_versions = 0;
 
-        if let Some(stale_data_cutoff) = stale_data_cutoff {
+        // We only delete stale data if a cutoff date is specified and once every 5 checkpointings are done,
+        // to avoid running this heavy operation too often
+        if let Some(stale_data_cutoff) = stale_data_cutoff
+            && self.counter % 5 == 0
+        {
             deleted_pool_versions = self
-                .0
+                .client
                 .execute(
                     "DELETE FROM pool_versions pv
                     WHERE pv.chain_id = $1
@@ -95,7 +105,7 @@ impl BatchAptosIndexerDb for BatchDb {
                 .await?;
 
             deleted_tick_versions = self
-                .0
+                .client
                 .execute(
                     "DELETE FROM tick_versions tv
                     WHERE tv.chain_id = $1
@@ -113,7 +123,7 @@ impl BatchAptosIndexerDb for BatchDb {
                 .await?;
 
             deleted_position_versions = self
-                .0
+                .client
                 .execute(
                     "DELETE FROM position_versions pv
                     WHERE pv.chain_id = $1
@@ -131,7 +141,7 @@ impl BatchAptosIndexerDb for BatchDb {
                 .await?;
         }
 
-        self.0
+        self.client
             .execute(
                 "INSERT INTO checkpoints(
                     chain_id,
@@ -154,7 +164,9 @@ impl BatchAptosIndexerDb for BatchDb {
             )
             .await?;
 
-        self.0.execute("COMMIT", &[]).await?;
+        self.client.execute("COMMIT", &[]).await?;
+
+        self.counter += 1;
 
         Ok(deleted_pool_versions + deleted_tick_versions + deleted_position_versions)
     }

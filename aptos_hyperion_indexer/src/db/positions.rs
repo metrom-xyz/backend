@@ -65,7 +65,7 @@ impl BatchDb {
         upper_tick: i32,
     ) -> anyhow::Result<Position> {
         let row = self
-            .0
+            .client
             .query_opt(
                 "SELECT \"owner\", liquidity, deleted
                 FROM positions
@@ -85,7 +85,7 @@ impl BatchDb {
                 updated: false,
             }
         } else {
-            self.0
+            self.client
                 .execute(
                     "INSERT INTO positions(
                         chain_id,
@@ -110,7 +110,7 @@ impl BatchDb {
                 )
                 .await?;
 
-            self.0
+            self.client
                 .execute(
                     "INSERT INTO position_versions(
                         chain_id,
@@ -159,7 +159,7 @@ impl BatchDb {
         id: Address,
     ) -> anyhow::Result<Position> {
         let row = self
-            .0
+            .client
             .query_opt(
                 "SELECT \"owner\", lower_tick, upper_tick, liquidity, deleted
                 FROM positions
@@ -199,7 +199,7 @@ impl BatchDb {
             return Ok(());
         }
 
-        self.0
+        self.client
             .execute(
                 "UPDATE positions
                 SET liquidity = $1, deleted = $2, \"owner\" = $3
@@ -221,7 +221,7 @@ impl BatchDb {
                 )
             })?;
 
-        self.0
+        self.client
             .execute(
                 "INSERT INTO position_versions(
                     chain_id,
@@ -275,7 +275,7 @@ impl BatchDb {
         let object_ids: Vec<Address> = object_id_to_owners.keys().copied().collect();
 
         let updated_positions = self
-            .0
+            .client
             .query(
                 "SELECT
                     pool_id,
@@ -333,7 +333,7 @@ impl BatchDb {
             }
         }
 
-        self.0
+        self.client
             .query(
                 "INSERT INTO positions(
                     chain_id,
@@ -388,7 +388,7 @@ impl BatchDb {
             .await
             .with_context(|| format!("Could not update positions"))?;
 
-        self.0
+        self.client
             .query(
                 "INSERT INTO position_versions(
                     chain_id,

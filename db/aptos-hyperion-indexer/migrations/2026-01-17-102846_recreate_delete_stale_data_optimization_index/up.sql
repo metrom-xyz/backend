@@ -1,4 +1,4 @@
-DROP INDEX IF EXISTS pool_versions_cleanup_idx;
+DROP INDEX IF EXISTS pool_versions_stale_data_idx;
 CREATE INDEX pool_versions_stale_data_idx ON pool_versions (chain_id, pool_id, "timestamp");
 ---
 DROP INDEX IF EXISTS tick_versions_stale_data_idx;

@@ -70,7 +70,7 @@ pub struct BatchDb(deadpool_postgres::Client);
 #[async_trait::async_trait]
 impl BatchAptosIndexerDb for BatchDb {
     async fn commit_indexing_batch(
-        &self,
+        &mut self,
         chain_id: i32,
         checkpoint: Checkpoint,
         _: Option<NaiveDateTime>, // we don't delete stale data here

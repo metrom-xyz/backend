@@ -71,7 +71,7 @@ impl BatchDb {
             .await
             .context("Could not ensure token a and b exist in the database")?;
 
-        self.0
+        self.client
             .execute(
                 "INSERT INTO pools(
                     chain_id,
@@ -102,7 +102,7 @@ impl BatchDb {
             )
             .await?;
 
-        self.0
+        self.client
             .execute(
                 "INSERT INTO pool_versions(
                     chain_id,
@@ -135,7 +135,7 @@ impl BatchDb {
 
     pub async fn get_pool_or_throw(&self, chain_id: i32, id: Address) -> anyhow::Result<Pool> {
         let row = self
-            .0
+            .client
             .query_opt(
                 "SELECT token_a_tvl, token_b_tvl, tick, sqrt_price_x64, liquidity
                 FROM pools
@@ -174,7 +174,7 @@ impl BatchDb {
             return Ok(());
         }
 
-        self.0
+        self.client
             .execute(
                 "UPDATE pools
                 SET
@@ -202,7 +202,7 @@ impl BatchDb {
                 )
             })?;
 
-        self.0
+        self.client
             .execute(
                 "INSERT INTO pool_versions(
                     chain_id,

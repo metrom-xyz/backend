@@ -21,7 +21,7 @@ pub struct Checkpoint {
 #[async_trait::async_trait]
 pub trait BatchAptosIndexerDb: Send + Sync + 'static {
     async fn commit_indexing_batch(
-        &self,
+        &mut self,
         chain_id: i32,
         checkpoint: Checkpoint,
         stale_data_cutoff: Option<NaiveDateTime>,

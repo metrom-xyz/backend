@@ -61,7 +61,7 @@ impl BatchDb {
         id: i32,
     ) -> anyhow::Result<Tick> {
         let row = self
-            .0
+            .client
             .query_opt(
                 "SELECT liquidity_gross, liquidity_net
                 FROM ticks
@@ -78,7 +78,7 @@ impl BatchDb {
                 updated: false,
             }
         } else {
-            self.0
+            self.client
                 .execute(
                     "INSERT INTO ticks(
                         chain_id,
@@ -91,7 +91,7 @@ impl BatchDb {
                 )
                 .await?;
 
-            self.0
+            self.client
                 .execute(
                     "INSERT INTO tick_versions(
                         chain_id,
@@ -134,7 +134,7 @@ impl BatchDb {
             return Ok(());
         }
 
-        self.0
+        self.client
             .execute(
                 "UPDATE ticks
                 SET liquidity_gross = $1, liquidity_net = $2
@@ -155,7 +155,7 @@ impl BatchDb {
                 )
             })?;
 
-        self.0
+        self.client
             .execute(
                 "INSERT INTO tick_versions(
                     chain_id,
