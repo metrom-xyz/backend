@@ -59,10 +59,8 @@ impl TicksAmmDataSource for HyperionAptosIndexerClient {
             .await?
             .query_one(
                 "SELECT tick, liquidity
-                FROM pool_versions
-                WHERE chain_id = $1 AND pool_id = $2
-                ORDER BY block_number DESC
-                LIMIT 1",
+                FROM pools
+                WHERE chain_id = $1 AND id = $2",
                 &[&self.chain_id, &pool_id],
             )
             .await
@@ -90,14 +88,13 @@ impl TicksAmmDataSource for HyperionAptosIndexerClient {
             .get()
             .await?
             .query_typed(
-                "SELECT DISTINCT ON (pool_id) tick_id, liquidity_net
-                FROM tick_versions
+                "SELECT tick_id, liquidity_net
+                FROM ticks
                 WHERE chain_id = $1
                     AND pool_id = $2
-                    AND tick_id >= $3
-                    AND tick_id <= $4
-                    AND liquidity_net <> 0
-                ORDER BY pool_id, block_number DESC",
+                    AND id >= $3
+                    AND id <= $4
+                    AND liquidity_net <> 0",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&pool_id, Type::BYTEA),
