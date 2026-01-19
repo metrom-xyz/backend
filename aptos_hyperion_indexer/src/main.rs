@@ -8,10 +8,12 @@ use serde::Deserialize;
 use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
 
-use crate::{db::Db, events::EventsProcessor, types::Config};
+use crate::{cache::Cache, db::Db, events::EventsProcessor, types::Config};
 
 mod batch_db;
+mod cache;
 mod db;
+mod entities;
 mod events;
 mod types;
 
@@ -47,11 +49,12 @@ async fn main() -> Result<()> {
             format!("Could not instantiate chain adapter client for chain with id {chain_id}")
         })?;
 
-        let processor = EventsProcessor {
+        let processor = EventsProcessor::new(
             chain_id,
-            hyperion_address: indexer_config.hyperion_address,
+            indexer_config.hyperion_address,
             chain_adapter_client,
-        };
+            Cache::default(),
+        );
 
         let indexer = Indexer::new(db.clone(), chain_id, indexer_config.base, processor)
             .await

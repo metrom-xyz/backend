@@ -3,11 +3,12 @@ use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::write_set_change
 use metrom_aptos_indexer_sdk::traits::ProcessableTransaction;
 use metrom_commons::types::address::Address;
 
-use crate::{ObjectCoreData, batch_db::BatchDb};
+use crate::{ObjectCoreData, batch_db::BatchDb, cache::Cache};
 
 pub async fn handle_state_changes(
     chain_id: i32,
     db: &mut BatchDb,
+    cache: &mut Cache,
     transaction: &ProcessableTransaction,
 ) -> anyhow::Result<()> {
     for (i, change) in transaction.changes.iter().enumerate() {
@@ -27,7 +28,7 @@ pub async fn handle_state_changes(
                 i
             ))?;
 
-            if let Some(position) = db.get_position(chain_id, object_id).await? {
+            if let Some(position) = db.get_position(cache, chain_id, object_id).await? {
                 position.update_owner(data.owner.0);
             }
         }

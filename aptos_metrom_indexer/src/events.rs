@@ -2,7 +2,7 @@ use anyhow::Context;
 use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Event;
 use metrom_aptos_indexer_sdk::{
     traits::{AptosProcessor, ProcessableTransaction},
-    utils::get_normalized_address_string,
+    utils::get_event_signature,
 };
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
@@ -41,16 +41,6 @@ pub struct EventsProcessor {
     pub metrom_address: Address,
 }
 
-impl EventsProcessor {
-    fn metrom_event_signature(&self, type_str: &str) -> String {
-        format!(
-            "{}::{}",
-            get_normalized_address_string(&self.metrom_address),
-            type_str
-        )
-    }
-}
-
 #[async_trait::async_trait]
 impl AptosProcessor<BatchDb> for EventsProcessor {
     async fn process(
@@ -71,43 +61,49 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                     event,
                 };
 
-                if event_type == self.metrom_event_signature("metrom::Initialize") {
+                if event_type == get_event_signature(self.metrom_address, "metrom::Initialize") {
                     handle_initialize(handler_context)
                         .await
                         .context("Could not process initialize event")?;
-                } else if event_type == self.metrom_event_signature("metrom::CreateRewardsCampaign")
+                } else if event_type
+                    == get_event_signature(self.metrom_address, "metrom::CreateRewardsCampaign")
                 {
                     handle_create_rewards_campaign(handler_context)
                         .await
                         .context("Could not process create rewards campaign event")?;
-                } else if event_type == self.metrom_event_signature("metrom::CreatePointsCampaign")
+                } else if event_type
+                    == get_event_signature(self.metrom_address, "metrom::CreatePointsCampaign")
                 {
                     handle_create_points_campaign(handler_context)
                         .await
                         .context("Could not process create points campaign event")?;
                 } else if event_type
-                    == self.metrom_event_signature("metrom::SetMinimumRewardTokenRate")
+                    == get_event_signature(self.metrom_address, "metrom::SetMinimumRewardTokenRate")
                 {
                     handle_set_minimum_token_rate(handler_context, true)
                         .await
                         .context("Could not process set minimum reward token rate event")?;
                 } else if event_type
-                    == self.metrom_event_signature("metrom::SetMinimumFeeTokenRate")
+                    == get_event_signature(self.metrom_address, "metrom::SetMinimumFeeTokenRate")
                 {
                     handle_set_minimum_token_rate(handler_context, false)
                         .await
                         .context("Could not process set minimum fee token rate event")?;
                 } else if event_type
-                    == self.metrom_event_signature("metrom::AcceptCampaignOwnership")
+                    == get_event_signature(self.metrom_address, "metrom::AcceptCampaignOwnership")
                 {
                     handle_accept_campaign_ownership(handler_context)
                         .await
                         .context("Could not process accept campaign ownership event")?;
-                } else if event_type == self.metrom_event_signature("metrom::ClaimReward") {
+                } else if event_type
+                    == get_event_signature(self.metrom_address, "metrom::ClaimReward")
+                {
                     handle_claim_reward(handler_context)
                         .await
                         .context("Could not process claim reward event")?;
-                } else if event_type == self.metrom_event_signature("metrom::DistributeReward") {
+                } else if event_type
+                    == get_event_signature(self.metrom_address, "metrom::DistributeReward")
+                {
                     handle_distribute_reward(handler_context)
                         .await
                         .context("Could not process distribute reward event")?;

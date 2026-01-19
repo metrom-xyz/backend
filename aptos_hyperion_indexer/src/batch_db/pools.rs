@@ -4,12 +4,13 @@ use metrom_aptos_indexer_sdk::{traits::ProcessableTransaction, utils::native_u64
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 
-use crate::batch_db::{BatchDb, entities::pools::Pool};
+use crate::{batch_db::BatchDb, cache::Cache, entities::pools::Pool};
 
 impl BatchDb {
     #[allow(clippy::too_many_arguments)]
     pub async fn create_pool(
         &mut self,
+        cache: &mut Cache,
         chain_id: i32,
         transaction: &ProcessableTransaction,
         chain_adapter_client: &ChainAdapterClient,
@@ -83,7 +84,7 @@ impl BatchDb {
             )
             .await?;
 
-        self.cache.insert_pool(Pool::new(
+        cache.insert_pool(Pool::new(
             id,
             U256::ZERO,
             U256::ZERO,
@@ -96,12 +97,13 @@ impl BatchDb {
         Ok(())
     }
 
-    pub async fn get_pool(
+    pub async fn get_pool<'a>(
         &mut self,
+        cache: &'a mut Cache,
         chain_id: i32,
         id: Address,
-    ) -> anyhow::Result<Option<&mut Pool>> {
-        if !self.cache.contains_pool(id) {
+    ) -> anyhow::Result<Option<&'a mut Pool>> {
+        if !cache.contains_pool(id) {
             if let Some(row) = self
                 .client
                 .query_opt(
@@ -112,7 +114,7 @@ impl BatchDb {
                 )
                 .await?
             {
-                self.cache.insert_pool(Pool::new(
+                cache.insert_pool(Pool::new(
                     id,
                     row.try_get("token_a_tvl")?,
                     row.try_get("token_b_tvl")?,
@@ -124,15 +126,16 @@ impl BatchDb {
             }
         }
 
-        Ok(self.cache.get_pool_mut(id))
+        Ok(cache.get_pool_mut(id))
     }
 
-    pub async fn get_pool_or_throw(
+    pub async fn get_pool_or_throw<'a>(
         &mut self,
+        cache: &'a mut Cache,
         chain_id: i32,
         id: Address,
-    ) -> anyhow::Result<&mut Pool> {
-        self.get_pool(chain_id, id)
+    ) -> anyhow::Result<&'a mut Pool> {
+        self.get_pool(cache, chain_id, id)
             .await
             .with_context(|| {
                 format!("Could not get pool with address {id} in chain with id {chain_id}")
@@ -144,10 +147,11 @@ impl BatchDb {
 
     pub async fn persist_updated_pools(
         &self,
+        cache: &mut Cache,
         chain_id: i32,
         transaction: &ProcessableTransaction,
     ) -> anyhow::Result<()> {
-        let updated_pools = self.cache.updated_pools();
+        let updated_pools = cache.updated_pools();
         if updated_pools.is_empty() {
             return Ok(());
         }

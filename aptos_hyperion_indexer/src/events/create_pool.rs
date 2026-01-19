@@ -23,7 +23,7 @@ pub async fn handle_create_pool<'a>(context: EventHandlerContext<'a>) -> anyhow:
 
     context
         .db
-        .create_pool(
+        .create_pool(context.cache, 
             context.chain_id,
             context.transaction,
             context.chain_adapter_client,

@@ -2,13 +2,14 @@ use anyhow::Context;
 use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Event;
 use metrom_aptos_indexer_sdk::{
     traits::{AptosProcessor, ProcessableTransaction},
-    utils::get_normalized_address_string,
+    utils::get_event_signature,
 };
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 
 use crate::{
     batch_db::BatchDb,
+    cache::Cache,
     events::{
         add_liquidity::handle_add_liquidity, create_pool::handle_create_pool,
         create_position::handle_create_position, remove_liquidity::handle_remove_liquidity,
@@ -26,24 +27,51 @@ pub mod swap;
 pub struct EventHandlerContext<'a> {
     pub chain_id: i32,
     pub db: &'a mut BatchDb,
+    pub cache: &'a mut Cache,
     pub chain_adapter_client: &'a ChainAdapterClient,
     pub transaction: &'a ProcessableTransaction,
     pub event: &'a Event,
 }
 
 pub struct EventsProcessor {
-    pub chain_id: i32,
-    pub hyperion_address: Address,
-    pub chain_adapter_client: ChainAdapterClient,
+    chain_id: i32,
+    chain_adapter_client: ChainAdapterClient,
+    cache: Cache,
+
+    create_pool_event_sig: String,
+    create_position_event_sig: String,
+    add_liquidity_event_sig: String,
+    remove_liquidity_event_sig: String,
+    swap_event_sig: String,
 }
 
 impl EventsProcessor {
-    fn event_signature(&self, type_str: &str) -> String {
-        format!(
-            "{}::{}",
-            get_normalized_address_string(&self.hyperion_address),
-            type_str
-        )
+    pub fn new(
+        chain_id: i32,
+        hyperion_address: Address,
+        chain_adapter_client: ChainAdapterClient,
+        cache: Cache,
+    ) -> Self {
+        let create_pool_event_sig = get_event_signature(hyperion_address, "pool_v3::CreatePool");
+        let create_position_event_sig =
+            get_event_signature(hyperion_address, "position_v3::CreatePosition");
+        let add_liquidity_event_sig =
+            get_event_signature(hyperion_address, "pool_v3::AddLiquidity");
+        let remove_liquidity_event_sig =
+            get_event_signature(hyperion_address, "pool_v3::RemoveLiquidity");
+        let swap_event_sig = get_event_signature(hyperion_address, "pool_v3::SwapEventV3");
+
+        Self {
+            chain_id,
+            chain_adapter_client,
+            cache,
+
+            create_pool_event_sig,
+            create_position_event_sig,
+            add_liquidity_event_sig,
+            remove_liquidity_event_sig,
+            swap_event_sig,
+        }
     }
 }
 
@@ -57,7 +85,7 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
         let mut processed_events = 0usize;
 
         for transaction in &transactions {
-            db.on_processing_transaction(self.chain_id, transaction)
+            db.on_processing_transaction(&mut self.cache, self.chain_id, transaction)
                 .await
                 .context("Could not signal transaction processing to batch database")?;
 
@@ -66,22 +94,23 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
 
                 let handler_context = EventHandlerContext {
                     db,
+                    cache: &mut self.cache,
                     chain_id: self.chain_id,
                     chain_adapter_client: &self.chain_adapter_client,
                     transaction,
                     event,
                 };
 
-                if event_type.starts_with(&self.event_signature("pool_v3::CreatePool")) {
+                processed_events += 1;
+
+                if event_type.starts_with(&self.create_pool_event_sig) {
                     handle_create_pool(handler_context).await.with_context(|| {
                         format!(
                             "Could not process create pool event in transaction {}",
                             transaction.version
                         )
                     })?;
-                } else if event_type
-                    .starts_with(&self.event_signature("position_v3::CreatePosition"))
-                {
+                } else if event_type.starts_with(&self.create_position_event_sig) {
                     handle_create_position(handler_context)
                         .await
                         .with_context(|| {
@@ -90,7 +119,7 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                                 transaction.version
                             )
                         })?;
-                } else if event_type.starts_with(&self.event_signature("pool_v3::AddLiquidity")) {
+                } else if event_type.starts_with(&self.add_liquidity_event_sig) {
                     handle_add_liquidity(handler_context)
                         .await
                         .with_context(|| {
@@ -99,8 +128,7 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                                 transaction.version
                             )
                         })?;
-                } else if event_type.starts_with(&self.event_signature("pool_v3::RemoveLiquidity"))
-                {
+                } else if event_type.starts_with(&self.remove_liquidity_event_sig) {
                     handle_remove_liquidity(handler_context)
                         .await
                         .with_context(|| {
@@ -109,19 +137,19 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                                 transaction.version
                             )
                         })?;
-                } else if event_type.starts_with(&self.event_signature("pool_v3::SwapEventV3")) {
+                } else if event_type.starts_with(&self.swap_event_sig) {
                     handle_swap(handler_context).await.with_context(|| {
                         format!(
                             "Could not process swap event in transaction {}",
                             transaction.version
                         )
                     })?;
+                } else {
+                    processed_events -= 1;
                 }
-
-                processed_events += 1;
             }
 
-            handle_state_changes(self.chain_id, db, &transaction)
+            handle_state_changes(self.chain_id, db, &mut self.cache, &transaction)
                 .await
                 .with_context(|| {
                     format!(
@@ -132,13 +160,19 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
         }
 
         if let Some(transaction) = transactions.last() {
-            db.on_non_empty_batch_processed(self.chain_id, transaction)
+            db.on_non_empty_batch_processed(&mut self.cache, self.chain_id, transaction)
                 .await
                 .context("Could not signal batch processed to batch database")?;
         }
 
+        let cache_hits = self.cache.hits();
+        let cache_entities_stored = self.cache.entities_stored();
+        self.cache.reset_hits();
+
         if processed_events > 0 {
-            tracing::info!("Processed {processed_events} events in batch");
+            tracing::info!(
+                "Processed {processed_events} events in batch ({cache_hits} cache hits, {cache_entities_stored} entities in cache)"
+            );
         }
 
         Ok(())

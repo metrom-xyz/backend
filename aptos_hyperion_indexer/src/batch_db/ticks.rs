@@ -3,19 +3,20 @@ use anyhow::Context;
 use metrom_aptos_indexer_sdk::{traits::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_commons::types::address::Address;
 
-use crate::batch_db::entities::tick::Tick;
+use crate::{cache::Cache, entities::tick::Tick};
 
 use super::BatchDb;
 
 impl BatchDb {
-    pub async fn get_or_create_tick(
+    pub async fn get_or_create_tick<'a>(
         &mut self,
+        cache: &'a mut Cache,
         chain_id: i32,
         transaction: &ProcessableTransaction,
         pool_id: Address,
         id: i32,
-    ) -> anyhow::Result<&mut Tick> {
-        if !self.cache.contains_tick(pool_id, id) {
+    ) -> anyhow::Result<&'a mut Tick> {
+        if !cache.contains_tick(pool_id, id) {
             let tick = if let Some(row) = self
                 .client
                 .query_opt(
@@ -73,18 +74,19 @@ impl BatchDb {
                 Tick::new(id, pool_id, U256::ZERO, I256::ZERO, true)
             };
 
-            self.cache.insert_tick(tick);
+            cache.insert_tick(tick);
         }
 
-        Ok(self.cache.get_tick_mut(pool_id, id).unwrap())
+        Ok(cache.get_tick_mut(pool_id, id).unwrap())
     }
 
     pub async fn persist_updated_ticks(
         &self,
+        cache: &mut Cache,
         chain_id: i32,
         transaction: &ProcessableTransaction,
     ) -> anyhow::Result<()> {
-        let updated_ticks = self.cache.updated_ticks();
+        let updated_ticks = cache.updated_ticks();
         if updated_ticks.is_empty() {
             return Ok(());
         }

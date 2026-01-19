@@ -20,7 +20,7 @@ pub async fn handle_swap<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
 
     let pool = context
         .db
-        .get_pool_or_throw(context.chain_id, event_data.pool_id.0)
+        .get_pool_or_throw(context.cache, context.chain_id, event_data.pool_id.0)
         .await?;
 
     pool.update_token_a_tvl(event_data.pool_reserve_a.0);

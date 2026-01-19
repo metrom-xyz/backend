@@ -2,7 +2,7 @@ use anyhow::Context;
 use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Event;
 use metrom_aptos_indexer_sdk::{
     traits::{AptosProcessor, ProcessableTransaction},
-    utils::get_normalized_address_string,
+    utils::get_event_signature,
 };
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
@@ -36,16 +36,6 @@ pub struct EventsProcessor {
     pub chain_adapter_client: ChainAdapterClient,
 }
 
-impl EventsProcessor {
-    fn pool_event_signature(&self, type_str: &str) -> String {
-        format!(
-            "{}::{}",
-            get_normalized_address_string(&self.pool_address),
-            type_str
-        )
-    }
-}
-
 #[async_trait::async_trait]
 impl AptosProcessor<BatchDb> for EventsProcessor {
     async fn process(
@@ -66,7 +56,12 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                     event,
                 };
 
-                if event_type == self.pool_event_signature("pool_token_logic::ReserveInitialized") {
+                if event_type
+                    == get_event_signature(
+                        self.pool_address,
+                        "pool_token_logic::ReserveInitialized",
+                    )
+                {
                     handle_reserve_initialized(handler_context)
                         .await
                         .with_context(|| {
@@ -75,7 +70,8 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                                 transaction.version
                             )
                         })?;
-                } else if event_type == self.pool_event_signature("pool_logic::ReserveDataUpdated")
+                } else if event_type
+                    == get_event_signature(self.pool_address, "pool_logic::ReserveDataUpdated")
                 {
                     handle_reserve_data_updated(handler_context)
                         .await
@@ -85,21 +81,23 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                                 transaction.version
                             )
                         })?;
-                } else if event_type == self.pool_event_signature("token_base::Mint") {
+                } else if event_type == get_event_signature(self.pool_address, "token_base::Mint") {
                     handle_mint(handler_context).await.with_context(|| {
                         format!(
                             "Could not process mint event on transaction {}",
                             transaction.version
                         )
                     })?;
-                } else if event_type == self.pool_event_signature("token_base::Burn") {
+                } else if event_type == get_event_signature(self.pool_address, "token_base::Burn") {
                     handle_burn(handler_context).await.with_context(|| {
                         format!(
                             "Could not process burn event on transaction {}",
                             transaction.version
                         )
                     })?;
-                } else if event_type == self.pool_event_signature("token_base::Transfer") {
+                } else if event_type
+                    == get_event_signature(self.pool_address, "token_base::Transfer")
+                {
                     handle_transfer(handler_context).await.with_context(|| {
                         format!(
                             "Could not process transfer event on transaction {}",

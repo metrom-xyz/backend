@@ -5,7 +5,7 @@ use anyhow::Context;
 use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Event;
 use metrom_aptos_indexer_sdk::{
     traits::{AptosProcessor, ProcessableTransaction},
-    utils::get_normalized_address_string,
+    utils::get_event_signature,
 };
 use metrom_commons::types::{
     address::Address,
@@ -212,24 +212,6 @@ pub struct EventsProcessor {
     pub tracked_assets: HashMap<String, Address>,
 }
 
-impl EventsProcessor {
-    fn oft_event_signature(&self, type_str: &str) -> String {
-        format!(
-            "{}::{}",
-            get_normalized_address_string(&self.oft_address),
-            type_str
-        )
-    }
-
-    fn usdc_cctp_event_signature(&self, type_str: &str) -> String {
-        format!(
-            "{}::{}",
-            get_normalized_address_string(&self.usdc_cctp_address),
-            type_str
-        )
-    }
-}
-
 #[async_trait::async_trait]
 impl AptosProcessor<BatchDb> for EventsProcessor {
     async fn process(
@@ -249,22 +231,30 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                     event,
                 };
 
-                if event_type == self.oft_event_signature("coin_bridge::SendEvent") {
+                if event_type == get_event_signature(self.oft_address, "coin_bridge::SendEvent") {
                     handle_standard_send(&self.tracked_assets, handler_context)
                         .await
                         .context("Could not process standard send event")?;
-                } else if event_type == self.oft_event_signature("coin_bridge::ReceiveEvent") {
+                } else if event_type
+                    == get_event_signature(self.oft_address, "coin_bridge::ReceiveEvent")
+                {
                     handle_standard_receive(&self.tracked_assets, handler_context)
                         .await
                         .context("Could not process standard receive event")?;
                 } else if event_type
-                    == self.usdc_cctp_event_signature("token_messenger::DepositForBurn")
+                    == get_event_signature(
+                        self.usdc_cctp_address,
+                        "token_messenger::DepositForBurn",
+                    )
                 {
                     handle_usdc_cctp_send(handler_context)
                         .await
                         .context("Could not process USDC CCTP send event")?;
                 } else if event_type
-                    == self.usdc_cctp_event_signature("token_messenger::MintAndWithdraw")
+                    == get_event_signature(
+                        self.usdc_cctp_address,
+                        "token_messenger::MintAndWithdraw",
+                    )
                 {
                     handle_usdc_cctp_receive(handler_context)
                         .await

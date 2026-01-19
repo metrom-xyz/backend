@@ -18,7 +18,7 @@ pub async fn handle_create_position<'a>(context: EventHandlerContext<'a>) -> any
 
     context
         .db
-        .create_position(
+        .create_position(context.cache, 
             context.chain_id,
             context.transaction,
             event_data.pool_id.0,

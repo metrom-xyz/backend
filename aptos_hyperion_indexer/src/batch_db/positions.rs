@@ -3,13 +3,14 @@ use anyhow::Context;
 use metrom_aptos_indexer_sdk::{traits::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_commons::types::address::Address;
 
-use crate::batch_db::entities::position::Position;
+use crate::{cache::Cache, entities::position::Position};
 
 use super::BatchDb;
 
 impl BatchDb {
     pub async fn create_position(
         &mut self,
+        cache: &mut Cache,
         chain_id: i32,
         transaction: &ProcessableTransaction,
         pool_id: Address,
@@ -77,7 +78,7 @@ impl BatchDb {
             )
             .await?;
 
-        self.cache.insert_position(Position::new(
+        cache.insert_position(Position::new(
             id,
             pool_id,
             lower_tick,
@@ -91,12 +92,13 @@ impl BatchDb {
         Ok(())
     }
 
-    pub async fn get_position(
+    pub async fn get_position<'a>(
         &mut self,
+        cache: &'a mut Cache,
         chain_id: i32,
         id: Address,
-    ) -> anyhow::Result<Option<&mut Position>> {
-        if !self.cache.contains_position(id) {
+    ) -> anyhow::Result<Option<&'a mut Position>> {
+        if !cache.contains_position(id) {
             if let Some(row) = self
                 .client
                 .query_opt(
@@ -113,7 +115,7 @@ impl BatchDb {
                 )
                 .await?
             {
-                self.cache.insert_position(Position::new(
+                cache.insert_position(Position::new(
                     id,
                     row.try_get("pool_id")?,
                     row.try_get("lower_tick")?,
@@ -126,15 +128,16 @@ impl BatchDb {
             }
         }
 
-        Ok(self.cache.get_position_mut(id))
+        Ok(cache.get_position_mut(id))
     }
 
-    pub async fn get_position_or_throw(
+    pub async fn get_position_or_throw<'a>(
         &mut self,
+        cache: &'a mut Cache,
         chain_id: i32,
         id: Address,
-    ) -> anyhow::Result<&mut Position> {
-        self.get_position(chain_id, id)
+    ) -> anyhow::Result<&'a mut Position> {
+        self.get_position(cache, chain_id, id)
             .await
             .with_context(|| {
                 format!("Could not get position with id {id} in chain with id {chain_id}")
@@ -146,10 +149,11 @@ impl BatchDb {
 
     pub async fn persist_updated_positions(
         &self,
+        cache: &mut Cache,
         chain_id: i32,
         transaction: &ProcessableTransaction,
     ) -> anyhow::Result<()> {
-        let positions: Vec<&Position> = self.cache.updated_positions();
+        let positions: Vec<&Position> = cache.updated_positions();
         if positions.is_empty() {
             return Ok(());
         }

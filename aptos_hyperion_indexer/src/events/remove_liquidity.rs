@@ -33,7 +33,7 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
     if let Some(v3_data) = event_data.v3_data {
         let pool = context
             .db
-            .get_pool_or_throw(context.chain_id, event_data.pool_id.0)
+            .get_pool_or_throw(context.cache, context.chain_id, event_data.pool_id.0)
             .await?;
 
         pool.update_token_a_tvl(v3_data.pool_reserve_a.0);
@@ -46,7 +46,7 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
     let (lower_tick, upper_tick) = {
         let position = context
             .db
-            .get_position_or_throw(context.chain_id, event_data.object_id.0)
+            .get_position_or_throw(context.cache, context.chain_id, event_data.object_id.0)
             .await?;
         (position.lower_tick(), position.upper_tick())
     };
@@ -61,7 +61,7 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
 
     let lower_tick = context
         .db
-        .get_or_create_tick(
+        .get_or_create_tick(context.cache, 
             context.chain_id,
             context.transaction,
             event_data.pool_id.0,
@@ -81,7 +81,7 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
 
     let upper_tick = context
         .db
-        .get_or_create_tick(
+        .get_or_create_tick(context.cache, 
             context.chain_id,
             context.transaction,
             event_data.pool_id.0,
@@ -101,7 +101,7 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
 
     let position = context
         .db
-        .get_position_or_throw(context.chain_id, event_data.object_id.0)
+        .get_position_or_throw(context.cache, context.chain_id, event_data.object_id.0)
         .await?;
     position
         .decrease_liquidity(event_data.burned_lp_amount.0)

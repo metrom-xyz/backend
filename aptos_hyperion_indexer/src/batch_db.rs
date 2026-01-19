@@ -5,10 +5,8 @@ use metrom_aptos_indexer_sdk::{
     utils::native_u64_to_wrapped_u64,
 };
 
-use crate::batch_db::db_cache::DbCache;
+use crate::cache::Cache;
 
-pub mod db_cache;
-pub mod entities;
 pub mod pools;
 pub mod positions;
 pub mod ticks;
@@ -16,29 +14,26 @@ pub mod tokens;
 
 pub struct BatchDb {
     client: deadpool_postgres::Client,
-    cache: DbCache,
 }
 
 impl BatchDb {
     pub fn new(client: deadpool_postgres::Client) -> Self {
-        Self {
-            client,
-            cache: DbCache::default(),
-        }
+        Self { client }
     }
 
     pub async fn on_processing_transaction(
         &mut self,
+        cache: &mut Cache,
         chain_id: i32,
         transaction: &ProcessableTransaction,
     ) -> anyhow::Result<()> {
-        if self.cache.block_number() != transaction.block_number {
+        if cache.block_number() != transaction.block_number {
             // when a transaction is about to be processed, if the block changed
             // we persist the updated entities at the last block
-            self.persist_updated_entities(chain_id, transaction)
+            self.persist_updated_entities(cache, chain_id, transaction)
                 .await
                 .context("Could not persist updated entities on transaction processing")?;
-            self.cache.on_block_change(transaction.block_number);
+            cache.on_block_change(transaction.block_number);
         }
 
         Ok(())
@@ -46,12 +41,13 @@ impl BatchDb {
 
     pub async fn on_non_empty_batch_processed(
         &mut self,
+        cache: &mut Cache,
         chain_id: i32,
         last_transaction: &ProcessableTransaction,
     ) -> anyhow::Result<()> {
         // when done processing a non-empty txs batch we always persist the state
         // no matter what
-        self.persist_updated_entities(chain_id, last_transaction)
+        self.persist_updated_entities(cache, chain_id, last_transaction)
             .await
             .context("Could not persist entities on batch processed")?;
         Ok(())
@@ -59,10 +55,11 @@ impl BatchDb {
 
     async fn persist_updated_entities(
         &mut self,
+        cache: &mut Cache,
         chain_id: i32,
         transaction: &ProcessableTransaction,
     ) -> anyhow::Result<()> {
-        self.persist_updated_pools(chain_id, transaction)
+        self.persist_updated_pools(cache, chain_id, transaction)
             .await
             .with_context(|| {
                 format!(
@@ -71,7 +68,7 @@ impl BatchDb {
                 )
             })?;
 
-        self.persist_updated_positions(chain_id, transaction)
+        self.persist_updated_positions(cache, chain_id, transaction)
             .await
             .with_context(|| {
                 format!(
@@ -80,7 +77,7 @@ impl BatchDb {
                 )
             })?;
 
-        self.persist_updated_ticks(chain_id, transaction)
+        self.persist_updated_ticks(cache, chain_id, transaction)
             .await
             .with_context(|| {
                 format!(
@@ -89,7 +86,7 @@ impl BatchDb {
                 )
             })?;
 
-        self.cache.reset_updated_state();
+        cache.reset_updated_state();
 
         Ok(())
     }
