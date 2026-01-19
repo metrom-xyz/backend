@@ -5403,7 +5403,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-aptos-hyperion-indexer"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "alloy",
  "anyhow",
@@ -5601,6 +5601,23 @@ dependencies = [
  "url",
  "warp",
  "wiremock",
+]
+
+[[package]]
+name = "metrom-hypersync-indexer-sdk"
+version = "0.1.0"
+dependencies = [
+ "alloy",
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "deadpool-postgres",
+ "hypersync-client",
+ "metrom-commons",
+ "serde",
+ "tokio",
+ "tokio-postgres",
+ "tracing",
 ]
 
 [[package]]
