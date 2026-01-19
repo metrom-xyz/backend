@@ -10,6 +10,7 @@ use tracing::{Instrument, error_span};
 
 use crate::{db::Db, events::EventsProcessor, types::Config};
 
+mod batch_db;
 mod db;
 mod events;
 mod types;

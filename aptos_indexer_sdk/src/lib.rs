@@ -74,14 +74,14 @@ where
 
     pub async fn index(mut self) -> anyhow::Result<()> {
         loop {
-            let instant = Instant::now();
-
             let batch = self.events_source.get_next_batch().await.with_context(|| {
                 format!(
                     "Could not get next transactions batch in chain with id {}",
                     self.chain_id
                 )
             })?;
+
+            let instant = Instant::now();
 
             let mut batch_db = self
                 .db
@@ -154,10 +154,16 @@ where
                 )
             })?;
 
-            tracing::info!(
-                "Deleted {deleted_stale_rows} stale rows and persisted checkpoint with tx version {last_tx_version} at date {last_tx_timestamp} (taken {}ms)",
-                (Instant::now() - instant).as_millis()
-            );
+            let millis_taken = (Instant::now() - instant).as_millis();
+            if deleted_stale_rows > 0 {
+                tracing::info!(
+                    "Deleted {deleted_stale_rows} stale rows and checkpoint persisted with tx version {last_tx_version} at date {last_tx_timestamp} (processing took {millis_taken}ms)",
+                );
+            } else {
+                tracing::info!(
+                    "Checkpoint persisted with tx version {last_tx_version} at date {last_tx_timestamp} (processing took {millis_taken}ms)",
+                );
+            }
         }
     }
 }

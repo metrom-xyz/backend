@@ -1,16 +1,9 @@
 use alloy::primitives::U64;
 use anyhow::Context;
-use chrono::{NaiveDateTime, Utc};
-use metrom_aptos_indexer_sdk::{
-    traits::{AptosIndexerDb, BatchAptosIndexerDb},
-    utils::native_u64_to_wrapped_u64,
-};
+use metrom_aptos_indexer_sdk::traits::AptosIndexerDb;
 use metrom_commons::db;
 
-pub mod pools;
-pub mod positions;
-pub mod ticks;
-pub mod tokens;
+use crate::batch_db::BatchDb;
 
 #[derive(Clone)]
 pub struct Db {
@@ -58,111 +51,6 @@ impl AptosIndexerDb for Db {
         let db_client = self.pool.get().await?;
         db_client.execute("BEGIN", &[]).await?;
 
-        Ok(BatchDb { client: db_client })
-    }
-}
-
-pub struct BatchDb {
-    client: deadpool_postgres::Client,
-}
-
-#[async_trait::async_trait]
-impl BatchAptosIndexerDb for BatchDb {
-    async fn update_checkpointing(
-        &mut self,
-        chain_id: i32,
-        tx_version: u64,
-        timestamp: NaiveDateTime,
-    ) -> anyhow::Result<()> {
-        self.client
-            .execute(
-                "INSERT INTO checkpoints(
-                    chain_id,
-                    last_success_version,
-                    last_success_timestamp,
-                    last_updated
-                ) VALUES ($1, $2, $3, $4)
-                ON CONFLICT (chain_id)
-                DO UPDATE
-                SET
-                    last_success_version = EXCLUDED.last_success_version,
-                    last_success_timestamp = EXCLUDED.last_success_timestamp,
-                    last_updated = EXCLUDED.last_updated",
-                &[
-                    &chain_id,
-                    &native_u64_to_wrapped_u64(tx_version)?,
-                    &timestamp,
-                    &Utc::now().naive_utc(),
-                ],
-            )
-            .await?;
-
-        Ok(())
-    }
-
-    async fn delete_stale_data(
-        &mut self,
-        chain_id: i32,
-        cutoff: NaiveDateTime,
-    ) -> anyhow::Result<u64> {
-        let deleted_pool_versions = self
-            .client
-            .execute(
-                "DELETE FROM pool_versions pv
-                    WHERE pv.chain_id = $1
-                    AND pv.\"timestamp\" < $2
-                    AND EXISTS (
-                        SELECT 1
-                        FROM pool_versions newer
-                        WHERE newer.chain_id = pv.chain_id
-                            AND newer.pool_id = pv.pool_id
-                            AND newer.\"timestamp\" > pv.\"timestamp\"
-                    )",
-                &[&chain_id, &cutoff],
-            )
-            .await?;
-
-        let deleted_tick_versions = self
-            .client
-            .execute(
-                "DELETE FROM tick_versions tv
-                    WHERE tv.chain_id = $1
-                    AND tv.\"timestamp\" < $2
-                    AND EXISTS (
-                        SELECT 1
-                        FROM tick_versions newer
-                        WHERE newer.chain_id = tv.chain_id
-                            AND newer.pool_id = tv.pool_id
-                            AND newer.tick_id = tv.tick_id
-                            AND newer.\"timestamp\" > tv.\"timestamp\"
-                    )",
-                &[&chain_id, &cutoff],
-            )
-            .await?;
-
-        let deleted_position_versions = self
-            .client
-            .execute(
-                "DELETE FROM position_versions pv
-                    WHERE pv.chain_id = $1
-                    AND pv.\"timestamp\" < $2
-                    AND EXISTS (
-                        SELECT 1
-                        FROM position_versions newer
-                        WHERE newer.chain_id = pv.chain_id
-                            AND newer.pool_id = pv.pool_id
-                            AND newer.position_id = pv.position_id
-                            AND newer.\"timestamp\" > pv.\"timestamp\"
-                    )",
-                &[&chain_id, &cutoff],
-            )
-            .await?;
-
-        Ok(deleted_pool_versions + deleted_tick_versions + deleted_position_versions)
-    }
-
-    async fn commit(&mut self) -> anyhow::Result<()> {
-        self.client.execute("COMMIT", &[]).await?;
-        Ok(())
+        Ok(BatchDb::new(db_client))
     }
 }

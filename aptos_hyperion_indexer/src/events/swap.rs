@@ -18,7 +18,7 @@ pub async fn handle_swap<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
     let event_data: SwapData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for swap event")?;
 
-    let mut pool = context
+    let pool = context
         .db
         .get_pool_or_throw(context.chain_id, event_data.pool_id.0)
         .await?;
@@ -28,17 +28,6 @@ pub async fn handle_swap<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
     pool.update_liquidity(event_data.active_liquidity.0);
     pool.update_tick(event_data.current_tick.bits as i32);
     pool.update_sqrt_price_x64(event_data.sqrt_price.0);
-
-    context
-        .db
-        .update_pool(context.chain_id, context.transaction, pool)
-        .await
-        .with_context(|| {
-            format!(
-                "Could not update pool with id {} in chain with id {}",
-                event_data.pool_id.0, context.chain_id
-            )
-        })?;
 
     Ok(())
 }

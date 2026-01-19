@@ -31,7 +31,7 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
     let pool_id = event_data.pool_id.0;
 
     if let Some(v3_data) = event_data.v3_data {
-        let mut pool = context
+        let pool = context
             .db
             .get_pool_or_throw(context.chain_id, event_data.pool_id.0)
             .await?;
@@ -41,23 +41,15 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
         pool.update_liquidity(v3_data.active_liquidity.0);
         pool.update_tick(v3_data.current_tick.bits as i32);
         pool.update_sqrt_price_x64(v3_data.sqrt_price.0);
-
-        context
-            .db
-            .update_pool(context.chain_id, context.transaction, pool)
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not update pool with id {} in chain with id {}",
-                    event_data.pool_id.0, context.chain_id
-                )
-            })?;
     }
 
-    let mut position = context
-        .db
-        .get_position_or_throw(context.chain_id, event_data.object_id.0)
-        .await?;
+    let (lower_tick, upper_tick) = {
+        let position = context
+            .db
+            .get_position_or_throw(context.chain_id, event_data.object_id.0)
+            .await?;
+        (position.lower_tick(), position.upper_tick())
+    };
 
     let burned_lp_amount_i256: I256 =
         event_data.burned_lp_amount.0.try_into().with_context(|| {
@@ -67,13 +59,13 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
             )
         })?;
 
-    let mut lower_tick = context
+    let lower_tick = context
         .db
         .get_or_create_tick(
             context.chain_id,
             context.transaction,
             event_data.pool_id.0,
-            position.lower_tick(),
+            lower_tick,
         )
         .await?;
     lower_tick
@@ -86,23 +78,14 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
         .with_context(|| {
             format!("Could not decrease lower tick's liquidity net on pool with id {pool_id}",)
         })?;
-    context
-        .db
-        .update_tick(
-            context.chain_id,
-            context.transaction,
-            event_data.pool_id.0,
-            lower_tick,
-        )
-        .await?;
 
-    let mut upper_tick = context
+    let upper_tick = context
         .db
         .get_or_create_tick(
             context.chain_id,
             context.transaction,
             event_data.pool_id.0,
-            position.upper_tick(),
+            upper_tick,
         )
         .await?;
     upper_tick
@@ -115,32 +98,15 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
         .with_context(|| {
             format!("Could not increase upper tick's liquidity net on pool with id {pool_id}",)
         })?;
-    context
-        .db
-        .update_tick(
-            context.chain_id,
-            context.transaction,
-            event_data.pool_id.0,
-            upper_tick,
-        )
-        .await?;
 
+    let position = context
+        .db
+        .get_position_or_throw(context.chain_id, event_data.object_id.0)
+        .await?;
     position
         .decrease_liquidity(event_data.burned_lp_amount.0)
-        .with_context(|| {
-            format!("Could not subtract removed liquidity from position: underflow")
-        })?;
+        .with_context(|| format!("Could not subtract removed liquidity from position"))?;
     position.update_deleted(event_data.is_delete);
-
-    context
-        .db
-        .update_position(
-            context.chain_id,
-            context.transaction,
-            event_data.pool_id.0,
-            position,
-        )
-        .await?;
 
     Ok(())
 }
