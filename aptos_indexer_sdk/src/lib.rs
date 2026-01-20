@@ -94,16 +94,19 @@ where
                 .await
                 .context("Could not process transactions batch")?;
 
-            let last_tx_timestamp = self
-                .node_api_client
-                .fetch_timestamp_at_version(batch.to_version)
-                .await
-                .with_context(|| {
-                    format!(
-                        "Could not fetch timestamp for transaction at version {}",
-                        batch.to_version
-                    )
-                })?;
+            let last_tx_timestamp = if let Some(to_timestamp) = batch.to_timestamp {
+                to_timestamp
+            } else {
+                self.node_api_client
+                    .fetch_timestamp_at_version(batch.to_version)
+                    .await
+                    .with_context(|| {
+                        format!(
+                            "Could not fetch timestamp for transaction at version {}",
+                            batch.to_version
+                        )
+                    })?
+            };
             let last_tx_version = batch.to_version;
 
             batch_db

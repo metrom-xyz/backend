@@ -3,7 +3,7 @@ use aptos_indexer_processor_sdk::{
     aptos_indexer_transaction_stream::{TransactionStream, TransactionStreamConfig},
     aptos_protos::transaction::v1::transaction::TxnData,
 };
-use chrono::DateTime;
+use chrono::{DateTime, NaiveDateTime};
 use metrom_commons::types::address::Address;
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +17,7 @@ use crate::{
 pub struct EventsBatch {
     pub from_version: u64,
     pub to_version: u64,
+    pub to_timestamp: Option<NaiveDateTime>,
     pub processable_transactions: Vec<ProcessableTransaction>,
 }
 
@@ -124,9 +125,20 @@ impl EventsSource {
                         );
                     }
 
+                    let to_timestamp = if let Some(timestamp) = response.end_txn_timestamp {
+                        Some(
+                            DateTime::from_timestamp(timestamp.seconds, timestamp.nanos as u32)
+                                .unwrap()
+                                .naive_utc(),
+                        )
+                    } else {
+                        None
+                    };
+
                     let mut batch = EventsBatch {
                         from_version: response.start_version,
                         to_version: response.end_version,
+                        to_timestamp,
                         processable_transactions: vec![],
                     };
 
