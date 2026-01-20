@@ -179,6 +179,7 @@ pub struct Campaign {
     pub apr: Option<f64>,
     pub usd_tvl: Option<f64>,
     pub specification: Option<SpecificationWithKpiMeasurement>,
+    pub accounts_incentivized: Option<i32>,
 }
 
 #[derive(Debug, Clone)]
@@ -390,6 +391,15 @@ impl Db {
                         AND chain_id = $2
                         AND campaign_id = $3
                     ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
+                ),
+                distinct_accounts_with_claims AS (
+                    SELECT COUNT(DISTINCT account) AS count
+                    FROM claims
+                    WHERE chain_type = $1
+                        AND chain_id = $2
+                        AND campaign_id = $3
+                        AND account != '\\x0000000000000000000000000000000000000000'::BYTEA
+                        AND account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                 )
                 SELECT 
                     c.chain_type,
@@ -409,7 +419,8 @@ impl Db {
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
                     NULL::DOUBLE PRECISION AS daily_points_per_1k,
                     s.body AS specification,
-                    kpi.percentage AS kpi_measurement
+                    kpi.percentage AS kpi_measurement,
+                    dawc.count AS distinct_accounts_with_claims
                 FROM campaigns c
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
                         AND c.chain_id = t.chain_id
@@ -418,6 +429,7 @@ impl Db {
                         AND c.chain_id = d.chain_id
                         AND c.id = d.campaign_id
                     JOIN average_kpi_measurement kpi ON TRUE
+                    JOIN distinct_accounts_with_claims dawc ON TRUE
                     LEFT JOIN latest_api_datas lad ON TRUE
                     LEFT JOIN latest_distributable_usd_prices ldup ON ldup.distributable_id = d.id
                     LEFT JOIN specifications s ON c.chain_type = s.chain_type
@@ -601,6 +613,7 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                             measurement: kpi_measurement,
                         }),
                 }),
+                accounts_incentivized: row.try_get("distinct_accounts_with_claims")?,
             });
         } else {
             // The points table is in a 1:1 relationship with the campaigns table,
@@ -747,6 +760,7 @@ pub fn sorted_points_distributor_campaigns_from_rows(
                 weighting: specification.weighting,
                 kpi: None,
             }),
+            accounts_incentivized: None,
         });
     }
 

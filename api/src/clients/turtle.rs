@@ -423,6 +423,7 @@ impl TurtleApiClient {
                 Some(opportunity.tvl)
             },
             specification: None,
+            accounts_incentivized: None,
         }))
     }
 
