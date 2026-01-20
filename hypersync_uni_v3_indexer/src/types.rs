@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use metrom_commons::types::address::Address;
+use metrom_hypersync_indexer_sdk::types::IndexerConfig as HyperSyncIndexerConfig;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -11,20 +12,15 @@ pub struct DbConfig {
 }
 
 #[derive(Deserialize)]
-pub struct ChainConfig {
-    pub rpc_url: String,
-    pub start_block: u64,
-    pub factory_address: Address,
+pub struct IndexerConfig {
+    #[serde(flatten)]
+    pub base: HyperSyncIndexerConfig,
     pub nft_position_manager_address: Address,
-    pub indexing_blocks_interval: u64,
-    pub poll_interval_seconds: u64,
-    pub stale_data_cutoff_seconds: u64,
 }
 
 #[derive(Deserialize)]
 pub struct Config {
     pub db: DbConfig,
-    pub evm_chain_adapter_endpoint: String,
     pub hypersync_api_token: String,
-    pub chains: HashMap<i32, ChainConfig>,
+    pub chains: HashMap<i32, IndexerConfig>,
 }

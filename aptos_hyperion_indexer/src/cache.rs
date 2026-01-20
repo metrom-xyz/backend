@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use metrom_commons::types::address::Address;
 
-use crate::entities::{pools::Pool, position::Position, tick::Tick};
+use crate::entities::{pool::Pool, position::Position, tick::Tick};
 
 pub struct Cache {
     block_number: u64,

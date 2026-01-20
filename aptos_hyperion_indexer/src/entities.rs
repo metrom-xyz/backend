@@ -1,3 +1,3 @@
-pub mod pools;
+pub mod pool;
 pub mod position;
 pub mod tick;

@@ -1,0 +1,7 @@
+use alloy::primitives::U64;
+use anyhow::Context;
+
+pub fn native_u64_to_wrapped_u64(value: u64) -> anyhow::Result<U64> {
+    let out: U64 = value.try_into().context("Could not convert u64 to U64")?;
+    Ok(out)
+}

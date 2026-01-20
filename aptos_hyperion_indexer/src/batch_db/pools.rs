@@ -4,7 +4,7 @@ use metrom_aptos_indexer_sdk::{traits::ProcessableTransaction, utils::native_u64
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 
-use crate::{batch_db::BatchDb, cache::Cache, entities::pools::Pool};
+use crate::{batch_db::BatchDb, cache::Cache, entities::pool::Pool};
 
 impl BatchDb {
     #[allow(clippy::too_many_arguments)]

@@ -1,0 +1,50 @@
+use alloy::primitives::U256;
+use anyhow::Context;
+use metrom_commons::types::address::Address;
+use metrom_hypersync_indexer_sdk::traits::ProcessableEvent;
+
+use crate::{batch_db::BatchDb, processor::EventsProcessor};
+
+impl EventsProcessor {
+    pub async fn handle_pool_created(
+        &mut self,
+        db: &mut BatchDb,
+        event: &ProcessableEvent,
+    ) -> anyhow::Result<()> {
+        let token_0 = event
+            .get_indexed_address(0)
+            .context("Could not parse token 0 address in pool created event")?;
+
+        let token_1: Address = event
+            .get_indexed_address(1)
+            .context("Could not parse token 0 address in pool created event")?;
+
+        let fee: U256 = event
+            .get_indexed_uint(2)
+            .context("Could not parse fee in pool created event")?;
+        let fee: i32 = fee
+            .try_into()
+            .with_context(|| format!("Could not convert fee {fee} to i32"))?;
+
+        let address: Address = event
+            .get_data_address(1)
+            .context("Could not parse address in pool created event")?;
+
+        db.create_pool(
+            &mut self.cache,
+            event,
+            address,
+            token_0,
+            token_1,
+            fee,
+            0,
+            U256::ZERO,
+        )
+        .await
+        .with_context(|| format!("Could not insert pool with address {address}"))?;
+
+        self.cache.add_pool_address(address);
+
+        Ok(())
+    }
+}
