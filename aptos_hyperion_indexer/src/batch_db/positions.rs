@@ -125,6 +125,14 @@ impl BatchDb {
                     row.try_get("deleted")?,
                     false,
                 ));
+                assert!(
+                    cache.contains_position(id),
+                    "The just cached position is not in the cache as expected (contains check)"
+                );
+                assert!(
+                    cache.get_position_mut(id).is_some(),
+                    "The just cached position is not in the cache as expected (get check)"
+                );
             }
         }
 
