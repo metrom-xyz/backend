@@ -28,7 +28,13 @@ pub async fn handle_state_changes(
                 i
             ))?;
 
-            if let Some(position) = db.get_position(cache, chain_id, object_id).await? {
+            if cache.is_position_id(&object_id) {
+                let position = db
+                    .get_position_or_throw(cache, chain_id, object_id)
+                    .await
+                    .with_context(|| format!(
+                        "Could not get position with id {object_id} in chain with id {chain_id} while processing a state change")
+                    )?;
                 position.update_owner(data.owner.0);
             }
         }

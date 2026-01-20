@@ -1,20 +1,32 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use metrom_commons::types::address::Address;
 
 use crate::entities::{pools::Pool, position::Position, tick::Tick};
 
-#[derive(Default)]
 pub struct Cache {
     block_number: u64,
     hits: usize,
     entities_stored: usize,
     pools: HashMap<Address, Pool>,
+    all_position_ids: HashSet<Address>,
     positions: HashMap<Address, Position>,
     ticks: HashMap<(Address, i32), Tick>,
 }
 
 impl Cache {
+    pub fn new(all_position_ids: HashSet<Address>) -> Self {
+        Cache {
+            block_number: 0,
+            hits: 0,
+            entities_stored: 0,
+            pools: HashMap::new(),
+            all_position_ids,
+            positions: HashMap::new(),
+            ticks: HashMap::new(),
+        }
+    }
+
     pub fn block_number(&self) -> u64 {
         self.block_number
     }
@@ -73,6 +85,16 @@ impl Cache {
 
     pub fn updated_pools(&self) -> Vec<&Pool> {
         self.pools.values().filter(|p| p.updated()).collect()
+    }
+
+    // position ids
+
+    pub fn add_position_id(&mut self, id: Address) {
+        self.all_position_ids.insert(id);
+    }
+
+    pub fn is_position_id(&self, id: &Address) -> bool {
+        self.all_position_ids.contains(&id)
     }
 
     // positions

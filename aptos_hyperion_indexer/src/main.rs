@@ -49,11 +49,15 @@ async fn main() -> Result<()> {
             format!("Could not instantiate chain adapter client for chain with id {chain_id}")
         })?;
 
+        let all_position_ids = db.get_all_position_ids(chain_id).await.with_context(|| {
+            format!("Could not fetch all position ids in chain with id {chain_id}")
+        })?;
+
         let processor = EventsProcessor::new(
             chain_id,
             indexer_config.hyperion_address,
             chain_adapter_client,
-            Cache::default(),
+            Cache::new(all_position_ids),
         );
 
         let indexer = Indexer::new(db.clone(), chain_id, indexer_config.base, processor)

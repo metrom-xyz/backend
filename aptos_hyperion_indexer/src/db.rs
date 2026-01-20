@@ -1,7 +1,9 @@
+use std::collections::HashSet;
+
 use alloy::primitives::U64;
 use anyhow::Context;
 use metrom_aptos_indexer_sdk::traits::AptosIndexerDb;
-use metrom_commons::db;
+use metrom_commons::{db, types::address::Address};
 
 use crate::batch_db::BatchDb;
 
@@ -21,6 +23,25 @@ impl Db {
                 .await
                 .context("Could not connect to the database")?,
         })
+    }
+
+    pub async fn get_all_position_ids(&self, chain_id: i32) -> anyhow::Result<HashSet<Address>> {
+        let rows = self
+            .pool
+            .get()
+            .await?
+            .query(
+                "SELECT DISTINCT(id) FROM positions WHERE chain_id = $1",
+                &[&chain_id],
+            )
+            .await?;
+
+        let mut ids: HashSet<Address> = HashSet::new();
+        for row in rows {
+            ids.insert(row.try_get("id")?);
+        }
+
+        Ok(ids)
     }
 }
 

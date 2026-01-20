@@ -18,7 +18,8 @@ pub async fn handle_create_position<'a>(context: EventHandlerContext<'a>) -> any
 
     context
         .db
-        .create_position(context.cache, 
+        .create_position(
+            context.cache,
             context.chain_id,
             context.transaction,
             event_data.pool_id.0,
@@ -28,6 +29,8 @@ pub async fn handle_create_position<'a>(context: EventHandlerContext<'a>) -> any
         )
         .await
         .context("Could not insert position entity in the database")?;
+
+    context.cache.add_position_id(event_data.object_id.0);
 
     Ok(())
 }
