@@ -2,9 +2,10 @@ use std::time::Instant;
 
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime, Utc};
+use tokio::sync::mpsc::{self, Receiver, Sender};
 
 use crate::{
-    events_source::EventsSource,
+    events_source::{EventsBatch, EventsSource},
     node_api_client::NodeApiClient,
     traits::{AptosIndexerDb, AptosProcessor, BatchAptosIndexerDb},
     types::{IndexerConfig, StaleDataConfig},
@@ -19,6 +20,8 @@ pub mod utils;
 
 pub use aptos_indexer_processor_sdk;
 
+const DEFAULT_PREFETCH_SIZE: usize = 2;
+
 pub struct Indexer<D, P>
 where
     D: AptosIndexerDb,
@@ -29,6 +32,8 @@ where
     events_source: EventsSource,
     node_api_client: NodeApiClient,
     processor: P,
+    tx: Sender<EventsBatch>,
+    rx: Receiver<EventsBatch>,
     stale_data_config: Option<StaleDataConfig>,
     last_deleted_stale_data: NaiveDateTime,
 }
@@ -63,26 +68,38 @@ where
             format!("Could not initialize events source for chain with id {chain_id}")
         })?;
 
+        let (tx, rx) =
+            mpsc::channel::<EventsBatch>(config.prefetch_size.unwrap_or(DEFAULT_PREFETCH_SIZE));
+
         Ok(Self {
             db,
             chain_id,
             events_source,
             node_api_client,
             processor,
+            tx,
+            rx,
             stale_data_config: config.stale_data,
             last_deleted_stale_data: DateTime::UNIX_EPOCH.naive_utc(),
         })
     }
 
     pub async fn index(mut self) -> anyhow::Result<()> {
-        loop {
-            let batch = self.events_source.get_next_batch().await.with_context(|| {
-                format!(
-                    "Could not get next transactions batch in chain with id {}",
-                    self.chain_id
-                )
-            })?;
+        let fetcher = tokio::spawn(async move {
+            loop {
+                let batch = self.events_source.get_next_batch().await?;
+                if let Err(err) = self.tx.send(batch).await.with_context(|| {
+                    format!(
+                        "Could not send next batch to channel receiver in chain with id {}",
+                        self.chain_id
+                    )
+                }) {
+                    return Err(err);
+                }
+            }
+        });
 
+        while let Some(batch) = self.rx.recv().await {
             let instant = Instant::now();
 
             let mut batch_db = self
@@ -168,5 +185,12 @@ where
                 );
             }
         }
+
+        fetcher
+            .await
+            .context("The fetcher task stopped")?
+            .context("The fetcher task stopped")?;
+
+        Ok(())
     }
 }
