@@ -210,7 +210,7 @@ impl Db {
                 NULL::DOUBLE PRECISION AS daily_points_per_1k,
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement,
-                NULL::BIGINT AS distinct_accounts_with_claims
+                NULL::INT AS distinct_accounts_with_claims
             FROM campaigns_page c
                 JOIN distributables d ON c.chain_type = d.chain_type
                     AND c.chain_id = d.chain_id

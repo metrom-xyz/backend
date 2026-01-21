@@ -191,7 +191,7 @@ impl Db {
                 NULL::DOUBLE PRECISION AS apr,
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement,
-                NULL::BIGINT AS distinct_accounts_with_claims
+                NULL::INT AS distinct_accounts_with_claims
             FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id
