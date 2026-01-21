@@ -22,7 +22,6 @@ pub struct IndexerConfig {
     pub node_api_url: String,
     pub events_cache: Option<EventsCacheConfig>,
     pub stale_data: Option<StaleDataConfig>,
-    pub prefetch_size: Option<usize>,
 }
 
 #[derive(Deserialize)]
