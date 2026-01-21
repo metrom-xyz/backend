@@ -1,6 +1,6 @@
 use anyhow::Context;
-use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Event;
 use metrom_aptos_indexer_sdk::{
+    aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Event,
     traits::{AptosProcessor, ProcessableTransaction},
     utils::get_event_signature,
 };

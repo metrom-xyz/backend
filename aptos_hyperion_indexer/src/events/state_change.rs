@@ -1,6 +1,8 @@
 use anyhow::Context;
-use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::write_set_change::Change;
-use metrom_aptos_indexer_sdk::traits::ProcessableTransaction;
+use metrom_aptos_indexer_sdk::{
+    aptos_indexer_processor_sdk::aptos_protos::transaction::v1::write_set_change::Change,
+    traits::ProcessableTransaction,
+};
 use metrom_commons::types::address::Address;
 
 use crate::{ObjectCoreData, batch_db::BatchDb, cache::Cache};

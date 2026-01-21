@@ -748,63 +748,11 @@ checksum = "a23eb6b1614318a8071c9b2521f36b424b2c83db5eb3a0fead4a6c0809af6e61"
 [[package]]
 name = "aptos-indexer-processor-sdk"
 version = "0.1.0"
-source = "git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2#188ba1a37597739a2e503165dec0c3fcc63c89ec"
-dependencies = [
- "ahash",
- "anyhow",
- "aptos-indexer-transaction-stream 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2)",
- "aptos-protos",
- "aptos-system-utils",
- "async-trait",
- "autometrics",
- "axum 0.7.9",
- "backtrace",
- "bcs 0.1.4",
- "bigdecimal",
- "chrono",
- "clap",
- "derive_builder",
- "diesel",
- "diesel-async",
- "diesel_migrations",
- "field_count",
- "futures",
- "futures-util",
- "hex",
- "indexmap 2.8.0",
- "instrumented-channel 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2)",
- "kanal",
- "mockall 0.12.1",
- "native-tls",
- "num_cpus",
- "once_cell",
- "petgraph",
- "postgres-native-tls",
- "prometheus",
- "prometheus-client",
- "serde",
- "serde_json",
- "serde_yaml 0.8.26",
- "sha2 0.9.9",
- "tempfile",
- "thiserror 1.0.69",
- "tiny-keccak",
- "tokio",
- "tokio-postgres",
- "toml 0.7.8",
- "tracing",
- "tracing-subscriber",
- "url",
-]
-
-[[package]]
-name = "aptos-indexer-processor-sdk"
-version = "0.1.0"
 source = "git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.3#b3700c0e20d187046b327e6216bfe313dc1ca509"
 dependencies = [
  "ahash",
  "anyhow",
- "aptos-indexer-transaction-stream 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.3)",
+ "aptos-indexer-transaction-stream",
  "aptos-protos",
  "aptos-system-utils",
  "aptos-transaction-filter",
@@ -825,7 +773,7 @@ dependencies = [
  "futures-util",
  "hex",
  "indexmap 2.8.0",
- "instrumented-channel 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.3)",
+ "instrumented-channel",
  "kanal",
  "mockall 0.12.1",
  "native-tls",
@@ -853,32 +801,10 @@ dependencies = [
 [[package]]
 name = "aptos-indexer-transaction-stream"
 version = "0.1.0"
-source = "git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2#188ba1a37597739a2e503165dec0c3fcc63c89ec"
-dependencies = [
- "anyhow",
- "aptos-moving-average 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2)",
- "aptos-protos",
- "aptos-transaction-filter",
- "chrono",
- "futures-util",
- "once_cell",
- "prometheus",
- "prost 0.13.5",
- "sample 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2)",
- "serde",
- "tokio",
- "tonic 0.12.3",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "aptos-indexer-transaction-stream"
-version = "0.1.0"
 source = "git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.3#b3700c0e20d187046b327e6216bfe313dc1ca509"
 dependencies = [
  "anyhow",
- "aptos-moving-average 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.3)",
+ "aptos-moving-average",
  "aptos-protos",
  "aptos-transaction-filter",
  "chrono",
@@ -886,20 +812,12 @@ dependencies = [
  "once_cell",
  "prometheus",
  "prost 0.13.5",
- "sample 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.3)",
+ "sample",
  "serde",
  "tokio",
  "tonic 0.12.3",
  "tracing",
  "url",
-]
-
-[[package]]
-name = "aptos-moving-average"
-version = "0.1.0"
-source = "git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2#188ba1a37597739a2e503165dec0c3fcc63c89ec"
-dependencies = [
- "chrono",
 ]
 
 [[package]]
@@ -4777,19 +4695,6 @@ dependencies = [
 [[package]]
 name = "instrumented-channel"
 version = "0.1.0"
-source = "git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2#188ba1a37597739a2e503165dec0c3fcc63c89ec"
-dependencies = [
- "delegate",
- "derive_builder",
- "kanal",
- "once_cell",
- "prometheus",
- "prometheus-client",
-]
-
-[[package]]
-name = "instrumented-channel"
-version = "0.1.0"
 source = "git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.3#b3700c0e20d187046b327e6216bfe313dc1ca509"
 dependencies = [
  "delegate",
@@ -5387,7 +5292,6 @@ version = "0.11.1"
 dependencies = [
  "alloy",
  "anyhow",
- "aptos-indexer-processor-sdk 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2)",
  "async-trait",
  "chrono",
  "deadpool-postgres",
@@ -5407,7 +5311,6 @@ version = "0.34.0"
 dependencies = [
  "alloy",
  "anyhow",
- "aptos-indexer-processor-sdk 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2)",
  "async-trait",
  "chrono",
  "deadpool-postgres",
@@ -5428,7 +5331,6 @@ version = "1.9.4"
 dependencies = [
  "alloy",
  "anyhow",
- "aptos-indexer-processor-sdk 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2)",
  "async-trait",
  "chrono",
  "deadpool-postgres",
@@ -5448,7 +5350,7 @@ version = "0.1.0"
 dependencies = [
  "alloy",
  "anyhow",
- "aptos-indexer-processor-sdk 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.3)",
+ "aptos-indexer-processor-sdk",
  "async-trait",
  "chrono",
  "governor",
@@ -5467,7 +5369,6 @@ version = "0.3.3"
 dependencies = [
  "alloy",
  "anyhow",
- "aptos-indexer-processor-sdk 0.1.0 (git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2)",
  "async-trait",
  "chrono",
  "deadpool-postgres",
@@ -7731,14 +7632,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
-]
-
-[[package]]
-name = "sample"
-version = "0.1.0"
-source = "git+https://github.com/aptos-labs/aptos-indexer-processor-sdk.git?rev=aptos-indexer-processor-sdk-v2.1.2#188ba1a37597739a2e503165dec0c3fcc63c89ec"
-dependencies = [
- "tracing",
 ]
 
 [[package]]

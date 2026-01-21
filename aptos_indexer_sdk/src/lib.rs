@@ -17,6 +17,8 @@ pub mod traits;
 pub mod types;
 pub mod utils;
 
+pub use aptos_indexer_processor_sdk;
+
 pub struct Indexer<D, P>
 where
     D: AptosIndexerDb,
