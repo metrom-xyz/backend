@@ -260,6 +260,9 @@ pub struct ProcessedCampaign {
     #[serde(skip_serializing_if = "Option::is_none")]
     /// The campaign's target USD TVL
     usd_tvl: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Total unique addresses that received rewards in the campaign
+    accounts_incentivized: Option<i32>,
 }
 
 #[derive(Deserialize, IntoParams, ToSchema)]
@@ -468,6 +471,7 @@ pub async fn process_campaigns(
             distributables,
             apr: campaign.apr,
             usd_tvl: campaign.usd_tvl,
+            accounts_incentivized: campaign.accounts_incentivized,
         });
     }
 
