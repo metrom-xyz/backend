@@ -190,7 +190,8 @@ impl Db {
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_points_per_1k END AS daily_points_per_1k,
                 NULL::DOUBLE PRECISION AS apr,
                 s.body AS specification,
-                NULL::DOUBLE PRECISION AS kpi_measurement
+                NULL::DOUBLE PRECISION AS kpi_measurement,
+                NULL::BIGINT AS distinct_accounts_with_claims
             FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id

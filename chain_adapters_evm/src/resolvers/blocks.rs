@@ -320,7 +320,7 @@ mod test {
         let rpc_provider = Arc::new(
             get_chain_http_provider(9745, "https://rpc.plasma.to".parse().unwrap()).unwrap(),
         );
-        let resolver = BlocksResolver::new(9745, rpc_provider.clone(), 5, 30, 15);
+        let resolver = BlocksResolver::new(9745, rpc_provider.clone(), 5, 30, 5);
 
         let block = resolver
             .resolve_at_timestamp(DateTime::from_timestamp(1762876800, 0).unwrap().naive_utc())
