@@ -77,9 +77,8 @@ where
             });
         }
 
-        let decoder = Decoder::from_signatures(&event_signatures).with_context(|| {
-            format!("Could not initialize events decoder with the provided signatures")
-        })?;
+        let decoder = Decoder::from_signatures(&event_signatures)
+            .context("Could not initialize events decoder with the provided signatures")?;
 
         let from_block_number = db
             .get_latest_indexed_block(chain_id)
@@ -130,7 +129,7 @@ where
                 .db
                 .begin_indexing_batch(self.chain_id)
                 .await
-                .with_context(|| format!("Could not begin indexing batch"))?;
+                .context("Could not begin indexing batch")?;
 
             let to_block_number = self.from_block_number + self.blocks_interval;
 
@@ -194,9 +193,9 @@ where
 
                     processed_events += response.data.len();
 
-                    tip_height = response.archive_height.with_context(|| {
-                        format!("Could not get archive tip height from HyperSync")
-                    })?;
+                    tip_height = response
+                        .archive_height
+                        .context("Could not get archive tip height from HyperSync")?;
 
                     let mut events = vec![];
                     for data in response.data {
@@ -264,9 +263,7 @@ where
                     - stale_data_config.cutoff_seconds as i64;
 
                 let stale_data_cutoff = DateTime::from_timestamp(stale_data_cutoff, 0)
-                    .with_context(|| {
-                        format!("Could not convert stale data cutoff timestamp to DateTime")
-                    })?
+                    .context("Could not convert stale data cutoff timestamp to DateTime")?
                     .naive_utc();
 
                 let deleted_stale_rows = batch_db

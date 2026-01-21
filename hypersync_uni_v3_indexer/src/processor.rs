@@ -109,47 +109,45 @@ impl HyperSyncProcessor<BatchDb> for EventsProcessor {
             let tx_hash = event.tx_hash;
             let log_index = event.log_index;
 
-            self.tx_context.on_processing_event(&event);
+            self.tx_context.on_processing_event(event);
 
             db.on_processing_event(&mut self.cache, event)
                 .await
-                .with_context(|| format!("Could not signal event processing to the database"))?;
+                .context("Could not signal event processing to the database")?;
 
             match event.selector {
                 POOL_CREATED_TOPIC0 => self
                     .handle_pool_created(db, event)
                     .await
-                    .with_context(|| format!("Could not process pool created event")),
+                    .context("Could not process pool created event"),
                 INITIALIZED_TOPIC0 => self
                     .handle_initialized(db, event)
                     .await
-                    .with_context(|| format!("Could not process pool initialized event")),
+                    .context("Could not process pool initialized event"),
                 MINT_TOPIC0 => self
                     .handle_mint(db, event)
                     .await
-                    .with_context(|| format!("Could not process pool mint event")),
+                    .context("Could not process pool mint event"),
                 INCREASE_LIQUIDITY_TOPIC0 => self
                     .handle_increase_liquidity(db, event)
                     .await
-                    .with_context(|| {
-                        format!("Could not process NFT position manager increase liquidity event")
-                    }),
+                    .context(
+                        "Could not process NFT position manager increase liquidity event"
+                    ),
                 BURN_TOPIC0 => self.handle_burn(db, event)
                     .await
-                    .with_context(|| format!("Could not process pool burn event")),
+                    .context("Could not process pool burn event"),
                 DECREASE_LIQUIDITY_TOPIC0 => self.handle_decrease_liquidity(db, event)
                     .await
-                    .with_context(|| {
-                        format!(
+                    .context(
                             "Could not process NFT position manager decrease liquidity event"
-                        )
-                    }),
+                        ),
                 SWAP_TOPIC0 => self.handle_swap(db, event)
                     .await
-                    .with_context(|| format!("Could not process swap event")),
+                    .context("Could not process swap event"),
                 TRANSFER_TOPIC0 => self.handle_transfer(db, event)
                     .await
-                    .with_context(|| format!("Could not process transfer event")),
+                    .context("Could not process transfer event"),
                 other => Err(anyhow::anyhow!(
                     "Received unknown and unhandled event with topic 0 {other} at {timestamp}, with transaction hash {tx_hash} and log index {log_index}"
                 ))

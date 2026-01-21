@@ -8,6 +8,7 @@ use crate::{cache::Cache, entities::position::Position};
 use super::BatchDb;
 
 impl BatchDb {
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_position(
         &mut self,
         cache: &mut Cache,
@@ -98,8 +99,8 @@ impl BatchDb {
         chain_id: i32,
         id: Address,
     ) -> anyhow::Result<Option<&'a mut Position>> {
-        if !cache.contains_position(id) {
-            if let Some(row) = self
+        if !cache.contains_position(id)
+            && let Some(row) = self
                 .client
                 .query_opt(
                     "SELECT
@@ -114,6 +115,7 @@ impl BatchDb {
                     &[&chain_id, &id],
                 )
                 .await?
+        {
             {
                 cache.insert_position(Position::new(
                     id,

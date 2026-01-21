@@ -37,7 +37,7 @@ impl NodeApiClient {
         self.rate_limiter.until_ready().await;
         let tx: Transaction = self
             .client
-            .get(&format!(
+            .get(format!(
                 "{}/v1/transactions/by_version/{}",
                 self.base_url, version
             ))

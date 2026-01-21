@@ -125,15 +125,11 @@ impl EventsSource {
                         );
                     }
 
-                    let to_timestamp = if let Some(timestamp) = response.end_txn_timestamp {
-                        Some(
-                            DateTime::from_timestamp(timestamp.seconds, timestamp.nanos as u32)
-                                .unwrap()
-                                .naive_utc(),
-                        )
-                    } else {
-                        None
-                    };
+                    let to_timestamp = response.end_txn_timestamp.map(|timestamp| {
+                        DateTime::from_timestamp(timestamp.seconds, timestamp.nanos as u32)
+                            .unwrap()
+                            .naive_utc()
+                    });
 
                     let mut batch = EventsBatch {
                         from_version: response.start_version,

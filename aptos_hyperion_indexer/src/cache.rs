@@ -94,7 +94,7 @@ impl Cache {
     }
 
     pub fn is_position_id(&self, id: &Address) -> bool {
-        self.all_position_ids.contains(&id)
+        self.all_position_ids.contains(id)
     }
 
     // positions

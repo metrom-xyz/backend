@@ -149,7 +149,7 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                 }
             }
 
-            handle_state_changes(self.chain_id, db, &mut self.cache, &transaction)
+            handle_state_changes(self.chain_id, db, &mut self.cache, transaction)
                 .await
                 .with_context(|| {
                     format!(

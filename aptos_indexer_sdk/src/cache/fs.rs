@@ -55,9 +55,8 @@ impl Cache {
 
                     let mut file: File = File::create(&metadata_path)
                         .context("Could not create filesystem cache metadata")?;
-                    serde_json::to_writer(&mut file, &metadata).with_context(|| {
-                        format!("Could not write initial filesystem cache metadata")
-                    })?;
+                    serde_json::to_writer(&mut file, &metadata)
+                        .context("Could not write initial filesystem cache metadata")?;
 
                     metadata
                 }
@@ -188,7 +187,7 @@ impl CachedEventsSource for FsCachedEventsSource {
         };
         let file_name = batch_metadata.to_file_name();
 
-        let mut file = File::create(&format!("{}/{}", self.cache.data_path, file_name))
+        let mut file = File::create(format!("{}/{}", self.cache.data_path, file_name))
             .with_context(|| format!("Could not create filesystem cached batch {file_name}"))?;
         serde_json::to_writer(&mut file, &batch)
             .with_context(|| format!("Could not write filesystem cached batch {file_name}"))?;

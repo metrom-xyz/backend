@@ -61,7 +61,8 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
 
     let lower_tick = context
         .db
-        .get_or_create_tick(context.cache, 
+        .get_or_create_tick(
+            context.cache,
             context.chain_id,
             context.transaction,
             event_data.pool_id.0,
@@ -81,7 +82,8 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
 
     let upper_tick = context
         .db
-        .get_or_create_tick(context.cache, 
+        .get_or_create_tick(
+            context.cache,
             context.chain_id,
             context.transaction,
             event_data.pool_id.0,
@@ -105,7 +107,7 @@ pub async fn handle_remove_liquidity<'a>(context: EventHandlerContext<'a>) -> an
         .await?;
     position
         .decrease_liquidity(event_data.burned_lp_amount.0)
-        .with_context(|| format!("Could not subtract removed liquidity from position"))?;
+        .context("Could not subtract removed liquidity from position")?;
     position.update_deleted(event_data.is_delete);
 
     Ok(())

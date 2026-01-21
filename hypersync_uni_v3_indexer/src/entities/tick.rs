@@ -39,7 +39,7 @@ impl Tick {
     }
 
     pub fn liquidity_net(&self) -> I256 {
-        self.liquidity_gross
+        self.liquidity_net
     }
 
     pub fn updated(&self) -> bool {

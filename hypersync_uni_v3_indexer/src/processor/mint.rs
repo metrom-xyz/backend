@@ -71,7 +71,7 @@ impl EventsProcessor {
 
         {
             let lower_tick = db
-                .get_or_create_tick(&mut self.cache, &event, pool_address, lower_tick_idx)
+                .get_or_create_tick(&mut self.cache, event, pool_address, lower_tick_idx)
                 .await?;
 
             lower_tick.apply_liquidity_gross_delta(liquidity);
@@ -80,7 +80,7 @@ impl EventsProcessor {
 
         {
             let upper_tick = db
-                .get_or_create_tick(&mut self.cache, &event, pool_address, upper_tick_idx)
+                .get_or_create_tick(&mut self.cache, event, pool_address, upper_tick_idx)
                 .await?;
 
             upper_tick.apply_liquidity_gross_delta(liquidity);
@@ -107,7 +107,7 @@ impl EventsProcessor {
             let position = db
                 .get_or_create_position(
                     &mut self.cache,
-                    &event,
+                    event,
                     pool_address,
                     position_id,
                     lower_tick_idx,

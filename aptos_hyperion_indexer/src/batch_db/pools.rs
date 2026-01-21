@@ -103,8 +103,8 @@ impl BatchDb {
         chain_id: i32,
         id: Address,
     ) -> anyhow::Result<Option<&'a mut Pool>> {
-        if !cache.contains_pool(id) {
-            if let Some(row) = self
+        if !cache.contains_pool(id)
+            && let Some(row) = self
                 .client
                 .query_opt(
                     "SELECT token_a_tvl, token_b_tvl, tick, sqrt_price_x64, liquidity
@@ -113,6 +113,7 @@ impl BatchDb {
                     &[&chain_id, &id],
                 )
                 .await?
+        {
             {
                 cache.insert_pool(Pool::new(
                     id,

@@ -13,6 +13,7 @@ pub struct Pool {
 }
 
 impl Pool {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         address: Address,
         fee: i32,

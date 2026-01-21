@@ -87,7 +87,7 @@ where
                 .db
                 .begin_indexing_batch()
                 .await
-                .with_context(|| format!("Could not begin indexing batch"))?;
+                .context("Could not begin indexing batch")?;
 
             self.processor
                 .process(&mut batch_db, batch.processable_transactions)
@@ -128,9 +128,7 @@ where
                     - stale_data_config.cutoff_seconds as i64;
 
                 let stale_data_cutoff = DateTime::from_timestamp(stale_data_cutoff, 0)
-                    .with_context(|| {
-                        format!("Could not convert stale data cutoff timestamp to DateTime")
-                    })?
+                    .context("Could not convert stale data cutoff timestamp to DateTime")?
                     .naive_utc();
 
                 let deleted_stale_rows = batch_db

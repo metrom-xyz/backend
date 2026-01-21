@@ -56,7 +56,7 @@ impl EventsProcessor {
         let position = db
             .get_or_create_position(
                 &mut self.cache,
-                &event,
+                event,
                 underlying_position_metadata.pool,
                 token_id,
                 underlying_position_metadata.lower_tick,

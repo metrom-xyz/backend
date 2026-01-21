@@ -12,6 +12,7 @@ use crate::{
 use super::BatchDb;
 
 impl BatchDb {
+    #[allow(clippy::too_many_arguments)]
     pub async fn get_or_create_position<'a>(
         &self,
         cache: &'a mut Cache,
