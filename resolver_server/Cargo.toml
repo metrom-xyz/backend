@@ -1,6 +1,6 @@
 [package]
 name = "metrom-resolver-server"
-version = "2.62.15"
+version = "2.62.16"
 edition.workspace = true
 rust-version.workspace = true
 
