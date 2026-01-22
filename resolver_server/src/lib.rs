@@ -37,6 +37,7 @@ pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
     let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
+    tracing::info!("Connecting to database");
     let db = Arc::new(
         Db::connect(config.db.connection_string, config.db.ca_certificate_path)
             .await
@@ -353,6 +354,8 @@ pub async fn start() {
         .and(warp::path!("multisigs"))
         .and(warp::body::json())
         .and_then(routes::multisigs::resolve);
+
+    tracing::info!("Running server");
 
     warp::serve(
         tokens_resolver

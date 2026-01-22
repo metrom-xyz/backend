@@ -88,7 +88,7 @@ impl TicksAmmDataSource for HyperionAptosIndexerClient {
             .get()
             .await?
             .query_typed(
-                "SELECT tick_id, liquidity_net
+                "SELECT id, liquidity_net
                 FROM ticks
                 WHERE chain_id = $1
                     AND pool_id = $2
@@ -113,7 +113,7 @@ impl TicksAmmDataSource for HyperionAptosIndexerClient {
         let mut ticks = vec![];
         for row in rows {
             ticks.push(Tick {
-                idx: row.try_get("tick_id")?,
+                idx: row.try_get("id")?,
                 liquidity_net: row.try_get("liquidity_net")?,
             });
         }
