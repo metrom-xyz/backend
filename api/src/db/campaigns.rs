@@ -393,7 +393,7 @@ impl Db {
                     ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
                 ),
                 distinct_accounts_with_claims AS (
-                    SELECT COUNT(DISTINCT account) AS count
+                    SELECT COUNT(DISTINCT account)::INT AS count
                     FROM claims
                     WHERE chain_type = $1
                         AND chain_id = $2
