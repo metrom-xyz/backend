@@ -114,7 +114,7 @@ impl Cache {
     pub fn updated_pools(&self) -> Vec<&Pool> {
         self.pools
             .values()
-            .filter_map(|pool| pool.entity.updated().then(|| &pool.entity))
+            .filter_map(|pool| pool.entity.updated().then_some(&pool.entity))
             .collect()
     }
 
@@ -149,7 +149,7 @@ impl Cache {
     pub fn updated_positions(&self) -> Vec<&Position> {
         self.positions
             .values()
-            .filter_map(|position| position.entity.updated().then(|| &position.entity))
+            .filter_map(|position| position.entity.updated().then_some(&position.entity))
             .collect()
     }
 
@@ -174,7 +174,7 @@ impl Cache {
     pub fn updated_ticks(&self) -> Vec<&Tick> {
         self.ticks
             .values()
-            .filter_map(|tick| tick.entity.updated().then(|| &tick.entity))
+            .filter_map(|tick| tick.entity.updated().then_some(&tick.entity))
             .collect()
     }
 }
