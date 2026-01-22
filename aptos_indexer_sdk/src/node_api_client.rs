@@ -35,7 +35,7 @@ impl NodeApiClient {
 
     pub async fn fetch_timestamp_at_version(&self, version: u64) -> anyhow::Result<NaiveDateTime> {
         self.rate_limiter.until_ready().await;
-        let tx: Transaction = self
+        let response = self
             .client
             .get(format!(
                 "{}/v1/transactions/by_version/{}",
@@ -44,12 +44,19 @@ impl NodeApiClient {
             .bearer_auth(self.api_key.clone())
             .send()
             .await
-            .with_context(|| format!("Could not get transaction with version {version}"))?
-            .json()
+            .with_context(|| format!("Could not get transaction with version {version}"))?;
+
+        let status = response.status();
+        let body = response
+            .text()
             .await
-            .with_context(|| {
-                format!("Could not deserialize transaction by version {version} response")
-            })?;
+            .with_context(|| "Could not read response body")?;
+
+        let tx: Transaction = serde_json::from_str(&body).with_context(|| {
+            format!(
+                "Could not deserialize transaction by version {version} - status: {status}. body: {body}"
+            )
+        })?;
 
         let timestamp_micros: i64 = tx.timestamp.parse()?;
 
