@@ -165,9 +165,10 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                 .context("Could not signal batch processed to batch database")?;
         }
 
+        self.cache.clean_and_reset_hits();
+
         let cache_hits = self.cache.hits();
         let cache_entities_stored = self.cache.entities_stored();
-        self.cache.reset_hits();
 
         if processed_events > 0 {
             tracing::info!(

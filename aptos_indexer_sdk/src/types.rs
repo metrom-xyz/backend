@@ -1,5 +1,5 @@
 use aptos_indexer_processor_sdk::aptos_indexer_transaction_stream::TransactionStreamConfig;
-use metrom_commons::types::serde::SerdeB256;
+use metrom_commons::types::serde::{SerdeAddress, SerdeB256};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -28,3 +28,9 @@ pub struct IndexerConfig {
 pub struct Optional32Bytes {
     pub vec: Vec<SerdeB256>,
 }
+
+#[derive(Deserialize)]
+pub struct Object {
+    pub inner: SerdeAddress,
+}
+

@@ -1,17 +1,15 @@
 use anyhow::Context;
+use metrom_aptos_indexer_sdk::Object;
 use metrom_commons::types::serde::{SerdeU64, SerdeU256};
 use serde::Deserialize;
 
-use crate::{
-    events::EventHandlerContext,
-    types::{EventTick, WrappedAddress},
-};
+use crate::{events::EventHandlerContext, types::EventTick};
 
 #[derive(Deserialize)]
 struct CreatePoolEventData {
-    pool: WrappedAddress,
-    token_a: WrappedAddress,
-    token_b: WrappedAddress,
+    pool: Object,
+    token_a: Object,
+    token_b: Object,
     fee_rate: SerdeU64,
     sqrt_price: SerdeU256,
     tick: EventTick,

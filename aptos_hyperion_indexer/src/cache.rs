@@ -1,17 +1,39 @@
 use std::collections::{HashMap, HashSet};
 
+use chrono::{NaiveDateTime, TimeDelta, Utc};
 use metrom_commons::types::address::Address;
 
 use crate::entities::{pool::Pool, position::Position, tick::Tick};
 
+const LAST_ACCESSED_EVICTION_DURATION: TimeDelta = TimeDelta::minutes(5);
+
+pub struct CachedEntity<E> {
+    pub last_accessed: NaiveDateTime,
+    pub entity: E,
+}
+
+impl<E> CachedEntity<E> {
+    pub fn update_last_accessed(&mut self) {
+        self.last_accessed = Utc::now().naive_utc();
+    }
+}
+
+impl<E> From<E> for CachedEntity<E> {
+    fn from(value: E) -> Self {
+        Self {
+            last_accessed: Utc::now().naive_utc(),
+            entity: value,
+        }
+    }
+}
+
 pub struct Cache {
     block_number: u64,
     hits: usize,
-    entities_stored: usize,
-    pools: HashMap<Address, Pool>,
+    pools: HashMap<Address, CachedEntity<Pool>>,
     all_position_ids: HashSet<Address>,
-    positions: HashMap<Address, Position>,
-    ticks: HashMap<(Address, i32), Tick>,
+    positions: HashMap<Address, CachedEntity<Position>>,
+    ticks: HashMap<(Address, i32), CachedEntity<Tick>>,
 }
 
 impl Cache {
@@ -19,7 +41,6 @@ impl Cache {
         Cache {
             block_number: 0,
             hits: 0,
-            entities_stored: 0,
             pools: HashMap::new(),
             all_position_ids,
             positions: HashMap::new(),
@@ -36,7 +57,7 @@ impl Cache {
     }
 
     pub fn entities_stored(&self) -> usize {
-        self.entities_stored
+        self.pools.len() + self.positions.len() + self.ticks.len()
     }
 
     pub fn on_block_change(&mut self, block_number: u64) {
@@ -46,19 +67,29 @@ impl Cache {
 
     pub fn reset_updated_state(&mut self) {
         for pool in self.pools.values_mut() {
-            pool.reset_updated();
+            pool.entity.reset_updated();
         }
 
         for position in self.positions.values_mut() {
-            position.reset_updated();
+            position.entity.reset_updated();
         }
 
         for tick in self.ticks.values_mut() {
-            tick.reset_updated();
+            tick.entity.reset_updated();
         }
     }
 
-    pub fn reset_hits(&mut self) {
+    pub fn clean_and_reset_hits(&mut self) {
+        let now = Utc::now().naive_utc();
+
+        self.pools
+            .retain(|_, pool| (now - pool.last_accessed) <= LAST_ACCESSED_EVICTION_DURATION);
+        self.positions.retain(|_, position| {
+            (now - position.last_accessed) <= LAST_ACCESSED_EVICTION_DURATION
+        });
+        self.ticks
+            .retain(|_, tick| (now - tick.last_accessed) <= LAST_ACCESSED_EVICTION_DURATION);
+
         self.hits = 0;
     }
 
@@ -69,22 +100,22 @@ impl Cache {
     }
 
     pub fn insert_pool(&mut self, pool: Pool) {
-        self.pools.insert(pool.id(), pool);
-        self.entities_stored += 1;
+        self.pools.insert(pool.id(), pool.into());
     }
 
     pub fn get_pool_mut(&mut self, id: Address) -> Option<&mut Pool> {
-        let pool = self.pools.get_mut(&id);
-
-        if pool.is_some() {
+        self.pools.get_mut(&id).map(|pool| {
+            pool.update_last_accessed();
             self.hits += 1;
-        }
-
-        pool
+            &mut pool.entity
+        })
     }
 
     pub fn updated_pools(&self) -> Vec<&Pool> {
-        self.pools.values().filter(|p| p.updated()).collect()
+        self.pools
+            .values()
+            .filter_map(|pool| pool.entity.updated().then(|| &pool.entity))
+            .collect()
     }
 
     // position ids
@@ -104,22 +135,22 @@ impl Cache {
     }
 
     pub fn insert_position(&mut self, position: Position) {
-        self.positions.insert(position.id(), position);
-        self.entities_stored += 1;
+        self.positions.insert(position.id(), position.into());
     }
 
     pub fn get_position_mut(&mut self, id: Address) -> Option<&mut Position> {
-        let position = self.positions.get_mut(&id);
-
-        if position.is_some() {
+        self.positions.get_mut(&id).map(|position| {
+            position.update_last_accessed();
             self.hits += 1;
-        }
-
-        position
+            &mut position.entity
+        })
     }
 
     pub fn updated_positions(&self) -> Vec<&Position> {
-        self.positions.values().filter(|p| p.updated()).collect()
+        self.positions
+            .values()
+            .filter_map(|position| position.entity.updated().then(|| &position.entity))
+            .collect()
     }
 
     // ticks
@@ -129,21 +160,21 @@ impl Cache {
     }
 
     pub fn insert_tick(&mut self, tick: Tick) {
-        self.ticks.insert((tick.pool_id(), tick.id()), tick);
-        self.entities_stored += 1;
+        self.ticks.insert((tick.pool_id(), tick.id()), tick.into());
     }
 
     pub fn get_tick_mut(&mut self, pool_id: Address, id: i32) -> Option<&mut Tick> {
-        let tick = self.ticks.get_mut(&(pool_id, id));
-
-        if tick.is_some() {
+        self.ticks.get_mut(&(pool_id, id)).map(|tick| {
+            tick.update_last_accessed();
             self.hits += 1;
-        }
-
-        tick
+            &mut tick.entity
+        })
     }
 
     pub fn updated_ticks(&self) -> Vec<&Tick> {
-        self.ticks.values().filter(|p| p.updated()).collect()
+        self.ticks
+            .values()
+            .filter_map(|tick| tick.entity.updated().then(|| &tick.entity))
+            .collect()
     }
 }

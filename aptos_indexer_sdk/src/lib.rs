@@ -18,6 +18,7 @@ pub mod types;
 pub mod utils;
 
 pub use aptos_indexer_processor_sdk;
+pub use types::Object;
 
 pub struct Indexer<D, P>
 where

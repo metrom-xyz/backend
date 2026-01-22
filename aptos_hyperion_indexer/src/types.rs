@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use metrom_aptos_indexer_sdk::types::IndexerConfig as AptosIndexerConfig;
-use metrom_commons::types::{address::Address, serde::SerdeAddress};
+use metrom_commons::types::address::Address;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -28,9 +28,4 @@ pub struct Config {
 #[derive(Deserialize)]
 pub struct EventTick {
     pub bits: u32,
-}
-
-#[derive(Deserialize)]
-pub struct WrappedAddress {
-    pub inner: SerdeAddress,
 }
