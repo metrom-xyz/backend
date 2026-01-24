@@ -5383,6 +5383,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "metrom-aptos-thala-indexer"
+version = "0.1.0"
+dependencies = [
+ "alloy",
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "deadpool-postgres",
+ "futures",
+ "metrom-aptos-indexer-sdk",
+ "metrom-chain-adapter-client",
+ "metrom-commons",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+ "tracing",
+]
+
+[[package]]
 name = "metrom-chain-adapter-client"
 version = "1.0.0"
 dependencies = [

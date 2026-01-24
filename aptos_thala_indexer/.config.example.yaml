@@ -1,0 +1,46 @@
+chain_adapter_url: http://localhost:1000
+db:
+  connection_string: postgresql://postgres:@localhost:5432/example
+  pool_size: 1
+health_check_port: 8085
+indexers:
+  1:
+    indexer_grpc_data_service_address: https://grpc.mainnet.aptoslabs.com:443
+    auth_token: "TOKEN"
+    request_name_header: "thala-events-processor"
+    starting_version: 3534400026
+    thala_cl_address: "0x075b4890de3e312d9425408c43d9a9752b64ab3562a30e89a55bdc568c645920"
+    stale_data:
+      cutoff_seconds: 86400
+      run_every_seconds: 300
+    node_api_url: https://api.mainnet.aptoslabs.com
+    transaction_filter:
+      and:
+        - type: TransactionRootFilter
+          success: true
+        - or:
+            - type: EventFilter
+              struct_type:
+                address: "0x75b4890de3e312d9425408c43d9a9752b64ab3562a30e89a55bdc568c645920"
+                module: pool
+                name: PoolCreationEvent
+            - type: EventFilter
+              struct_type:
+                address: "0x75b4890de3e312d9425408c43d9a9752b64ab3562a30e89a55bdc568c645920"
+                module: pool
+                name: NewPositionEvent
+            - type: EventFilter
+              struct_type:
+                address: "0x75b4890de3e312d9425408c43d9a9752b64ab3562a30e89a55bdc568c645920"
+                module: pool
+                name: IncreaseLiquidityEvent
+            - type: EventFilter
+              struct_type:
+                address: "0x75b4890de3e312d9425408c43d9a9752b64ab3562a30e89a55bdc568c645920"
+                module: pool
+                name: RemoveLiquidityEvent
+            - type: EventFilter
+              struct_type:
+                address: "0x75b4890de3e312d9425408c43d9a9752b64ab3562a30e89a55bdc568c645920"
+                module: pool
+                name: SwapEvent

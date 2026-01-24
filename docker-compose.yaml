@@ -72,3 +72,11 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
       POSTGRES_DB: hypersync-uni-v3-indexer
+  aptos-thala-indexer-pg:
+    image: postgres:latest
+    ports:
+      - 55442:5432
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: aptos-thala-indexer

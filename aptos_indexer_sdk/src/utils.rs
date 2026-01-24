@@ -36,6 +36,10 @@ pub fn get_event_signature(address: Address, type_str: &str) -> String {
     format!("{}::{}", get_normalized_address_string(address), type_str)
 }
 
+pub fn get_resource_signature(address: Address, type_str: &str) -> String {
+    get_event_signature(address, type_str)
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
