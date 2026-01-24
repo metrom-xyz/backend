@@ -95,7 +95,7 @@ impl BatchDb {
                     row.try_get("lower_tick")?,
                     row.try_get("upper_tick")?,
                     row.try_get("liquidity")?,
-                    row.try_get("deleted")?,
+                    false,
                 ));
                 assert!(
                     cache.contains_position(id),
