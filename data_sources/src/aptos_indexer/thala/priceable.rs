@@ -43,21 +43,21 @@ impl PriceableAmmDataSource for ThalaPriceableAptosIndexerClient {
                     t0.decimals AS t0_decimals,
                     t0.name AS t0_name,
                     t0.symbol AS t0_symbol,
-                    p.token_a_tvl AS t0_tvl,
+                    p.token_0_tvl AS t0_tvl,
                     t1.id AS t1_address,
                     t1.decimals AS t1_decimals,
                     t1.name AS t1_name,
                     t1.symbol AS t1_symbol,
-                    p.token_b_tvl AS t1_tvl,
+                    p.token_1_tvl AS t1_tvl,
                     p.fee,
                     p.id,
                     p.liquidity,
                     p.sqrt_price_x64
                 FROM pools p
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
-                        AND t0.id = p.token_a
+                        AND t0.id = p.token_0
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
-                        AND t1.id = p.token_b
+                        AND t1.id = p.token_1
                     WHERE p.chain_id = $1
                         AND p.id = ANY($2)",
                 &[(&self.chain_id, Type::INT4), (&ids, Type::BYTEA_ARRAY)],
@@ -100,25 +100,25 @@ impl PriceableAmmDataSource for ThalaPriceableAptosIndexerClient {
                     t0.decimals AS t0_decimals,
                     t0.name AS t0_name,
                     t0.symbol AS t0_symbol,
-                    p.token_a_tvl AS t0_tvl,
+                    p.token_0_tvl AS t0_tvl,
                     t1.id AS t1_address,
                     t1.decimals AS t1_decimals,
                     t1.name AS t1_name,
                     t1.symbol AS t1_symbol,
-                    p.token_b_tvl AS t1_tvl,
+                    p.token_1_tvl AS t1_tvl,
                     p.fee,
                     p.id,
                     p.liquidity,
                     p.sqrt_price_x64
                 FROM pools p
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
-                        AND t0.id  = p.token_a
+                        AND t0.id  = p.token_0
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
-                        AND t1.id  = p.token_b
+                        AND t1.id  = p.token_1
                 WHERE p.chain_id = $1
                 AND (
-                    (p.token_a = ANY($2) AND p.token_b = ANY($3))
-                    OR (p.token_a = ANY($3) AND p.token_b = ANY($2))
+                    (p.token_0 = ANY($2) AND p.token_1 = ANY($3))
+                    OR (p.token_0 = ANY($3) AND p.token_1 = ANY($2))
                 )",
                 &[
                     (&self.chain_id, Type::INT4),
@@ -163,23 +163,23 @@ impl PriceableAmmDataSource for ThalaPriceableAptosIndexerClient {
                     t0.decimals AS t0_decimals,
                     t0.name AS t0_name,
                     t0.symbol AS t0_symbol,
-                    p.token_a_tvl AS t0_tvl,
+                    p.token_0_tvl AS t0_tvl,
                     t1.id AS t1_address,
                     t1.decimals AS t1_decimals,
                     t1.name AS t1_name,
                     t1.symbol AS t1_symbol,
-                    p.token_b_tvl AS t1_tvl,
+                    p.token_1_tvl AS t1_tvl,
                     p.fee,
                     p.id,
                     p.liquidity,
                     p.sqrt_price_x64
                 FROM pools p
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
-                        AND t0.id = p.token_a
+                        AND t0.id = p.token_0
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
-                        AND t1.id = p.token_b
+                        AND t1.id = p.token_1
                 WHERE p.chain_id = $1
-                    AND (p.token_a = ANY($2) OR p.token_b = ANY($2))",
+                    AND (p.token_0 = ANY($2) OR p.token_1 = ANY($2))",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&addresses, Type::BYTEA_ARRAY),

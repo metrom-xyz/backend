@@ -45,9 +45,9 @@ impl ConcentratedLiquidityProcessableAmmDataSource for ThalaAptosIndexerClient {
                     JOIN pools p ON p.chain_id = pv.chain_id
                         AND p.id = pv.pool_id
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
-                        AND t0.id = p.token_a
+                        AND t0.id = p.token_0
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
-                        AND t1.id = p.token_b
+                        AND t1.id = p.token_1
                 WHERE pv.chain_id = $1
                     AND pv.pool_id = $2
                     AND pv.block_number <= $3
