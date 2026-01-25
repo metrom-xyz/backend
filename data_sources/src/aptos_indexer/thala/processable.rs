@@ -35,9 +35,9 @@ impl ConcentratedLiquidityProcessableAmmDataSource for ThalaAptosIndexerClient {
             .await?
             .query_one(
                 "SELECT
-                    t0.address AS t0_address,
+                    t0.id AS t0_address,
                     t0.decimals AS t0_decimals,
-                    t1.address AS t1_address,
+                    t1.id AS t1_address,
                     t1.decimals AS t1_decimals,
                     pv.tick,
                     pv.sqrt_price_x64
@@ -45,9 +45,9 @@ impl ConcentratedLiquidityProcessableAmmDataSource for ThalaAptosIndexerClient {
                     JOIN pools p ON p.chain_id = pv.chain_id
                         AND p.id = pv.pool_id
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
-                        AND t0.address = p.token_a
+                        AND t0.id = p.token_a
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
-                        AND t1.address = p.token_b
+                        AND t1.id = p.token_b
                 WHERE pv.chain_id = $1
                     AND pv.pool_id = $2
                     AND pv.block_number <= $3

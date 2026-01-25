@@ -39,12 +39,12 @@ impl PriceableAmmDataSource for ThalaPriceableAptosIndexerClient {
             .await?
             .query_typed(
                 "SELECT
-                    t0.address AS t0_address,
+                    t0.id AS t0_address,
                     t0.decimals AS t0_decimals,
                     t0.name AS t0_name,
                     t0.symbol AS t0_symbol,
                     p.token_a_tvl AS t0_tvl,
-                    t1.address AS t1_address,
+                    t1.id AS t1_address,
                     t1.decimals AS t1_decimals,
                     t1.name AS t1_name,
                     t1.symbol AS t1_symbol,
@@ -55,9 +55,9 @@ impl PriceableAmmDataSource for ThalaPriceableAptosIndexerClient {
                     p.sqrt_price_x64
                 FROM pools p
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
-                        AND t0.address = p.token_a
+                        AND t0.id = p.token_a
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
-                        AND t1.address = p.token_b
+                        AND t1.id = p.token_b
                     WHERE p.chain_id = $1
                         AND p.id = ANY($2)",
                 &[(&self.chain_id, Type::INT4), (&ids, Type::BYTEA_ARRAY)],
@@ -96,12 +96,12 @@ impl PriceableAmmDataSource for ThalaPriceableAptosIndexerClient {
             .await?
             .query_typed(
                 "SELECT
-                    t0.address AS t0_address,
+                    t0.id AS t0_address,
                     t0.decimals AS t0_decimals,
                     t0.name AS t0_name,
                     t0.symbol AS t0_symbol,
                     p.token_a_tvl AS t0_tvl,
-                    t1.address AS t1_address,
+                    t1.id AS t1_address,
                     t1.decimals AS t1_decimals,
                     t1.name AS t1_name,
                     t1.symbol AS t1_symbol,
@@ -112,9 +112,9 @@ impl PriceableAmmDataSource for ThalaPriceableAptosIndexerClient {
                     p.sqrt_price_x64
                 FROM pools p
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
-                        AND t0.address  = p.token_a
+                        AND t0.id  = p.token_a
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
-                        AND t1.address  = p.token_b
+                        AND t1.id  = p.token_b
                 WHERE p.chain_id = $1
                 AND (
                     (p.token_a = ANY($2) AND p.token_b = ANY($3))
@@ -159,12 +159,12 @@ impl PriceableAmmDataSource for ThalaPriceableAptosIndexerClient {
             .await?
             .query_typed(
                 "SELECT
-                    t0.address AS t0_address,
+                    t0.id AS t0_address,
                     t0.decimals AS t0_decimals,
                     t0.name AS t0_name,
                     t0.symbol AS t0_symbol,
                     p.token_a_tvl AS t0_tvl,
-                    t1.address AS t1_address,
+                    t1.id AS t1_address,
                     t1.decimals AS t1_decimals,
                     t1.name AS t1_name,
                     t1.symbol AS t1_symbol,
@@ -175,9 +175,9 @@ impl PriceableAmmDataSource for ThalaPriceableAptosIndexerClient {
                     p.sqrt_price_x64
                 FROM pools p
                     JOIN tokens t0 ON t0.chain_id = p.chain_id
-                        AND t0.address = p.token_a
+                        AND t0.id = p.token_a
                     JOIN tokens t1 ON t1.chain_id = p.chain_id
-                        AND t1.address = p.token_b
+                        AND t1.id = p.token_b
                 WHERE p.chain_id = $1
                     AND (p.token_a = ANY($2) OR p.token_b = ANY($2))",
                 &[
