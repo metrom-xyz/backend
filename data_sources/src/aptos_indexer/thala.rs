@@ -1,0 +1,68 @@
+pub mod priceable;
+pub mod processable;
+pub mod ticks;
+
+use chrono::NaiveDateTime;
+use deadpool_postgres::Pool;
+use metrom_commons::db::DbConnectError;
+
+use crate::{aptos_indexer::utils::check_indexer_ready, traits::DataSource};
+
+pub struct ThalaAptosIndexerClient {
+    chain_id: i32,
+    pool: Pool,
+}
+
+impl ThalaAptosIndexerClient {
+    pub async fn new(
+        chain_id: i32,
+        connection_string: String,
+        ca_certificate_path: Option<String>,
+    ) -> Result<Self, DbConnectError> {
+        Ok(Self {
+            chain_id,
+            pool: metrom_commons::db::connect(connection_string, ca_certificate_path, 1).await?,
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for ThalaAptosIndexerClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_indexer_ready(self.chain_id, &self.pool, timestamp).await
+    }
+}
+
+pub struct ThalaPriceableAptosIndexerClient {
+    chain_id: i32,
+    pool: Pool,
+    supports_get_all_pools_with_tvl: bool,
+    fee_unit: Option<u32>,
+    dex: String,
+}
+
+impl ThalaPriceableAptosIndexerClient {
+    pub async fn new(
+        chain_id: i32,
+        connection_string: String,
+        ca_certificate_path: Option<String>,
+        supports_get_all_pools_with_tvl: bool,
+        fee_unit: Option<u32>,
+        dex: String,
+    ) -> Result<Self, DbConnectError> {
+        Ok(Self {
+            chain_id,
+            pool: metrom_commons::db::connect(connection_string, ca_certificate_path, 1).await?,
+            supports_get_all_pools_with_tvl,
+            fee_unit,
+            dex,
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for ThalaPriceableAptosIndexerClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_indexer_ready(self.chain_id, &self.pool, timestamp).await
+    }
+}

@@ -15,7 +15,7 @@ use crate::{
         aave_v3::AaveV3AptosIndexerClient,
         hyperion::{HyperionAptosIndexerClient, HyperionPriceableAptosIndexerClient},
         layer_zero::LayerZeroAptosIndexerClient,
-        metrom::MetromAptosIndexerClient,
+        metrom::MetromAptosIndexerClient, thala::{ThalaAptosIndexerClient, ThalaPriceableAptosIndexerClient},
     },
     blockscout::BlockscoutApiClient,
     clients::gql::GqlClientError,
@@ -108,6 +108,7 @@ pub enum AugmentedAmm {
     BalancerV3 { gauges: Option<DataSourceConfig> },
     Lithos,
     Hyperion,
+    Thala,
 }
 
 impl Display for AugmentedAmm {
@@ -125,6 +126,7 @@ impl Display for AugmentedAmm {
             Self::BalancerV3 { .. } => write!(f, "balancer-v3"),
             Self::Lithos { .. } => write!(f, "lithos"),
             Self::Hyperion { .. } => write!(f, "hyperion"),
+            Self::Thala { .. } => write!(f, "thala"),
         }
     }
 }
@@ -483,6 +485,37 @@ impl DataSourcesRegistryBuilder {
                         dex.clone(),
                         Box::new(
                             HyperionPriceableAptosIndexerClient::new(
+                                chain_id,
+                                db_connection_string,
+                                db_ca_certificate_path,
+                                config.supports_get_all_pools_with_tvl,
+                                config.fee_unit,
+                                dex,
+                            )
+                            .await?,
+                        ),
+                    );
+                }
+            }
+            AugmentedAmm::Thala => {
+                let (db_connection_string, db_ca_certificate_path) =
+                    extract_db_config_from_data_source(source.source)?;
+                dexes.processable.concentrated_liquidity.insert(
+                    dex.clone(),
+                    Box::new(
+                        ThalaAptosIndexerClient::new(
+                            chain_id,
+                            db_connection_string.clone(),
+                            db_ca_certificate_path.clone(),
+                        )
+                        .await?,
+                    ),
+                );
+                if let Some(config) = source.priceable {
+                    dexes.priceable.insert(
+                        dex.clone(),
+                        Box::new(
+                            ThalaPriceableAptosIndexerClient::new(
                                 chain_id,
                                 db_connection_string,
                                 db_ca_certificate_path,
