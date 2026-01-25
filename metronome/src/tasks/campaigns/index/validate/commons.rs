@@ -43,7 +43,8 @@ pub async fn validate_amm_pool_liquidity_data(
             | Amm::PancakeV3
             | Amm::Izumi
             | Amm::Croc
-            | Amm::Hyperion => true,
+            | Amm::Hyperion
+            | Amm::Thala => true,
             Amm::Velodrome | Amm::Nuri => {
                 resolved_pool.liquidity_type == AmmPoolLiquidityType::Concentrated
             }
