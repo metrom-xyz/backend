@@ -46,8 +46,10 @@ impl TicksAmmDataSource for ThalaAptosIndexerClient {
         let sqrt_price_x64: U256 = row.try_get("sqrt_price_x64")?;
         let sqrt_price_x96 = sqrt_price_x64 << 32;
 
+        let tick: i64 = row.try_get("tick")?;
+
         Ok(ConcentratedLiquidityPoolState {
-            tick: row.try_get("tick")?,
+            tick: tick as i32,
             sqrt_price_x96,
         })
     }
@@ -71,8 +73,10 @@ impl TicksAmmDataSource for ThalaAptosIndexerClient {
                 )
             })?;
 
+        let tick: i64 = row.try_get("tick")?;
+
         Ok(ActiveTick {
-            idx: row.try_get("tick")?,
+            idx: tick as i32,
             liquidity: row.try_get("liquidity")?,
         })
     }
@@ -112,8 +116,10 @@ impl TicksAmmDataSource for ThalaAptosIndexerClient {
 
         let mut ticks = vec![];
         for row in rows {
+            let tick: i64 = row.try_get("tick")?;
+
             ticks.push(Tick {
-                idx: row.try_get("id")?,
+                idx: tick as i32,
                 liquidity_net: row.try_get("liquidity_net")?,
             });
         }

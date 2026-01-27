@@ -66,6 +66,8 @@ impl ConcentratedLiquidityProcessableAmmDataSource for ThalaAptosIndexerClient {
         let sqrt_price_x64: U256 = row.try_get("sqrt_price_x64")?;
         let sqrt_price_x96 = sqrt_price_x64 << 32;
 
+        let tick: i64 = row.try_get("tick")?;
+
         Ok(ConcentratedLiquidityAmmPool {
             token0: TokenAddressWithDecimals {
                 address: row.try_get("t0_address")?,
@@ -75,7 +77,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for ThalaAptosIndexerClient {
                 address: row.try_get("t1_address")?,
                 decimals: row.try_get("t1_decimals")?,
             },
-            tick: row.try_get("tick")?,
+            tick: tick as i32,
             sqrt_price_x96,
         })
     }
@@ -125,13 +127,15 @@ impl ConcentratedLiquidityProcessableAmmDataSource for ThalaAptosIndexerClient {
         let mut positions = vec![];
         for row in rows {
             let id: Vec<u8> = row.try_get("position_id")?;
+            let lower_tick: i64 = row.try_get("lower_tick")?;
+            let upper_tick: i64 = row.try_get("upper_tick")?;
 
             positions.push(ConcentratedAmmPoolLiquidityPosition {
                 id: id.into(),
                 owner: row.try_get("owner")?,
                 liquidity: row.try_get("liquidity")?,
-                lower_tick: row.try_get("lower_tick")?,
-                upper_tick: row.try_get("upper_tick")?,
+                lower_tick: lower_tick as i32,
+                upper_tick: upper_tick as i32,
                 tokenized_vault_id: None,
             });
         }
