@@ -116,7 +116,7 @@ impl TicksAmmDataSource for ThalaAptosIndexerClient {
 
         let mut ticks = vec![];
         for row in rows {
-            let tick: i64 = row.try_get("tick")?;
+            let tick: i64 = row.try_get("id")?;
 
             ticks.push(Tick {
                 idx: tick as i32,
