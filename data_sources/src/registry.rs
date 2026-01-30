@@ -13,9 +13,11 @@ use thiserror::Error;
 use crate::{
     aptos_indexer::{
         aave_v3::AaveV3AptosIndexerClient,
+        goblin::GoblinAptosIndexerClient,
         hyperion::{HyperionAptosIndexerClient, HyperionPriceableAptosIndexerClient},
         layer_zero::LayerZeroAptosIndexerClient,
-        metrom::MetromAptosIndexerClient, thala::{ThalaAptosIndexerClient, ThalaPriceableAptosIndexerClient},
+        metrom::MetromAptosIndexerClient,
+        thala::{ThalaAptosIndexerClient, ThalaPriceableAptosIndexerClient},
     },
     blockscout::BlockscoutApiClient,
     clients::gql::GqlClientError,
@@ -233,17 +235,30 @@ impl DataSourcesRegistryBuilder {
 
         if let Some(sources) = source.alms {
             for (alm, source) in sources.into_iter() {
-                let url = match source {
-                    DataSourceConfig::Api { url, .. } => url,
-                    DataSourceConfig::Db { .. } => {
-                        return Err(DataSourcesRegistryBuilderError::Unsupported);
-                    }
+                let source: Box<dyn TokenizedVaultDataSource> = match source {
+                    DataSourceConfig::Api { url, .. } => match alm {
+                        Alm::Steer => Box::new(SteerSubgraphClient::new(url)?),
+                        Alm::Ichi => Box::new(IchiSubgraphClient::new(url)?),
+                        _ => return Err(DataSourcesRegistryBuilderError::Unsupported),
+                    },
+                    DataSourceConfig::Db {
+                        db_connection_string,
+                        db_ca_certificate_path,
+                    } => match alm {
+                        Alm::Goblin => Box::new(
+                            GoblinAptosIndexerClient::new(
+                                chain_id,
+                                db_connection_string,
+                                db_ca_certificate_path,
+                            )
+                            .await
+                            .map_err(DataSourcesRegistryBuilderError::Db)?,
+                        ),
+                        _ => return Err(DataSourcesRegistryBuilderError::Unsupported),
+                    },
                 };
 
-                tokenized_vault_data_sources.push(match alm {
-                    Alm::Steer => Box::new(SteerSubgraphClient::new(url)?),
-                    Alm::Ichi => Box::new(IchiSubgraphClient::new(url)?),
-                });
+                tokenized_vault_data_sources.push(source);
             }
         }
 

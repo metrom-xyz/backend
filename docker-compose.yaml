@@ -80,3 +80,11 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
       POSTGRES_DB: aptos-thala-indexer
+  aptos-goblin-indexer-pg:
+    image: postgres:latest
+    ports:
+      - 55443:5432
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: aptos-goblin-indexer

@@ -10,6 +10,7 @@ use thiserror::Error;
 pub enum Alm {
     Steer,
     Ichi,
+    Goblin,
 }
 
 #[derive(Error, Debug)]
@@ -25,6 +26,7 @@ impl FromStr for Alm {
         match value {
             "steer" => Ok(Self::Steer),
             "ichi" => Ok(Self::Ichi),
+            "goblin" => Ok(Self::Goblin),
             _ => Err(AlmFromStringError::Invalid(value.to_string())),
         }
     }
@@ -35,6 +37,7 @@ impl Display for Alm {
         match self {
             Alm::Steer => write!(f, "steer"),
             Alm::Ichi => write!(f, "ichi"),
+            Alm::Goblin => write!(f, "goblin"),
         }
     }
 }

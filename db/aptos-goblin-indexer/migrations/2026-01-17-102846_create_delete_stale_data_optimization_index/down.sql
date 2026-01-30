@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS position_versions_stale_data_idx;

@@ -1,0 +1,1 @@
+CREATE INDEX position_versions_stale_data_idx ON position_versions (chain_id, vault_id, "owner", "timestamp");

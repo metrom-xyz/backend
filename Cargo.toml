@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "api",
     "aptos_aave_v3_indexer",
+    "aptos_goblin_indexer",
     "aptos_hyperion_indexer",
     "aptos_thala_indexer",
     "aptos_indexer_sdk",
