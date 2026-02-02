@@ -100,7 +100,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for ThalaAptosIndexerClient {
                     pv.position_id,
                     p.lower_tick,
                     p.upper_tick,
-                    pv.owner,
+                    p.owner,
                     pv.liquidity
                 FROM position_versions pv JOIN positions p
                     ON p.chain_id = pv.chain_id
