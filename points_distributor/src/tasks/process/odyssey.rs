@@ -205,8 +205,9 @@ async fn fetch_positions_and_usd_tvl(
 
     for position in raw_positions.standalone.into_values() {
         let weight = humanize_u256(position.virtual_weight(), resolved_asset.decimals as u8)?;
+        let weight = weight * asset_usd_price;
 
-        usd_tvl += weight * asset_usd_price;
+        usd_tvl += weight;
 
         positions.insert_base_position(BasePosition {
             id: position.id,
@@ -221,8 +222,9 @@ async fn fetch_positions_and_usd_tvl(
     for tokenized_vault in raw_positions.tokenized_vaults.into_values() {
         for position in tokenized_vault.underlying_positions_iter() {
             let weight = humanize_u256(position.virtual_weight(), resolved_asset.decimals as u8)?;
+            let weight = weight * asset_usd_price;
 
-            usd_tvl += weight * asset_usd_price;
+            usd_tvl += weight;
 
             positions.insert_base_position(BasePosition {
                 id: position.id.clone(),
