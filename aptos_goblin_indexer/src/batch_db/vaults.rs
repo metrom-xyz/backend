@@ -124,7 +124,7 @@ impl BatchDb {
                 SET position_id = v.position_id
                 FROM UNNEST($1::BYTEA[], $2::BYTEA[], $3::BYTEA[])
                 AS v(id, pool_id, position_id)
-                WHERE va.chain_id = $3
+                WHERE va.chain_id = $4
                     AND va.id = v.id
                     AND va.pool_id = v.pool_id",
                 &[
