@@ -9,6 +9,7 @@ struct WithdrawEventData {
     vault_id: SerdeAddress,
     sender: SerdeAddress,
     removed_shares: SerdeU256,
+    current_shares: Option<SerdeU256>,
 }
 
 pub async fn handle_withdraw<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
@@ -26,15 +27,19 @@ pub async fn handle_withdraw<'a>(context: EventHandlerContext<'a>) -> anyhow::Re
         .await?;
 
     if let Some(position) = position {
-        position
-            .decrease_shares(event_data.removed_shares.0)
-            .with_context(|| {
-                format!(
-                    "Could not decrease shares for position with owner {} on vault with id {}",
-                    position.owner(),
-                    event_data.vault_id.0
-                )
-            })?;
+        if let Some(shares) = event_data.current_shares {
+            position.set_shares(shares.0);
+        } else {
+            position
+                .decrease_shares(event_data.removed_shares.0)
+                .with_context(|| {
+                    format!(
+                        "Could not decrease shares for position with owner {} on vault with id {}",
+                        position.owner(),
+                        event_data.vault_id.0
+                    )
+                })?;
+        }
     }
 
     Ok(())

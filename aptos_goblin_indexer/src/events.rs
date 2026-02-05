@@ -1,5 +1,4 @@
 pub mod deposit;
-pub mod rewards_to_liquidity;
 pub mod vault_created;
 pub mod withdraw;
 
@@ -15,8 +14,7 @@ use crate::{
     batch_db::BatchDb,
     cache::Cache,
     events::{
-        deposit::handle_deposit, rewards_to_liquidity::handle_rewards_to_liquidity,
-        vault_created::handle_vault_created, withdraw::handle_withdraw,
+        deposit::handle_deposit, vault_created::handle_vault_created, withdraw::handle_withdraw,
     },
 };
 
@@ -41,7 +39,6 @@ pub struct EventsProcessor {
     vault_removed_with_pair_event_v2_sig: String,
     vault_removed_with_single_event_sig: String,
     vault_removed_with_single_event_v2_sig: String,
-    vault_rewards_to_liquidity_event_sig: String,
 }
 
 impl EventsProcessor {
@@ -64,8 +61,6 @@ impl EventsProcessor {
             get_event_signature(goblin_address, "vaults::VaultRemovedWithSingleEvent");
         let vault_removed_with_single_event_v2_sig =
             get_event_signature(goblin_address, "vaults::VaultRemovedWithSingleEventV2");
-        let vault_rewards_to_liquidity_event_sig =
-            get_event_signature(goblin_address, "vaults::VaultRewardsToLiquidityEvent");
 
         Self {
             chain_id,
@@ -80,7 +75,6 @@ impl EventsProcessor {
             vault_removed_with_pair_event_v2_sig,
             vault_removed_with_single_event_sig,
             vault_removed_with_single_event_v2_sig,
-            vault_rewards_to_liquidity_event_sig,
         }
     }
 }
@@ -143,15 +137,6 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                             transaction.version
                         )
                     })?;
-                } else if event_type == self.vault_rewards_to_liquidity_event_sig {
-                    handle_rewards_to_liquidity(handler_context)
-                        .await
-                        .with_context(|| {
-                            format!(
-                                "Could not process rewards to liquidity event in transaction {}",
-                                transaction.version
-                            )
-                        })?;
                 } else {
                     processed_events -= 1;
                 }

@@ -66,4 +66,11 @@ impl Position {
         }
         Ok(())
     }
+
+    pub fn set_shares(&mut self, shares: U256) {
+        if shares != self.shares {
+            self.shares = shares;
+            self.updated = true;
+        }
+    }
 }

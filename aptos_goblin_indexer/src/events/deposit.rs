@@ -9,6 +9,7 @@ struct DepositEventData {
     sender: SerdeAddress,
     vault_id: SerdeAddress,
     added_shares: SerdeU256,
+    current_shares: Option<SerdeU256>,
 }
 
 pub async fn handle_deposit<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
@@ -25,15 +26,20 @@ pub async fn handle_deposit<'a>(context: EventHandlerContext<'a>) -> anyhow::Res
             event_data.sender.0,
         )
         .await?;
-    position
-        .increase_shares(event_data.added_shares.0)
-        .with_context(|| {
-            format!(
-                "Could not increase shares for position with owner {} on vault with id {}",
-                position.owner(),
-                event_data.vault_id.0
-            )
-        })?;
+
+    if let Some(shares) = event_data.current_shares {
+        position.set_shares(shares.0);
+    } else {
+        position
+            .increase_shares(event_data.added_shares.0)
+            .with_context(|| {
+                format!(
+                    "Could not increase shares for position with owner {} on vault with id {}",
+                    position.owner(),
+                    event_data.vault_id.0
+                )
+            })?;
+    }
 
     Ok(())
 }
