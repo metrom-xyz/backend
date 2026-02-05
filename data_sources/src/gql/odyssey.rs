@@ -44,7 +44,12 @@ struct PositionsQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
-        where: { id_gt: $last_id, totalDeposited_gt: $total_deposited_gt, asset: $asset }
+        where: {
+            id_gt: $last_id,
+            totalDeposited_gt: $total_deposited_gt,
+            strategyId: $strategy_id,
+            asset: $asset
+        }
     )]
     positions: Vec<Position>,
 }
