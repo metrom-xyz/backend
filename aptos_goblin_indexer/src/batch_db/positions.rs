@@ -152,7 +152,7 @@ impl BatchDb {
                 SET shares = v.shares
                 FROM UNNEST($1::BYTEA[], $2::BYTEA[], $3::BYTEA[], $4::NUMERIC[])
                 AS v(\"owner\", vault_id, pool_id, shares)
-                WHERE p.chain_id = $4
+                WHERE p.chain_id = $5
                     AND p.\"owner\" = v.\"owner\"
                     AND p.vault_id = v.vault_id
                     AND p.pool_id = v.pool_id",
