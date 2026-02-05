@@ -8,6 +8,7 @@ use crate::events::EventHandlerContext;
 struct VaultCreatedEventData {
     vault_id: SerdeAddress,
     pool_id: SerdeAddress,
+    position_id: SerdeAddress,
 }
 
 pub async fn handle_vault_created<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
@@ -17,9 +18,12 @@ pub async fn handle_vault_created<'a>(context: EventHandlerContext<'a>) -> anyho
     context
         .db
         .create_vault(
+            context.cache,
             context.chain_id,
+            context.transaction,
             event_data.vault_id.0,
             event_data.pool_id.0,
+            event_data.position_id.0,
         )
         .await
         .context("Could not insert vault entity in the database")?;

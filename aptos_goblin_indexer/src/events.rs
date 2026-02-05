@@ -1,4 +1,5 @@
 pub mod deposit;
+pub mod vault_rebalanced;
 pub mod vault_created;
 pub mod withdraw;
 
@@ -14,7 +15,7 @@ use crate::{
     batch_db::BatchDb,
     cache::Cache,
     events::{
-        deposit::handle_deposit, vault_created::handle_vault_created, withdraw::handle_withdraw,
+        deposit::handle_deposit, vault_created::handle_vault_created, vault_rebalanced::handle_vault_rebalanced, withdraw::handle_withdraw
     },
 };
 
@@ -39,6 +40,7 @@ pub struct EventsProcessor {
     vault_removed_with_pair_event_v2_sig: String,
     vault_removed_with_single_event_sig: String,
     vault_removed_with_single_event_v2_sig: String,
+    vault_rebalanced_sig: String,
 }
 
 impl EventsProcessor {
@@ -61,6 +63,8 @@ impl EventsProcessor {
             get_event_signature(goblin_address, "vaults::VaultRemovedWithSingleEvent");
         let vault_removed_with_single_event_v2_sig =
             get_event_signature(goblin_address, "vaults::VaultRemovedWithSingleEventV2");
+        let vault_rebalanced_sig =
+            get_event_signature(goblin_address, "vaults::VaultRebalancedEvent");
 
         Self {
             chain_id,
@@ -75,6 +79,7 @@ impl EventsProcessor {
             vault_removed_with_pair_event_v2_sig,
             vault_removed_with_single_event_sig,
             vault_removed_with_single_event_v2_sig,
+            vault_rebalanced_sig,
         }
     }
 }
@@ -137,6 +142,15 @@ impl AptosProcessor<BatchDb> for EventsProcessor {
                             transaction.version
                         )
                     })?;
+                } else if event_type == self.vault_rebalanced_sig {
+                    handle_vault_rebalanced(handler_context)
+                        .await
+                        .with_context(|| {
+                            format!(
+                                "Could not process vault rebalanced event in transaction {}",
+                                transaction.version
+                            )
+                        })?;
                 } else {
                     processed_events -= 1;
                 }

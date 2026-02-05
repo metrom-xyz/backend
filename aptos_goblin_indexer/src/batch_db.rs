@@ -66,6 +66,15 @@ impl BatchDb {
                 )
             })?;
 
+        self.persist_updated_vaults(cache, chain_id, transaction)
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not persist vaults at block {}",
+                    transaction.block_number
+                )
+            })?;
+
         cache.reset_updated_state();
 
         Ok(())

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use chrono::{NaiveDateTime, TimeDelta, Utc};
 use metrom_commons::types::address::Address;
 
-use crate::entities::position::Position;
+use crate::entities::{position::Position, vault::Vault};
 
 const LAST_ACCESSED_EVICTION_DURATION: TimeDelta = TimeDelta::minutes(5);
 
@@ -31,6 +31,7 @@ impl<E> From<E> for CachedEntity<E> {
 pub struct Cache {
     block_number: u64,
     hits: usize,
+    vaults: HashMap<Address, CachedEntity<Vault>>,
     positions: HashMap<(Address, Address), CachedEntity<Position>>,
 }
 
@@ -44,7 +45,7 @@ impl Cache {
     }
 
     pub fn entities_stored(&self) -> usize {
-        self.positions.len()
+        self.vaults.len() + self.positions.len()
     }
 
     pub fn on_block_change(&mut self, block_number: u64) {
@@ -55,6 +56,10 @@ impl Cache {
     pub fn reset_updated_state(&mut self) {
         for position in self.positions.values_mut() {
             position.entity.reset_updated();
+        }
+
+        for vault in self.vaults.values_mut() {
+            vault.entity.reset_updated();
         }
     }
 
@@ -67,6 +72,33 @@ impl Cache {
 
         self.hits = 0;
     }
+
+    // vaults
+
+    pub fn contains_vault(&self, id: Address) -> bool {
+        self.vaults.contains_key(&id)
+    }
+
+    pub fn insert_vault(&mut self, vault: Vault) {
+        self.vaults.insert(vault.id(), vault.into());
+    }
+
+    pub fn get_vault_mut(&mut self, id: Address) -> Option<&mut Vault> {
+        self.vaults.get_mut(&id).map(|vault| {
+            vault.update_last_accessed();
+            self.hits += 1;
+            &mut vault.entity
+        })
+    }
+
+    pub fn updated_vaults(&self) -> Vec<&Vault> {
+        self.vaults
+            .values()
+            .filter_map(|vault| vault.entity.updated().then_some(&vault.entity))
+            .collect()
+    }
+
+    // positions
 
     pub fn contains_position(&self, vault: Address, owner: Address) -> bool {
         self.positions.contains_key(&(vault, owner))
