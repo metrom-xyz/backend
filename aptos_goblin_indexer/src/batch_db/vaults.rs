@@ -42,7 +42,6 @@ impl BatchDb {
                     &pool,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
                     &transaction.timestamp,
-                    &pool,
                     &position_id,
                 ],
             )
