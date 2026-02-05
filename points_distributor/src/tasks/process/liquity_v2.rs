@@ -25,7 +25,7 @@ use crate::{
 };
 
 #[allow(clippy::too_many_arguments)]
-pub async fn process_base_campaign(
+pub async fn process_liquity_v2_campaign(
     db: Arc<dyn Queryable>,
     chain_type: ChainType,
     chain_id: i32,
@@ -470,9 +470,10 @@ mod test {
                 HashMap::new(),
                 HashMap::new(),
                 HashMap::new(),
+                HashMap::new(),
             );
 
-            let mut processed = process_base_campaign(
+            let mut processed = process_liquity_v2_campaign(
                 Arc::new(db),
                 chain_type,
                 chain_id,

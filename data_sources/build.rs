@@ -70,4 +70,8 @@ fn main() {
     cynic_codegen::register_schema("lithos-amm-subgraph")
         .from_sdl_file("gql-schemas/amms/lithos.graphql")
         .unwrap();
+
+    cynic_codegen::register_schema("odyssey-subgraph")
+        .from_sdl_file("gql-schemas/odyssey.graphql")
+        .unwrap();
 }

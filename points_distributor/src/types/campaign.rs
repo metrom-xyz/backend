@@ -48,6 +48,13 @@ pub struct GmxV1Target {
 }
 
 #[derive(Debug, Deserialize, Clone)]
+pub struct OdysseyTarget {
+    pub brand: String,
+    pub strategy_id: i32,
+    pub asset: Address,
+}
+
+#[derive(Debug, Deserialize, Clone)]
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "type")]
 pub enum CampaignTarget {
@@ -56,6 +63,7 @@ pub enum CampaignTarget {
     AmmPoolLiquidity(AmmPoolLiquidityTarget),
     AmmPoolNetSwapVolume(AmmPoolNetSwapVolumeTarget),
     GmxV1Liquidity(GmxV1Target),
+    Odyssey(OdysseyTarget),
 }
 
 #[derive(Debug)]

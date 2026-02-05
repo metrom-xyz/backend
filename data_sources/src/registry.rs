@@ -46,6 +46,7 @@ use crate::{
         gmx_v1::GmxV1SubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
         metrom::MetromSubgraphClient,
+        odyssey::OdysseySubgraphClient,
     },
     safe_api::SafeApiClient,
     traits::{
@@ -63,6 +64,7 @@ use crate::{
         liquity_v2::LiquityV2DataSource,
         metrom::MetromDataSource,
         multisigs::MultisigsDataSource,
+        odyssey::OdysseyDataSource,
         tokenized_vault::TokenizedVaultDataSource,
     },
 };
@@ -185,6 +187,7 @@ pub struct DataSourcesRegistryBuilder {
     aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
     bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
     fungible_assets: ByChainTypeAndId<Box<dyn FungibleAssetsDataSource>>,
+    odysseys: ByChainTypeAndId<HashMap<String, Box<dyn OdysseyDataSource>>>,
     multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
 }
 
@@ -752,6 +755,31 @@ impl DataSourcesRegistryBuilder {
         Ok(())
     }
 
+    pub async fn with_odyssey(
+        &mut self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: String,
+        source: DataSourceConfig,
+    ) -> Result<(), DataSourcesRegistryBuilderError> {
+        self.odysseys
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default()
+            .insert(
+                brand,
+                match source {
+                    DataSourceConfig::Api { url, .. } => Box::new(OdysseySubgraphClient::new(url)?),
+                    DataSourceConfig::Db { .. } => {
+                        return Err(DataSourcesRegistryBuilderError::Unsupported);
+                    }
+                },
+            );
+
+        Ok(())
+    }
+
     pub fn build(self) -> DataSourcesRegistry {
         DataSourcesRegistry {
             metrom: self.metrom,
@@ -762,6 +790,7 @@ impl DataSourcesRegistryBuilder {
             bridges: self.bridges,
             fungible_assets: self.fungible_assets,
             multisigs: self.multisigs,
+            odysseys: self.odysseys,
         }
     }
 }
@@ -805,6 +834,8 @@ pub enum DataSourcesRegistryError {
     Bridge(String),
     #[error("No fungible asset data source is in the registry")]
     FungibleAsset,
+    #[error("No {0} Odyssey data source is in the registry")]
+    Odyssey(String),
 }
 
 pub struct DataSourcesRegistry {
@@ -816,6 +847,7 @@ pub struct DataSourcesRegistry {
     pub bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
     pub fungible_assets: ByChainTypeAndId<Box<dyn FungibleAssetsDataSource>>,
     pub multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
+    pub odysseys: ByChainTypeAndId<HashMap<String, Box<dyn OdysseyDataSource>>>,
 }
 
 impl DataSourcesRegistry {
@@ -829,6 +861,7 @@ impl DataSourcesRegistry {
         bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
         fungible_assets: ByChainTypeAndId<Box<dyn FungibleAssetsDataSource>>,
         multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
+        odysseys: ByChainTypeAndId<HashMap<String, Box<dyn OdysseyDataSource>>>,
     ) -> Self {
         Self {
             metrom,
@@ -839,6 +872,7 @@ impl DataSourcesRegistry {
             bridges,
             fungible_assets,
             multisigs,
+            odysseys,
         }
     }
 
@@ -1185,6 +1219,23 @@ impl DataSourcesRegistry {
             .ok_or(DataSourcesRegistryError::FungibleAsset)?
             .get(&chain_id)
             .ok_or(DataSourcesRegistryError::FungibleAsset)?
+            .as_ref())
+    }
+
+    pub fn try_get_odyssey(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: &String,
+    ) -> Result<&dyn OdysseyDataSource, DataSourcesRegistryError> {
+        Ok(self
+            .odysseys
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::Bridge(brand.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::Bridge(brand.clone()))?
+            .get(brand)
+            .ok_or(DataSourcesRegistryError::Bridge(brand.clone()))?
             .as_ref())
     }
 }

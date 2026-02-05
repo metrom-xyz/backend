@@ -4,8 +4,9 @@ use metrom_data_sources::traits::DataSource;
 
 pub mod amm_pool_liquidity;
 pub mod amm_pool_net_swap_volume;
-pub mod base;
 pub mod gmx_v1_liquidity;
+pub mod liquity_v2;
+pub mod odyssey;
 
 #[cfg(test)]
 mod test {

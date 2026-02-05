@@ -17,7 +17,7 @@ use metrom_resolver_client::ResolverClient;
 use process::{
     amm_pool_liquidity::process_amm_pool_liquidity_campaign,
     amm_pool_net_swap_volume::process_amm_pool_net_swap_volume_campaign,
-    base::process_base_campaign,
+    liquity_v2::process_liquity_v2_campaign,
 };
 use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
@@ -25,7 +25,9 @@ use tracing::{Instrument, error_span};
 use crate::{
     db::Queryable,
     distributor::Booster,
-    tasks::process::gmx_v1_liquidity::process_gmx_v1_liquidity_campaign,
+    tasks::process::{
+        gmx_v1_liquidity::process_gmx_v1_liquidity_campaign, odyssey::process_odyssey_campaign,
+    },
     types::{
         campaign::{Campaign, CampaignTarget},
         config::LiquidityLandConfig,
@@ -174,7 +176,7 @@ async fn update_campaign(
 
     let processed_campaign = match campaign.target.clone() {
         CampaignTarget::LiquityV2Debt(ref target)
-        | CampaignTarget::LiquityV2StabilityPool(ref target) => process_base_campaign(
+        | CampaignTarget::LiquityV2StabilityPool(ref target) => process_liquity_v2_campaign(
             db.clone(),
             chain_type,
             chain_id,
@@ -244,6 +246,18 @@ async fn update_campaign(
         .with_context(|| {
             format!("Could not process GMX v1 liquidity campaign with id {campaign_id}")
         })?,
+        CampaignTarget::Odyssey(ref target) => process_odyssey_campaign(
+            db.clone(),
+            resolver.clone(),
+            data_sources_registry.clone(),
+            campaign,
+            resolved_token_prices,
+            activation_block,
+            to,
+            target,
+        )
+        .await
+        .with_context(|| format!("Could not process Odyssey campaign with id {campaign_id}"))?,
     };
 
     db.save_processed_campaign(processed_campaign).await

@@ -12,6 +12,7 @@ pub mod gmx_v1;
 pub mod liquity_v2;
 pub mod metrom;
 pub mod multisigs;
+pub mod odyssey;
 pub mod tokenized_vault;
 
 #[async_trait::async_trait]

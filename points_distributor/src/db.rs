@@ -22,7 +22,7 @@ use crate::{
     types::{
         campaign::{
             AmmPoolLiquidityTarget, AmmPoolNetSwapVolumeTarget, Campaign, CampaignTarget,
-            GmxV1Target, LiquityCollateralTarget, PriceRange, ProcessedCampaign,
+            GmxV1Target, LiquityCollateralTarget, OdysseyTarget, PriceRange, ProcessedCampaign,
         },
         config::{CampaignConfig, LiquidityLandConfig},
         positions::{
@@ -155,6 +155,13 @@ impl Queryable for Db {
             brands: Vec<String>,
         }
 
+        struct StoreOdysseyTargetsParams {
+            campaign_ids: Vec<i32>,
+            brands: Vec<String>,
+            strategy_ids: Vec<i32>,
+            assets: Vec<Address>,
+        }
+
         struct StoreBlacklistParams {
             campaign_id: i32,
             items: Vec<Address>,
@@ -167,6 +174,7 @@ impl Queryable for Db {
             amm_pool_liquidity_targets: StoreAmmPoolLiquidityTargetsParams,
             amm_pool_net_swap_volume_targets: StoreAmmPoolNetSwapVolumeTargetsParams,
             gmx_v1_targets: StoreGmxV1TargetsParams,
+            odyssey_targets: StoreOdysseyTargetsParams,
             blacklists: Vec<StoreBlacklistParams>,
         }
 
@@ -208,6 +216,12 @@ impl Queryable for Db {
             gmx_v1_targets: StoreGmxV1TargetsParams {
                 campaign_ids: vec![],
                 brands: vec![],
+            },
+            odyssey_targets: StoreOdysseyTargetsParams {
+                campaign_ids: vec![],
+                brands: vec![],
+                strategy_ids: vec![],
+                assets: vec![],
             },
             blacklists: vec![],
         };
@@ -324,6 +338,12 @@ impl Queryable for Db {
                 CampaignTarget::GmxV1Liquidity(target) => {
                     params.gmx_v1_targets.campaign_ids.push(campaign.id);
                     params.gmx_v1_targets.brands.push(target.brand);
+                }
+                CampaignTarget::Odyssey(target) => {
+                    params.odyssey_targets.campaign_ids.push(campaign.id);
+                    params.odyssey_targets.brands.push(target.brand);
+                    params.odyssey_targets.strategy_ids.push(target.strategy_id);
+                    params.odyssey_targets.assets.push(target.asset);
                 }
             }
         }
@@ -495,6 +515,25 @@ impl Queryable for Db {
             .await
             .context("Could not store GMX v1 liquidity targets")?;
 
+        transaction
+            .execute(
+                "INSERT INTO odyssey_targets(chain_type, chain_id, campaign_id, brand, strategy_id, asset)
+                SELECT $1, $2, id, brand, strategy_id, asset
+                FROM UNNEST($3::INTEGER[], $4::VARCHAR[], $5::INT[], $6::BYTEA[])
+                AS t(id, brand, strategy_id, asset)
+                ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
+                &[
+                    &chain_type,
+                    &chain_id,
+                    &params.odyssey_targets.campaign_ids,
+                    &params.odyssey_targets.brands,
+                    &params.odyssey_targets.strategy_ids,
+                    &params.odyssey_targets.assets,
+                ],
+            )
+            .await
+            .context("Could not store Odyssey targets")?;
+
         for blacklist in params.blacklists {
             transaction
                 .execute(
@@ -599,7 +638,10 @@ impl Queryable for Db {
                     ansvt.pool_id AS amm_net_swap_volume_target_pool_id,
                     ansvt.token_address AS amm_net_swap_volume_target_token_address,
                     ansvt.token_decimals AS amm_net_swap_volume_target_token_decimals,
-                    gv1lt.brand AS gmx_v1_liquidity_target_brand
+                    gv1lt.brand AS gmx_v1_liquidity_target_brand,
+                    ot.brand AS odyssey_target_brand,
+                    ot.strategy_id AS odyssey_target_strategy_id,
+                    ot.asset AS odyssey_target_asset
                 FROM campaigns c
                     LEFT JOIN liquity_v2_debt_targets lv2dt ON c.id = lv2dt.campaign_id
                         AND c.chain_type = lv2dt.chain_type
@@ -616,6 +658,9 @@ impl Queryable for Db {
                     LEFT JOIN gmx_v1_liquidity_targets gv1lt ON c.id = gv1lt.campaign_id
                         AND c.chain_type = gv1lt.chain_type
                         AND c.chain_id = gv1lt.chain_id
+                    LEFT JOIN odyssey_targets ot ON c.id = ot.campaign_id
+                        AND c.chain_type = ot.chain_type
+                        AND c.chain_id = ot.chain_id
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
                     AND c.from <= $3
@@ -682,6 +727,12 @@ impl Queryable for Db {
                 row.try_get::<_, Option<String>>("gmx_v1_liquidity_target_brand")?
             {
                 CampaignTarget::GmxV1Liquidity(GmxV1Target { brand })
+            } else if let Some(brand) = row.try_get::<_, Option<String>>("odyssey_target_brand")? {
+                CampaignTarget::Odyssey(OdysseyTarget {
+                    brand,
+                    strategy_id: row.try_get("odyssey_target_strategy_id")?,
+                    asset: row.try_get("odyssey_target_asset")?,
+                })
             } else {
                 anyhow::bail!("No target for campaigns with id {id}");
             };

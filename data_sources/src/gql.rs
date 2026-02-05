@@ -4,6 +4,7 @@ pub mod aptos_indexer_api;
 pub mod gmx_v1;
 pub mod liquity_v2;
 pub mod metrom;
+pub mod odyssey;
 pub mod utils;
 
 use chrono::NaiveDateTime;
@@ -68,6 +69,9 @@ pub mod balancer_v3_gauges_amm_subgraph_schema {}
 #[cynic::schema("lithos-amm-subgraph")]
 pub mod lithos_amm_subgraph_schema {}
 
+#[cynic::schema("odyssey-subgraph")]
+pub mod odyssey_subgraph_schema {}
+
 #[macro_export]
 macro_rules! impl_subgraph_scalars {
     ($($mod:ident),*) => {
@@ -100,6 +104,7 @@ impl_subgraph_scalars!(ichi_subgraph_schema);
 impl_subgraph_scalars!(balancer_v3_pools_amm_subgraph_schema);
 impl_subgraph_scalars!(balancer_v3_gauges_amm_subgraph_schema);
 impl_subgraph_scalars!(lithos_amm_subgraph_schema);
+impl_subgraph_scalars!(odyssey_subgraph_schema);
 
 cynic::impl_scalar!(u64, aptos_indexer_api_schema::numeric);
 cynic::impl_scalar!(SerdeU256Native, aptos_indexer_api_schema::numeric);
