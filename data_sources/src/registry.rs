@@ -755,7 +755,7 @@ impl DataSourcesRegistryBuilder {
         Ok(())
     }
 
-    pub async fn with_odyssey(
+    pub fn with_odyssey(
         &mut self,
         chain_type: ChainType,
         chain_id: i32,

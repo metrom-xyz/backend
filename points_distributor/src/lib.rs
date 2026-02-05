@@ -113,6 +113,16 @@ pub async fn start() {
                     _ => panic!("Curve data sources only support the subgraph type")
                 });
             }
+            
+            for (brand, source) in chain_config.data_sources.odysseys.into_iter() {
+                data_sources_registry_builder
+                    .with_odyssey(chain_type, chain_id, brand.clone(), source)
+                    .unwrap_or_else(|err| {
+                        panic!(
+                            "Could not add GMX v1 protocol {brand} with to subgraph registry: {err:?}"
+                        )
+                    });
+            }
 
             let stored_campaigns = db
                 .store_campaigns(chain_type, chain_id, chain_config.campaigns)
