@@ -5,6 +5,7 @@ use metrom_commons::types::address::Address;
 #[derive(Debug)]
 pub struct Position {
     vault_id: Address,
+    pool_id: Address,
     owner: Address,
     shares: U256,
     updated: bool,
@@ -12,9 +13,16 @@ pub struct Position {
 
 impl Position {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(vault_id: Address, owner: Address, shares: U256, created: bool) -> Self {
+    pub fn new(
+        vault_id: Address,
+        pool_id: Address,
+        owner: Address,
+        shares: U256,
+        created: bool,
+    ) -> Self {
         Self {
             vault_id,
+            pool_id,
             owner,
             shares,
             updated: created,
@@ -23,6 +31,10 @@ impl Position {
 
     pub fn vault_id(&self) -> Address {
         self.vault_id
+    }
+
+    pub fn pool_id(&self) -> Address {
+        self.pool_id
     }
 
     pub fn owner(&self) -> Address {

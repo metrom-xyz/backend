@@ -14,6 +14,7 @@ impl BatchDb {
         chain_id: i32,
         transaction: &ProcessableTransaction,
         vault: Address,
+        pool: Address,
         owner: Address,
     ) -> anyhow::Result<&'a mut Position> {
         if !cache.contains_position(vault, owner) {
@@ -27,17 +28,18 @@ impl BatchDb {
                 )
                 .await?
             {
-                Position::new(vault, owner, row.try_get("shares")?, false)
+                Position::new(vault, pool, owner, row.try_get("shares")?, false)
             } else {
                 self.client
                     .execute(
                         "INSERT INTO positions(
                             chain_id,
                             vault_id,
+                            pool_id,
                             \"owner\",
                             shares
-                        ) VALUES ($1, $2, $3, 0)",
-                        &[&chain_id, &vault, &owner],
+                        ) VALUES ($1, $2, $3, $4, 0)",
+                        &[&chain_id, &vault, &pool, &owner],
                     )
                     .await?;
 
@@ -46,16 +48,18 @@ impl BatchDb {
                         "INSERT INTO position_versions(
                             chain_id,
                             vault_id,
+                            pool_id,
                             \"owner\",
                             block_number,
                             \"timestamp\",
                             shares
-                        ) VALUES ($1, $2, $3, $4, $5, 0)
-                        ON CONFLICT (chain_id, vault_id, \"owner\", block_number)
+                        ) VALUES ($1, $2, $3, $4, $5, $6, 0)
+                        ON CONFLICT (chain_id, vault_id, pool_id, \"owner\", block_number)
                         DO NOTHING",
                         &[
                             &chain_id,
                             &vault,
+                            &pool,
                             &owner,
                             &native_u64_to_wrapped_u64(transaction.block_number)?,
                             &transaction.timestamp,
@@ -63,7 +67,7 @@ impl BatchDb {
                     )
                     .await?;
 
-                Position::new(vault, owner, U256::ZERO, true)
+                Position::new(vault, pool, owner, U256::ZERO, true)
             };
 
             cache.insert_position(position);
@@ -77,6 +81,7 @@ impl BatchDb {
         cache: &'a mut Cache,
         chain_id: i32,
         vault: Address,
+        pool: Address,
         owner: Address,
     ) -> anyhow::Result<Option<&'a mut Position>> {
         if !cache.contains_position(vault, owner)
@@ -93,7 +98,13 @@ impl BatchDb {
                 .await?
         {
             {
-                cache.insert_position(Position::new(vault, owner, row.try_get("shares")?, false));
+                cache.insert_position(Position::new(
+                    vault,
+                    pool,
+                    owner,
+                    row.try_get("shares")?,
+                    false,
+                ));
                 assert!(
                     cache.contains_position(vault, owner),
                     "The just cached position is not in the cache as expected (contains check)"
@@ -123,12 +134,14 @@ impl BatchDb {
         struct Params {
             owners: Vec<Address>,
             vault_ids: Vec<Address>,
+            pool_ids: Vec<Address>,
             shares: Vec<U256>,
         }
 
         let mut params = Params::default();
         for position in positions {
             params.vault_ids.push(position.vault_id());
+            params.pool_ids.push(position.pool_id());
             params.owners.push(position.owner());
             params.shares.push(position.shares());
         }
@@ -137,12 +150,19 @@ impl BatchDb {
             .execute(
                 "UPDATE positions p
                 SET shares = v.shares
-                FROM UNNEST($1::BYTEA[], $2::BYTEA[], $3::NUMERIC[])
-                AS v(\"owner\", vault_id, shares)
+                FROM UNNEST($1::BYTEA[], $2::BYTEA[], $3::BYTEA[], $4::NUMERIC[])
+                AS v(\"owner\", vault_id, pool_id, shares)
                 WHERE p.chain_id = $4
                     AND p.\"owner\" = v.\"owner\"
-                    AND p.vault_id = v.vault_id",
-                &[&params.owners, &params.vault_ids, &params.shares, &chain_id],
+                    AND p.vault_id = v.vault_id
+                    AND p.pool_id = v.pool_id",
+                &[
+                    &params.owners,
+                    &params.vault_ids,
+                    &params.pool_ids,
+                    &params.shares,
+                    &chain_id,
+                ],
             )
             .await
             .with_context(|| {
@@ -157,6 +177,7 @@ impl BatchDb {
                 "INSERT INTO position_versions(
                     chain_id,
                     vault_id,
+                    pool_id,
                     \"owner\",
                     block_number,
                     \"timestamp\",
@@ -165,13 +186,14 @@ impl BatchDb {
                 SELECT
                     $1,
                     v.vault_id,
+                    v.pool_id,
                     v.\"owner\",
                     $2,
                     $3,
                     v.shares
-                FROM UNNEST($4::BYTEA[], $5::BYTEA[], $6::NUMERIC[])
-                AS v(vault_id, \"owner\", shares)
-                ON CONFLICT (chain_id, vault_id, \"owner\", block_number)
+                FROM UNNEST($4::BYTEA[], $5::BYTEA[], $6::BYTEA[], $7::NUMERIC[])
+                AS v(vault_id, pool_id, \"owner\", shares)
+                ON CONFLICT (chain_id, vault_id, pool_id, \"owner\", block_number)
                 DO UPDATE
                 SET shares = EXCLUDED.shares,
                     \"timestamp\" = EXCLUDED.\"timestamp\"",
@@ -180,6 +202,7 @@ impl BatchDb {
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
                     &transaction.timestamp,
                     &params.vault_ids,
+                    &params.pool_ids,
                     &params.owners,
                     &params.shares,
                 ],

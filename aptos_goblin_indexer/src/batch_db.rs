@@ -120,6 +120,24 @@ impl BatchAptosIndexerDb for BatchDb {
         chain_id: i32,
         cutoff: NaiveDateTime,
     ) -> anyhow::Result<u64> {
+        let deleted_vault_versions = self
+            .client
+            .execute(
+                "DELETE FROM vault_versions vv
+                    WHERE vv.chain_id = $1
+                    AND vv.\"timestamp\" < $2
+                    AND EXISTS (
+                        SELECT 1
+                        FROM vault_versions newer
+                        WHERE newer.chain_id = vv.chain_id
+                            AND newer.vault_id = vv.vault_id
+                            AND newer.pool_id = vv.pool_id
+                            AND newer.\"timestamp\" > vv.\"timestamp\"
+                    )",
+                &[&chain_id, &cutoff],
+            )
+            .await?;
+
         let deleted_position_versions = self
             .client
             .execute(
@@ -131,6 +149,7 @@ impl BatchAptosIndexerDb for BatchDb {
                         FROM position_versions newer
                         WHERE newer.chain_id = pv.chain_id
                             AND newer.vault_id = pv.vault_id
+                            AND newer.pool_id = pv.pool_id
                             AND newer.\"owner\" = pv.\"owner\"
                             AND newer.\"timestamp\" > pv.\"timestamp\"
                     )",
@@ -138,7 +157,7 @@ impl BatchAptosIndexerDb for BatchDb {
             )
             .await?;
 
-        Ok(deleted_position_versions)
+        Ok(deleted_vault_versions + deleted_position_versions)
     }
 
     async fn commit(&mut self) -> anyhow::Result<()> {

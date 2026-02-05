@@ -7,6 +7,7 @@ use crate::events::EventHandlerContext;
 #[derive(Deserialize)]
 struct WithdrawEventData {
     vault_id: SerdeAddress,
+    pool_id: SerdeAddress,
     sender: SerdeAddress,
     removed_shares: SerdeU256,
     current_shares: Option<SerdeU256>,
@@ -22,6 +23,7 @@ pub async fn handle_withdraw<'a>(context: EventHandlerContext<'a>) -> anyhow::Re
             context.cache,
             context.chain_id,
             event_data.vault_id.0,
+            event_data.pool_id.0,
             event_data.sender.0,
         )
         .await?;

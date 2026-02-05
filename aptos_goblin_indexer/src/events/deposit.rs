@@ -8,6 +8,7 @@ use crate::events::EventHandlerContext;
 struct DepositEventData {
     sender: SerdeAddress,
     vault_id: SerdeAddress,
+    pool_id: SerdeAddress,
     added_shares: SerdeU256,
     current_shares: Option<SerdeU256>,
 }
@@ -23,6 +24,7 @@ pub async fn handle_deposit<'a>(context: EventHandlerContext<'a>) -> anyhow::Res
             context.chain_id,
             context.transaction,
             event_data.vault_id.0,
+            event_data.pool_id.0,
             event_data.sender.0,
         )
         .await?;
