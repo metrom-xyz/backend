@@ -65,11 +65,8 @@ impl TokenizedVaultDataSource for GoblinAptosIndexerClient {
                     JOIN positions p
                         ON pv.chain_id = p.chain_id
                             AND pv.position_id = p.id
-                    JOIN vaults v
-                        ON pv.chain_id = v.chain_id
-                            AND pv.vault_id = v.id
                 WHERE pv.chain_id = $1
-                    AND v.pool = $2
+                    AND pv.pool_id = $2
                     AND pv.block_number <= $3
                 ORDER BY pv.position_id, pv.block_number DESC",
                 &[
