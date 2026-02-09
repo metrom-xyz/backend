@@ -385,7 +385,10 @@ impl Db {
                 ansvt.token_address AS ansvt_token_address,
                 gv1lt.brand AS gv1lt_brand,
                 lv2dt.collateral_address AS lv2dt_collateral_address,
-                lv2st.collateral_address AS lv2st_collateral_address
+                lv2st.collateral_address AS lv2st_collateral_address,
+                ot.brand AS ot_brand,
+                ot.strategy_id AS ot_strategy_id,
+                ot.asset AS ot_asset
             FROM campaigns c
                 LEFT JOIN LATERAL (
                     SELECT usd_tvl
@@ -414,6 +417,9 @@ impl Db {
                 LEFT JOIN liquity_v2_stability_pool_targets lv2st ON c.chain_type = lv2st.chain_type
                     AND c.chain_id = lv2st.chain_id
                     AND c.id = lv2st.campaign_id
+                LEFT JOIN odyssey_targets ot ON c.chain_type = ot.chain_type
+                    AND c.chain_id = ot.chain_id
+                    AND c.id = ot.campaign_id
             WHERE {where_clause}
             ORDER BY {order_clause}
             LIMIT ${}",

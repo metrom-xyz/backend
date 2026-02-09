@@ -264,7 +264,7 @@ async fn reached_goal_percentage(
             upper_usd_target,
         } => {
             let average_measurements = db
-                .get_average_aave_v3_usd_net_supply_measurements_in_range(
+                .get_average_aave_v3_usd_net_supply_measurement_in_range(
                     chain_type,
                     chain_id,
                     brand,

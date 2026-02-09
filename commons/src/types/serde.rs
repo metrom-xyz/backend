@@ -4,6 +4,7 @@ use alloy::{
     hex::{FromHex, ToHexExt},
     primitives::{B256, Bytes, I256, U64, U256},
 };
+use derive_more::Display;
 
 use crate::types::{address::Address, amm_pool_id::AmmPoolId};
 
@@ -119,6 +120,13 @@ impl_serde_type! {
     ser: I256::to_string,
     de: I256::from_dec_str,
     derives: Debug, Clone, Copy
+}
+impl_serde_type! {
+    name: SerdeNativeI32,
+    inner_type: i32,
+    ser: i32::to_string,
+    de: i32::from_str,
+    derives: Debug, Clone, Copy, Eq, PartialEq, Hash, Display
 }
 
 // decimals

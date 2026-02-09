@@ -10,6 +10,7 @@ pub mod gmx_v1;
 pub mod kpi_measurements;
 pub mod leaderboards;
 pub mod liquity_v2;
+pub mod odyssey;
 pub mod projects;
 pub mod reward_tokens;
 pub mod ticks;
@@ -47,6 +48,7 @@ use crate::types::call_context::CallContext;
     aave_v3::get_usd_net_supply,
     fungible_assets::get_fungible_asset_data,
     projects::get_projects,
+    odyssey::get_assets,
 ))]
 pub struct ApiDoc;
 
@@ -203,6 +205,11 @@ pub fn get_routes(
         .and(warp::path!("projects"))
         .and_then(projects::get_projects);
 
+    let get_odyssey_assets = v2_filter
+        .clone()
+        .and(warp::path!("odyssey" / ChainType / i32 / String / i32))
+        .and_then(odyssey::get_assets);
+
     get_reward_campaigns
         .or(get_point_campaigns)
         .or(get_campaign)
@@ -226,4 +233,5 @@ pub fn get_routes(
         .or(get_aave_usd_net_supply)
         .or(get_fungible_assets_data)
         .or(get_projects)
+        .or(get_odyssey_assets)
 }

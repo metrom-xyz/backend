@@ -124,6 +124,19 @@ pub struct AaveV3Collateral {
     pub usd_price: f64,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct OdysseyStrategyAsset {
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+    pub usd_price: f64,
+    pub total_deposited: U256,
+    pub usd_total_deposited: f64,
+    pub total_allocated: U256,
+    pub usd_total_allocated: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AaveV3UsdNetSupplySelector {
     pub address: Address,

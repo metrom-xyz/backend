@@ -105,3 +105,26 @@ pub struct AaveV3Collateral {
     /// The collateral USD debt
     pub usd_debt: f64,
 }
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OdysseyStrategyAsset {
+    /// The asset's address
+    pub address: Address,
+    /// The asset's deicmals
+    pub decimals: i32,
+    /// The asset's symbol
+    pub symbol: String,
+    /// The asset's name
+    pub name: String,
+    #[schema(value_type = String, example = "10000000")]
+    /// The asset's total deposited
+    pub total_deposited: SerdeU256,
+    /// The asset's USD total deposited
+    pub usd_total_deposited: f64,
+    #[schema(value_type = String, example = "10000000")]
+    /// The asset's total deposited
+    pub total_allocated: SerdeU256,
+    /// The asset's USD total allocated
+    pub usd_total_allocated: f64,
+}

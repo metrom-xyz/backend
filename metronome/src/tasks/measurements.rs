@@ -5,7 +5,8 @@ use metrom_commons::{
     nested_entry_or_default, remove_nested,
     types::{
         ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId,
-        campaign_target::CampaignTarget, chain_type::ChainType, specification::KpiGoal,
+        campaign_target::CampaignTarget, chain_type::ChainType, serde::SerdeNativeI32,
+        specification::KpiGoal,
     },
 };
 use metrom_resolver_client::{AaveV3UsdNetSupplySelector, ResolverClient};
@@ -19,6 +20,7 @@ use crate::db::Db;
 use crate::db::{
     aave_v3_measurements::{
         InsertableAaveV3CollateralMeasurement, InsertableAaveV3UsdNetSupplyMeasurement,
+        InsertableOdysseyStrategyAssetMeasurement,
     },
     liquity_v2_measurements::InsertableLiquityV2CollateralMeasurement,
 };
@@ -46,6 +48,7 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
         aave_v3_collaterals: HashMap<String, HashMap<Address, HashSet<Address>>>,
         aave_v3_usd_net_supplies:
             HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>>,
+        odyssey_strategy_assets: HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>>,
     }
 
     let mut selectors = Selectors::default();
@@ -82,6 +85,15 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
                             .blacklisted_cross_borrow_collaterals
                             .clone(),
                     });
+                }
+                CampaignTarget::Odyssey(target) => {
+                    let strategy_id = SerdeNativeI32(target.strategy_id);
+                    nested_entry_or_default!(
+                        selectors.odyssey_strategy_assets,
+                        target.brand,
+                        strategy_id
+                    )
+                    .insert(target.asset);
                 }
                 CampaignTarget::Empty(_)
                 | CampaignTarget::GmxV1Liquidity(_)
@@ -123,6 +135,14 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
             params.chain_id,
             selectors.aave_v3_usd_net_supplies,
             time
+        ),
+        process_odyssey_measurements(
+            params.resolver.clone(),
+            params.db.clone(),
+            params.chain_type,
+            params.chain_id,
+            selectors.odyssey_strategy_assets,
+            time,
         ),
     )
     .context("Could not perform measurements")?;
@@ -305,8 +325,8 @@ async fn process_aave_v3_collateral_measurements(
                         brand: brand.clone(),
                         market,
                         collateral,
-                        supply: resolved_collateral.usd_supply,
-                        debt: resolved_collateral.usd_debt,
+                        usd_supply: resolved_collateral.usd_supply,
+                        usd_debt: resolved_collateral.usd_debt,
                     });
                     continue;
                 } else {
@@ -403,5 +423,83 @@ async fn process_aave_v3_usd_net_supply_measurements(
     }
 
     db.insert_aave_v3_usd_net_supply_measurements(chain_type, chain_id, time, measurements)
+        .await
+}
+
+async fn process_odyssey_measurements(
+    resolver: Arc<ResolverClient>,
+    db: Arc<Db>,
+    chain_type: ChainType,
+    chain_id: i32,
+    odysey_strategy_assets: HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>>,
+    time: NaiveDateTime,
+) -> anyhow::Result<()> {
+    if odysey_strategy_assets.is_empty() {
+        return Ok(());
+    }
+
+    let mut selector: ByChainTypeAndId<HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>>> =
+        HashMap::new();
+    nested_entry_or_default!(selector, chain_type).insert(chain_id, odysey_strategy_assets.clone());
+    let mut resolved_odyssey_strategy_assets = resolver
+        .resolve_all_odyssey_strategy_assets(selector)
+        .await
+        .context("Could not resolve Odyssey strategy assets")?;
+
+    let mut resolved_odyssey_strategy_assets = remove_nested!(
+        resolved_odyssey_strategy_assets,
+        chain_type,
+        chain_id
+    ).with_context(|| format!(
+        "Could not find resolved Odyssey strategy assets in chain with type {chain_type} and id {chain_id}"
+    ))?;
+
+    let mut measurements = vec![];
+
+    for (brand, strategy_assets) in odysey_strategy_assets {
+        let mut resolved_by_brand = match resolved_odyssey_strategy_assets.remove(&brand) {
+            Some(item) => item,
+            None => {
+                tracing::warn!(
+                    "Could not measure Odyssey strategy assets in chain with type {chain_type} and id {chain_id} for brand {brand}"
+                );
+                continue;
+            }
+        };
+
+        for (strategy_id, assets) in strategy_assets {
+            let mut resolved_by_strategy_id = match resolved_by_brand.remove(&strategy_id) {
+                Some(item) => item,
+                None => {
+                    tracing::warn!(
+                        "Could not measure Odyssey strategy assets in chain with type {chain_type} and id {chain_id} for brand {brand} and strategy id {strategy_id}"
+                    );
+                    continue;
+                }
+            };
+
+            for asset in assets {
+                if let Some(resolved_odyssey_strategy_asset) =
+                    resolved_by_strategy_id.remove(&asset)
+                {
+                    measurements.push(InsertableOdysseyStrategyAssetMeasurement {
+                        brand: brand.clone(),
+                        strategy_id: strategy_id.0,
+                        asset,
+                        usd_total_deposited: resolved_odyssey_strategy_asset.usd_total_deposited,
+                        usd_total_allocated: resolved_odyssey_strategy_asset.usd_total_allocated,
+                    });
+                    continue;
+                } else {
+                    tracing::warn!(
+                        "Could not measure Odyssey strategy assets in chain with type {chain_type} and id {chain_id} for brand {brand} and strategy id {strategy_id} and asset {asset}"
+                    );
+                    continue;
+                }
+            }
+        }
+    }
+
+    db.insert_odyssey_strategy_asset_measurements(chain_type, chain_id, time, measurements)
         .await
 }

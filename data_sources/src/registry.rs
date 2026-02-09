@@ -1017,6 +1017,21 @@ impl DataSourcesRegistry {
             .iter()
     }
 
+    pub fn odysseys(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> impl Iterator<Item = (&String, &Box<dyn OdysseyDataSource>)> {
+        static EMPTY: LazyLock<HashMap<String, Box<dyn OdysseyDataSource>>> =
+            LazyLock::new(HashMap::new);
+
+        self.odysseys
+            .get(&chain_type)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .unwrap_or(&*EMPTY)
+            .iter()
+    }
+
     pub fn try_get_metrom(
         &self,
         chain_type: ChainType,

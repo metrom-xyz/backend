@@ -7,4 +7,5 @@ pub mod liquity_v2;
 pub mod multisigs;
 pub mod prices;
 pub mod tokens;
+pub mod odyssey;
 mod utils;

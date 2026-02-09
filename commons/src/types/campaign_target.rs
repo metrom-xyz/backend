@@ -59,6 +59,13 @@ pub struct HoldFungibleAssetTarget {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OdysseyTarget {
+    pub brand: String,
+    pub strategy_id: i32,
+    pub asset: Address,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum CampaignTarget {
     Empty(EmptyTarget),
@@ -72,6 +79,7 @@ pub enum CampaignTarget {
     AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget),
     JumperWhitelistedAmmPoolLiquidity(AmmPoolLiquidityTarget),
     HoldFungibleAsset(HoldFungibleAssetTarget),
+    Odyssey(OdysseyTarget),
 }
 
 impl_from_to_sql_serde!(EmptyTarget);

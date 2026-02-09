@@ -119,6 +119,15 @@ pub enum ProcessedCampaignTargetPayload {
         target_token: TokenWithAddress,
     },
     #[serde(rename_all = "camelCase")]
+    Odyssey {
+        /// The targeted brand
+        brand: String,
+        /// The targeted strategy id
+        strategy_id: i32,
+        /// The targeted asset
+        asset: TokenWithAddress,
+    },
+    #[serde(rename_all = "camelCase")]
     Turtle {
         /// The product's id
         product_id: String,
@@ -426,6 +435,10 @@ pub async fn process_campaigns(
                     nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
                         .insert(target.asset);
                 }
+                CampaignTarget::Odyssey(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.asset);
+                }
             },
             ExtendedCampaignTarget::AmmPoolNetSwapVolume {
                 ref pool_id,
@@ -600,6 +613,11 @@ fn process_target(
                     asset: resolve_token_with_address(tokens, chain_type, chain_id, target.asset)?,
                 }
             }
+            CampaignTarget::Odyssey(target) => ProcessedCampaignTargetPayload::Odyssey {
+                brand: target.brand,
+                strategy_id: target.strategy_id,
+                asset: resolve_token_with_address(tokens, chain_type, chain_id, target.asset)?,
+            },
         },
         ExtendedCampaignTarget::AmmPoolNetSwapVolume {
             pool_id,

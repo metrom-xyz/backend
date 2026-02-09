@@ -9,7 +9,8 @@ use serde::Deserialize;
 use crate::resolvers::{
     aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
     defillama::DefiLlamaResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver,
-    multisigs::MultisigsResolver, prices::PricesResolver, tokens::TokensResolver,
+    multisigs::MultisigsResolver, odyssey::OdysseyResolver, prices::PricesResolver,
+    tokens::TokensResolver,
 };
 
 #[derive(Deserialize)]
@@ -39,6 +40,7 @@ pub struct CachingConfig {
     pub aave_v3_collaterals_cache_duration_seconds: u64,
     pub aave_v3_usd_net_supplies_cache_duration_seconds: u64,
     pub token_usd_price_and_total_supply_cache_ttl: u64,
+    pub odyssey_strategy_assets_cache_ttl: u64,
 }
 
 #[derive(Deserialize)]
@@ -49,6 +51,7 @@ pub struct DataSourcesConfig {
     pub aave_v3s: HashMap<String, DataSourceConfig>,
     pub fungible_assets: Option<DataSourceConfig>,
     pub multisigs: Option<Vec<DataSourceConfig>>,
+    pub odysseys: HashMap<String, DataSourceConfig>,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +85,7 @@ pub struct Resolvers {
     pub aave_v3: AaveV3Resolver,
     pub tokens: TokensResolver,
     pub multisigs: MultisigsResolver,
+    pub odyssey: OdysseyResolver,
 }
 
 pub struct ChainCallContext {

@@ -5,6 +5,7 @@ mod empty;
 mod gmx_v1_liquidity;
 mod hold_fungible_asset;
 mod liquity_v2;
+mod odyssey;
 mod partner_actions;
 
 use std::sync::Arc;
@@ -147,6 +148,7 @@ pub async fn process_bundle(
         CampaignTarget::AaveV3BridgeAndSupply(target) => target.process((), context),
         CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => target.process((), context),
         CampaignTarget::HoldFungibleAsset(target) => target.process((), context),
+        CampaignTarget::Odyssey(target) => target.process((), context),
     }
     .await
     .with_context(|| format!("Could not process campaign with id {campaign_id}"))?;

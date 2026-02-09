@@ -11,7 +11,9 @@ use metrom_commons::db::DbConnectError;
 use crate::{
     db::{
         aave_v3_measurements::{
-            InsertableAaveV3CollateralMeasurement, InsertableAaveV3UsdNetSupplyMeasurement,
+            AaveV3CollateralMeasurement, InsertableAaveV3CollateralMeasurement,
+            InsertableAaveV3UsdNetSupplyMeasurement, InsertableOdysseyStrategyAssetMeasurement,
+            OdysseyStrategyAssetMeasurement,
         },
         liquity_v2_measurements::InsertableLiquityV2CollateralMeasurement,
     },
@@ -167,7 +169,7 @@ mockall::mock! {
             measurements: Vec<InsertableAaveV3UsdNetSupplyMeasurement>,
         ) -> anyhow::Result<()>;
 
-        pub async fn get_average_aave_v3_collateral_measurements_in_range(
+        pub async fn get_average_aave_v3_collateral_measurement_in_range(
             &self,
             chain_type: ChainType,
             chain_id: i32,
@@ -176,9 +178,9 @@ mockall::mock! {
             collateral: Address,
             from: NaiveDateTime,
             to: NaiveDateTime,
-        ) -> anyhow::Result<Option<(f64, f64)>>;
+        ) -> anyhow::Result<Option<AaveV3CollateralMeasurement>>;
 
-        pub async fn get_average_aave_v3_usd_net_supply_measurements_in_range(
+        pub async fn get_average_aave_v3_usd_net_supply_measurement_in_range(
             &self,
             chain_type: ChainType,
             chain_id: i32,
@@ -189,6 +191,25 @@ mockall::mock! {
             from: NaiveDateTime,
             to: NaiveDateTime,
         ) -> anyhow::Result<Option<f64>>;
+
+        pub async fn insert_odyssey_strategy_asset_measurements(
+            &self,
+            chain_type: ChainType,
+            chain_id: i32,
+            measured_at: NaiveDateTime,
+            measurements: Vec<InsertableOdysseyStrategyAssetMeasurement>,
+        ) -> anyhow::Result<()>;
+
+        pub async fn get_average_odyssey_strategy_asset_measurement_in_range(
+            &self,
+            chain_type: ChainType,
+            chain_id: i32,
+            brand: String,
+            strategy_id: i32,
+            asset: Address,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+        ) -> anyhow::Result<Option<OdysseyStrategyAssetMeasurement>>;
 
         // processable campaigns
 

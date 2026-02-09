@@ -24,8 +24,8 @@ use crate::{
     db::Db,
     resolvers::{
         aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
-        defillama::DefiLlamaResolver, multisigs::MultisigsResolver, prices::PricesResolver,
-        tokens::TokensResolver,
+        defillama::DefiLlamaResolver, multisigs::MultisigsResolver, odyssey::OdysseyResolver,
+        prices::PricesResolver, tokens::TokensResolver,
     },
     types::{CallContext, ChainCallContext, Config, Resolvers},
 };
@@ -60,6 +60,8 @@ pub async fn start() {
     );
     let token_usd_price_and_total_supply_cache_ttl =
         Duration::from_secs(config.caching.token_usd_price_and_total_supply_cache_ttl);
+    let odyssey_strategy_assets_cache_ttl =
+        Duration::from_secs(config.caching.odyssey_strategy_assets_cache_ttl);
 
     let coingecko_client = CoingeckoClient::new(config.coingecko_api_key)
         .expect("Could not instantiate Coingecko client");
@@ -123,6 +125,12 @@ pub async fn start() {
                 }
             }
 
+            for (brand, source) in chain_config.data_sources.odysseys {
+                data_sources_builder
+                    .with_odyssey(chain_type, chain_id, brand, source)
+                    .expect("Could not add Odyssey data source");
+            }
+
             let data_sources = Arc::new(data_sources_builder.build());
 
             let amm_resolver = AmmResolver::new(
@@ -177,6 +185,13 @@ pub async fn start() {
             let multisigs_resolver =
                 MultisigsResolver::new(chain_type, chain_id, db.clone(), data_sources.clone());
 
+            let odyssey_resolver = OdysseyResolver::new(
+                chain_type,
+                chain_id,
+                odyssey_strategy_assets_cache_ttl,
+                data_sources.clone(),
+            );
+
             call_context.entry(chain_type).or_default().insert(
                 chain_id,
                 ChainCallContext {
@@ -198,6 +213,7 @@ pub async fn start() {
                         aave_v3: aave_v3_resolver,
                         tokens: tokens_resolver,
                         multisigs: multisigs_resolver,
+                        odyssey: odyssey_resolver,
                     },
                 },
             );
@@ -355,6 +371,14 @@ pub async fn start() {
         .and(warp::body::json())
         .and_then(routes::multisigs::resolve);
 
+    let odyssey_strategy_assets_resolver = v1_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("odysseys" / "strategy-assets"))
+        .and(warp::body::json())
+        .and_then(routes::odyssey::strategy_assets::resolve);
+
     tracing::info!("Running server");
 
     warp::serve(
@@ -374,6 +398,7 @@ pub async fn start() {
             .or(latest_safe_blocks_resolver)
             .or(blocks_at_timestamp_resolver)
             .or(multisigs_resolver)
+            .or(odyssey_strategy_assets_resolver)
             .recover(handle_rejection)
             .with(trace_route()),
     )

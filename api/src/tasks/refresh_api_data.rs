@@ -11,7 +11,7 @@ use metrom_commons::{
     get_nested, nested_entry_or_default,
     types::{
         ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId,
-        campaign_target::CampaignTarget, specification::KpiGoal,
+        campaign_target::CampaignTarget, serde::SerdeNativeI32, specification::KpiGoal,
     },
 };
 use metrom_data_sources::humanize_u256;
@@ -52,6 +52,8 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
         aave_v3_usd_net_supplies: ByChainTypeAndId<
             HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>>,
         >,
+        odyssey_strategy_assets:
+            ByChainTypeAndId<HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>>>,
     }
 
     let mut selectors = ResolverSelectors::default();
@@ -171,6 +173,16 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                 )
                 .insert(target.asset);
             }
+            CampaignTarget::Odyssey(ref target) => {
+                nested_entry_or_default!(
+                    selectors.odyssey_strategy_assets,
+                    chain_type,
+                    chain_id,
+                    target.brand.clone(),
+                    SerdeNativeI32(target.strategy_id)
+                )
+                .insert(target.asset);
+            }
         }
     }
 
@@ -184,6 +196,7 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
         liquidities_by_addresses,
         aave_v3_collaterals,
         aave_v3_net_supplies,
+        odyssey_strategy_assets,
     ) = try_join!(
         params
             .resolver
@@ -227,6 +240,10 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
             .resolver
             .resolve_all_aave_v3_usd_net_supplies(selectors.aave_v3_usd_net_supplies)
             .map_err(|err| anyhow::anyhow!("Could not resolve Aave v3 USD net supplies: {err:?}")),
+        params
+            .resolver
+            .resolve_all_odyssey_strategy_assets(selectors.odyssey_strategy_assets)
+            .map_err(|err| anyhow::anyhow!("Could not resolve Odyssey strategy assets: {err:?}")),
     )?;
 
     let mut bundles = vec![];
@@ -458,6 +475,25 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                 ))?;
 
                 (asset.usd_total_supply, asset.usd_total_supply)
+            }
+            CampaignTarget::Odyssey(ref target) => {
+                let strategy_asset = get_nested!(
+                    odyssey_strategy_assets,
+                    chain_type,
+                    chain_id,
+                    target.brand,
+                    SerdeNativeI32(target.strategy_id),
+                    target.asset
+                )
+                .with_context(|| format!(
+                    "Missing resolved Odyssey strategy asset with address {} for strategy {} and brand {} in chain with type {} and id {}",
+                    target.asset, target.strategy_id, target.brand, chain_type, chain_id
+                ))?;
+
+                (
+                    strategy_asset.usd_total_deposited,
+                    strategy_asset.usd_total_deposited,
+                )
             }
         };
 

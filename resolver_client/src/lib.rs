@@ -12,10 +12,10 @@ use metrom_commons::{
     types::{
         BlockNumberAndTimestamp, ByChainTypeAndId, address::Address, amm::Amm,
         amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType,
-        chain_type::ChainType,
+        chain_type::ChainType, serde::SerdeNativeI32,
     },
 };
-use metrom_resolver_commons::{ResolveAmmPoolsQuery, ResolveTokensQuery};
+use metrom_resolver_commons::{OdysseyStrategyAsset, ResolveAmmPoolsQuery, ResolveTokensQuery};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use thiserror::Error;
 
@@ -1021,6 +1021,49 @@ impl ResolverClient {
             None::<()>,
         )
         .await
+    }
+
+    pub async fn resolve_all_odyssey_strategy_assets(
+        &self,
+        selector: ByChainTypeAndId<HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>>>,
+    ) -> Result<
+        ByChainTypeAndId<
+            HashMap<String, HashMap<SerdeNativeI32, HashMap<Address, OdysseyStrategyAsset>>>,
+        >,
+        ResolveError,
+    > {
+        self.resolve_multiple("odysseys/strategy-assets", selector, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_odyssey_strategy_assets_in_chain_for_brand_and_strategy_id(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: String,
+        strategy_id: i32,
+        assets: HashSet<Address>,
+    ) -> Result<HashMap<Address, OdysseyStrategyAsset>, ResolveError> {
+        let strategy_id = SerdeNativeI32(strategy_id);
+
+        let mut strategies = HashMap::new();
+        strategies.insert(strategy_id, assets);
+
+        let mut brands: HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>> = HashMap::new();
+        brands.insert(brand.clone(), strategies);
+
+        self.resolve_single::<_, HashMap<String, HashMap<SerdeNativeI32, HashMap<Address, OdysseyStrategyAsset>>>, ()>(
+            "odysseys/strategy-assets",
+            chain_type,
+            chain_id,
+            brands,
+            None::<()>,
+        )
+        .await?
+        .remove(&brand)
+        .ok_or(ResolveError::Missing)?
+        .remove(&strategy_id)
+        .ok_or(ResolveError::Missing)
     }
 
     pub async fn resolve_latest_safe_block(

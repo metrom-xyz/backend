@@ -322,8 +322,8 @@ async fn reached_goal_percentage(
             lower_usd_target,
             upper_usd_target,
         } => {
-            let average_measurements = db
-                .get_average_aave_v3_collateral_measurements_in_range(
+            let average_measurement = db
+                .get_average_aave_v3_collateral_measurement_in_range(
                     chain_type,
                     chain_id,
                     brand,
@@ -334,11 +334,11 @@ async fn reached_goal_percentage(
                 )
                 .await?;
 
-            if let Some((average_supply, average_debt)) = average_measurements {
+            if let Some(average_measurement) = average_measurement {
                 let total_range = upper_usd_target - lower_usd_target;
                 let measurement = match action {
-                    AaveV3Action::Supply => average_supply,
-                    AaveV3Action::Borrow => average_debt,
+                    AaveV3Action::Supply => average_measurement.usd_supply,
+                    AaveV3Action::Borrow => average_measurement.usd_debt,
                 };
                 let reached_range = measurement - lower_usd_target;
                 reached_range / total_range

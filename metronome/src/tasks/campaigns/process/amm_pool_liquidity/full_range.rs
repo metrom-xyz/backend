@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use alloy::primitives::{I256, U256};
 use anyhow::Context;
@@ -16,6 +16,7 @@ use metrom_data_sources::traits::{
 use metrom_resolver_client::ResolverClient;
 
 use crate::{
+    constants::DURATION_7_MINUTES_AND_A_HALF_SECONDS,
     tasks::campaigns::process::{
         DistributionPeriod, ProcessedWhitelistAndBlacklist,
         distributor::{Distributor, ProcessedKpi},
@@ -31,8 +32,6 @@ use crate::{
 use crate::db::Db;
 
 use super::process_kpi;
-
-const DURATION_7_MINUTES_AND_A_HALF_SECONDS: Duration = Duration::from_secs(450);
 
 impl DistributablePosition<AmmPoolLiquidityTarget, 1> for BaseWeightedPosition {
     fn weights(
