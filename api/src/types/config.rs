@@ -46,6 +46,11 @@ pub struct TurtleConfig {
 }
 
 #[derive(Deserialize)]
+pub struct YieldSeekerConfig {
+    pub cache_ttl_seconds: u64,
+}
+
+#[derive(Deserialize)]
 pub struct Config {
     pub dbs: DbConfigs,
     pub resolver_endpoint: String,
@@ -53,5 +58,6 @@ pub struct Config {
     pub schedules: SchedulesConfig,
     pub chains: ByChainTypeAndId<ChainConfig>,
     pub turtle: Option<TurtleConfig>,
+    pub yield_seeker: Option<YieldSeekerConfig>,
     pub projects: Vec<String>,
 }

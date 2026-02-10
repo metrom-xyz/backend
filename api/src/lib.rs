@@ -21,7 +21,7 @@ use utoipa_swagger_ui::Config as SwaggerUiConfig;
 use warp::Filter;
 
 use crate::{
-    clients::turtle::TurtleApiClient,
+    clients::{turtle::TurtleApiClient, yield_seeker::YieldSeekerApiClient},
     db::Db,
     types::{
         call_context::{CallContext, ChainContext},
@@ -97,10 +97,21 @@ pub async fn start() {
         None
     };
 
+    let yield_seeker = if let Some(yield_seeker) = config.yield_seeker {
+        Some(
+            YieldSeekerApiClient::new(Duration::from_secs(yield_seeker.cache_ttl_seconds))
+                .map(Arc::new)
+                .expect("Could not instantiate YieldSeeker client"),
+        )
+    } else {
+        None
+    };
+
     let call_context = Arc::new(CallContext {
         db: db.clone(),
         resolver: resolver.clone(),
         turtle,
+        yield_seeker,
         projects: config.projects,
         chain_context,
     });

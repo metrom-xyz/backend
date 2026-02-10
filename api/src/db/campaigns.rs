@@ -147,6 +147,7 @@ pub enum ExtendedCampaignTarget {
         deposit_fee: Option<f64>,
         withdrawal_fee: Option<f64>,
     },
+    YieldSeeker,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]

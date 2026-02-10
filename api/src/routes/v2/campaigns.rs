@@ -150,6 +150,7 @@ pub enum ProcessedCampaignTargetPayload {
         /// The opportunity's withdrawal fee
         withdrawal_fee: Option<f64>,
     },
+    YieldSeeker,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -342,6 +343,25 @@ pub async fn get_campaign(
             "Could not find Turtle campaign by id {}",
             id.clone()
         )
+    } else if id.starts_with("yield-seeker") {
+        let yield_seeker = unwrap_or_api_error!(
+            call_context.yield_seeker.as_ref(),
+            StatusCode::BAD_REQUEST,
+            "No YieldSeeker client in call context while trying to resolve YieldSeeker campaign with id {}",
+            id.clone()
+        );
+        let maybe_campaign = unwrap_or_api_error!(
+            yield_seeker.fetch_campaign_by_id(id.clone()).await,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not resolve YieldSeeker campaign by id {}",
+            id.clone()
+        );
+        unwrap_or_api_error!(
+            maybe_campaign,
+            StatusCode::NOT_FOUND,
+            "Could not find YieldSeeker campaign by id {}",
+            id.clone()
+        )
     } else {
         unwrap_or_api_error!(
             call_context
@@ -450,6 +470,7 @@ pub async fn process_campaigns(
                     .insert(*token_address);
             }
             ExtendedCampaignTarget::Turtle { .. } => {}
+            ExtendedCampaignTarget::YieldSeeker { .. } => {}
         };
     }
 
@@ -669,6 +690,7 @@ fn process_target(
             deposit_fee,
             withdrawal_fee,
         },
+        ExtendedCampaignTarget::YieldSeeker => ProcessedCampaignTargetPayload::YieldSeeker,
     };
 
     Ok(ProcessedCampaignTarget {

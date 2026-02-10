@@ -58,6 +58,15 @@ pub async fn get_projects(call_context: Arc<CallContext>) -> Result<impl Reply, 
         vec![]
     };
 
+    if let Some(ref yield_seeker) = call_context.yield_seeker {
+        match yield_seeker.fetch_projects().await {
+            Ok(ys_projects) => projects.extend(ys_projects),
+            Err(err) => {
+                tracing::warn!("Could not count YieldSeeker campaigns, skipping: {err:?}");
+            }
+        }
+    }
+
     let mut futures = FuturesUnordered::<_>::new();
     for project in &call_context.projects {
         futures.push(

@@ -187,11 +187,18 @@ pub async fn get_reward_campaigns(
     )];
 
     if campaign_ids.is_none()
-        && protocols.is_none_or(|protocols| protocols.contains(&"turtle".into()))
+        && protocols
+            .as_ref()
+            .is_none_or(|protocols| protocols.contains(&"turtle".into()))
         && let Some(ref turtle) = call_context.turtle
     {
         match turtle
-            .fetch_opportunities_as_campaigns(chain_types, chain_ids, statuses, tvl_range)
+            .fetch_opportunities_as_campaigns(
+                chain_types.clone(),
+                chain_ids.clone(),
+                statuses.clone(),
+                tvl_range,
+            )
             .await
         {
             Ok(turtle_campaigns) => {
@@ -199,6 +206,25 @@ pub async fn get_reward_campaigns(
             }
             Err(err) => {
                 tracing::warn!("Could not fetch Turtle campaigns, ignoring them: {err:?}");
+            }
+        }
+    }
+
+    if campaign_ids.is_none()
+        && protocols
+            .as_ref()
+            .is_none_or(|protocols| protocols.contains(&"yield-seeker".into()))
+        && let Some(ref yield_seeker) = call_context.yield_seeker
+    {
+        match yield_seeker
+            .fetch_campaigns(chain_types, chain_ids, statuses, tvl_range)
+            .await
+        {
+            Ok(ys_campaigns) => {
+                campaigns.push(ys_campaigns);
+            }
+            Err(err) => {
+                tracing::warn!("Could not fetch YieldSeeker campaigns, ignoring them: {err:?}");
             }
         }
     }
