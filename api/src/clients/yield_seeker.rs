@@ -63,7 +63,7 @@ impl YieldSeekerApiClient {
             snapshotted_at: None,
             target: ExtendedCampaignTarget::YieldSeeker,
             distributables: None,
-            apr: Some(response.apr.0),
+            apr: Some(response.apr.0 * 100.0),
             usd_tvl: Some(response.tvl.0),
             specification: None,
             accounts_incentivized: None,
