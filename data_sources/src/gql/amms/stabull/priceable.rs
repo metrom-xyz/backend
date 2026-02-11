@@ -435,7 +435,7 @@ fn convert_priceable_amm_pool(
         id: pool.id.0.into(),
         tokens: vec![
             convert_subgraph_token(pool.token0, pool.token0_tvl.0, 1.0)?,
-            convert_subgraph_token(pool.token1, pool.token1_tvl.0, pool.price.0)?,
+            convert_subgraph_token(pool.token1, pool.token1_tvl.0, 1.0 / pool.price.0)?,
         ],
         fee: None,
     })
