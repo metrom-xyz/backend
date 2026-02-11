@@ -21,6 +21,7 @@ pub enum Amm {
     Lithos,
     Hyperion,
     Thala,
+    Stabull,
 }
 
 #[derive(Error, Debug)]
@@ -47,6 +48,7 @@ impl FromStr for Amm {
             "lithos" => Ok(Self::Lithos),
             "hyperion" => Ok(Self::Hyperion),
             "thala" => Ok(Self::Thala),
+            "stabull" => Ok(Self::Stabull),
             _ => Err(AmmFromStringError::Invalid(value.to_string())),
         }
     }
@@ -68,6 +70,7 @@ impl Display for Amm {
             Amm::Lithos => write!(f, "lithos"),
             Amm::Hyperion => write!(f, "hyperion"),
             Amm::Thala => write!(f, "thala"),
+            Amm::Stabull => write!(f, "stabull"),
         }
     }
 }

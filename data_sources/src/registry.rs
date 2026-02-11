@@ -38,6 +38,7 @@ use crate::{
             lithos::{LithosPriceableSubgraphClient, LithosSubgraphClient},
             nuri::{NuriPriceableSubgraphClient, NuriSubgraphClient},
             pancake_v3::{PancakeV3PriceableSubgraphClient, PancakeV3SubgraphClient},
+            stabull::{StabullPriceableSubgraphClient, StabullSubgraphClient},
             swaps::SwapsSubgraphClient,
             uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
             velodrome::{VelodromePriceableSubgraphClient, VelodromeSubgraphClient},
@@ -113,6 +114,7 @@ pub enum AugmentedAmm {
     Lithos,
     Hyperion,
     Thala,
+    Stabull,
 }
 
 impl Display for AugmentedAmm {
@@ -131,6 +133,7 @@ impl Display for AugmentedAmm {
             Self::Lithos { .. } => write!(f, "lithos"),
             Self::Hyperion { .. } => write!(f, "hyperion"),
             Self::Thala { .. } => write!(f, "thala"),
+            Self::Stabull { .. } => write!(f, "stabull"),
         }
     }
 }
@@ -543,6 +546,23 @@ impl DataSourcesRegistryBuilder {
                             )
                             .await?,
                         ),
+                    );
+                }
+            }
+            AugmentedAmm::Stabull => {
+                let url = extract_api_url_from_data_source(source.source)?;
+                dexes.processable.full_range_liquidity.insert(
+                    dex.clone(),
+                    Box::new(StabullSubgraphClient::new(url.clone())?),
+                );
+                if let Some(config) = source.priceable {
+                    dexes.priceable.insert(
+                        dex.clone(),
+                        Box::new(StabullPriceableSubgraphClient::new(
+                            dex,
+                            url,
+                            config.supports_get_all_pools_with_tvl,
+                        )?),
                     );
                 }
             }

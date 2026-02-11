@@ -74,4 +74,8 @@ fn main() {
     cynic_codegen::register_schema("odyssey-subgraph")
         .from_sdl_file("gql-schemas/odyssey.graphql")
         .unwrap();
+
+    cynic_codegen::register_schema("stabull-amm-subgraph")
+        .from_sdl_file("gql-schemas/amms/stabull.graphql")
+        .unwrap();
 }

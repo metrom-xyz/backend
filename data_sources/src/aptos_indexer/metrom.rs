@@ -217,7 +217,10 @@ impl MetromDataSource for MetromAptosIndexerClient {
             .get()
             .await?
             .query_typed(
-                "SELECT \"address\", minimum_rate FROM whitelisted_reward_tokens WHERE chain_id = $1",
+                "SELECT \"address\", minimum_rate
+                FROM whitelisted_reward_tokens
+                WHERE chain_id = $1
+                AND minimum_rate > 0",
                 &[(&self.chain_id, Type::INT4)],
             )
             .await

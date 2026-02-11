@@ -59,7 +59,9 @@ impl CampaignProcessor<()> for AmmPoolLiquidityTarget {
             | Amm::Thala => self.process(ConcentratedAmmPoolLiquidityMarker, context),
             Amm::Carbon => self.process(CarbonAmmPoolLiquidityMarker, context),
             Amm::Nuri | Amm::Velodrome => self.process(MixedAmmPoolLiquidityMarker, context),
-            Amm::BalancerV3 | Amm::Lithos => self.process(FullRangeAmmPoolLiquidityMarker, context),
+            Amm::BalancerV3 | Amm::Lithos | Amm::Stabull => {
+                self.process(FullRangeAmmPoolLiquidityMarker, context)
+            }
             Amm::Curve => anyhow::bail!("AMM Curve not supported"),
         }
         .await
