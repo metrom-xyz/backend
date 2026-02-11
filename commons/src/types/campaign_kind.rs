@@ -16,6 +16,7 @@ pub enum CampaignKind {
     AaveV3BridgeAndSupply = 9,
     JumperWhitelistedAmmPoolLiquidity = 10,
     HoldFungibleAsset = 11,
+    Odyssey = 12,
 }
 
 impl<'a> FromSql<'a> for CampaignKind {

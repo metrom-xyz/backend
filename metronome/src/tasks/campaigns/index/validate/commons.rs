@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use alloy::primitives::{U256, ruint};
 use anyhow::Context;
@@ -11,6 +11,7 @@ use metrom_commons::{
         amm_pool_liquidity_type::AmmPoolLiquidityType,
         campaign_target::{
             AaveV3BridgeAndSupplyTarget, AmmPoolLiquidityTarget, HoldFungibleAssetTarget,
+            OdysseyTarget,
         },
         chain_type::ChainType,
         specification::Specification,
@@ -174,4 +175,51 @@ pub async fn validate_hold_fungible_asset_target(
         })?;
 
     Ok(HoldFungibleAssetTarget { asset })
+}
+
+pub async fn validate_odyssey_target(
+    chain_type: ChainType,
+    chain_id: i32,
+    data_sources_registry: Arc<DataSourcesRegistry>,
+    resolver_client: Arc<ResolverClient>,
+    brand: String,
+    strategy_id: i32,
+    asset: Address,
+) -> anyhow::Result<OdysseyTarget> {
+    data_sources_registry
+        .try_get_odyssey(chain_type, chain_id, &brand)
+        .with_context(|| {
+            format!(
+                "No registered Odyssey data source for chain with type {chain_type} and id {chain_id} and brand {brand}"
+            )
+        })?;
+
+    let mut assets = HashSet::new();
+    assets.insert(asset);
+    let resolved = resolver_client
+        .resolve_odyssey_strategy_assets_in_chain_for_brand_and_strategy_id(
+            chain_type,
+            chain_id,
+            brand.clone(),
+            strategy_id,
+            assets,
+        )
+        .await
+        .with_context(|| {
+            format!(
+                "Could not resolve asset {asset} in chain with type {chain_type} and id {chain_id}"
+            )
+        })?;
+
+    if !resolved.contains_key(&asset) {
+        anyhow::bail!(
+            "Could not resolve asset {asset} for Odyssey instance with brand {brand} in chain with type {chain_type} and id {chain_id}"
+        )
+    }
+
+    Ok(OdysseyTarget {
+        brand,
+        strategy_id,
+        asset,
+    })
 }

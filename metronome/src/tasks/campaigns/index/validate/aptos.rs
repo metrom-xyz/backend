@@ -35,7 +35,8 @@ pub async fn extract_target(
         CampaignKind::LiquityV2Debt
         | CampaignKind::LiquityV2StabilityPool
         | CampaignKind::GmxV1Liquidity
-        | CampaignKind::JumperWhitelistedAmmPoolLiquidity => {
+        | CampaignKind::JumperWhitelistedAmmPoolLiquidity
+        | CampaignKind::Odyssey => {
             anyhow::bail!("Target decoding for campaign with type {kind} is not supported on Aptos")
         }
         CampaignKind::AmmPoolLiquidity => CampaignTarget::AmmPoolLiquidity(

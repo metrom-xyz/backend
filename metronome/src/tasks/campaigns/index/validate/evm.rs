@@ -10,6 +10,7 @@ use metrom_commons::types::{
     campaign_target::{
         AaveV3BridgeAndSupplyTarget, AaveV3NetSupplyTarget, AaveV3Target, AmmPoolLiquidityTarget,
         CampaignTarget, EmptyTarget, GmxV1Target, HoldFungibleAssetTarget, LiquityV2Target,
+        OdysseyTarget,
     },
     chain_type::ChainType,
     specification::Specification,
@@ -19,7 +20,7 @@ use metrom_resolver_client::ResolverClient;
 
 use crate::tasks::campaigns::index::validate::commons::{
     validate_aave_v3_bridge_and_supply_data, validate_aave_v3_data,
-    validate_amm_pool_liquidity_data, validate_hold_fungible_asset_target,
+    validate_amm_pool_liquidity_data, validate_hold_fungible_asset_target, validate_odyssey_target,
 };
 
 alloy::sol! {
@@ -62,6 +63,12 @@ alloy::sol! {
     }
 
     struct HoldFungibleAssetData {
+        address asset_address;
+    }
+
+    struct OdysseyData {
+        bytes32 brand;
+        int32 strategy_id;
         address asset_address;
     }
 }
@@ -147,6 +154,16 @@ pub async fn extract_target(
             )
             .await
             .context("Could not validate hold fungible asset campaign")?,
+        ),
+        CampaignKind::Odyssey => CampaignTarget::Odyssey(
+            validate_odyssey_campaign(
+                chain_id,
+                data_sources_registry.clone(),
+                resolver_client.clone(),
+                data,
+            )
+            .await
+            .context("Could not validate Odyssey campaign")?,
         ),
     })
 }
@@ -368,6 +385,30 @@ async fn validate_hold_fungible_asset_campaign(
     )
     .await
     .context("Could not validate hold fungible asset data")
+}
+
+async fn validate_odyssey_campaign(
+    chain_id: i32,
+    data_sources_registry: Arc<DataSourcesRegistry>,
+    resolver_client: Arc<ResolverClient>,
+    data: &Bytes,
+) -> anyhow::Result<OdysseyTarget> {
+    let data = OdysseyData::abi_decode_params_validate(data).context("Could not decode data")?;
+
+    validate_odyssey_target(
+        ChainType::Evm,
+        chain_id,
+        data_sources_registry.clone(),
+        resolver_client.clone(),
+        str::from_utf8(&data.brand.0)
+            .context("Could not decode brand from raw bytes to UTF-8")?
+            .trim_end_matches('\0')
+            .into(),
+        data.strategy_id,
+        data.asset_address.into(),
+    )
+    .await
+    .context("Could not validate Odyssey data")
 }
 
 #[cfg(test)]
