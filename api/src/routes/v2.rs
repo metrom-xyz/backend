@@ -207,7 +207,9 @@ pub fn get_routes(
 
     let get_odyssey_assets = v2_filter
         .clone()
-        .and(warp::path!("odyssey" / ChainType / i32 / String / i32))
+        .and(warp::path!(
+            "odyssey" / ChainType / i32 / String / i32 / "assets"
+        ))
         .and_then(odyssey::get_assets);
 
     get_reward_campaigns
