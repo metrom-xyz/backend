@@ -313,17 +313,6 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
             .await
     }
 
-    async fn fetch_supply_updates_in_range(
-        &self,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-        market: Address,
-        collateral: Address,
-    ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>> {
-        self.fetch_updates_in_range(from, to, market, collateral, false)
-            .await
-    }
-
     async fn fetch_debt_positions_at_block(
         &self,
         block_number: i64,
@@ -331,17 +320,6 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
         collateral: Address,
     ) -> anyhow::Result<BaseWeightedPositions> {
         self.fetch_positions_at_block(block_number, market, collateral, true)
-            .await
-    }
-
-    async fn fetch_debt_updates_in_range(
-        &self,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-        market: Address,
-        collateral: Address,
-    ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>> {
-        self.fetch_updates_in_range(from, to, market, collateral, true)
             .await
     }
 
@@ -359,67 +337,6 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
             blacklisted_cross_borrow_collaterals,
         )
         .await
-    }
-
-    async fn fetch_updates_in_range(
-        &self,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-        market: Address,
-        collateral: Address,
-    ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>> {
-        let rows = self
-            .pool
-            .get()
-            .await?
-            .query_typed(
-                "SELECT
-                    id,
-                    position_id,
-                    \"timestamp\",
-                    account,
-                    delta,
-                    debt
-                FROM liquidity_changes
-                WHERE chain_id = $1
-                    AND reserve_pool = $2
-                    AND reserve_token = $3
-                    AND timestamp > $4
-                    AND timestamp <= $5",
-                &[
-                    (&self.chain_id, Type::INT4),
-                    (&market, Type::BYTEA),
-                    (&collateral, Type::BYTEA),
-                    (&from, Type::TIMESTAMP),
-                    (&to, Type::TIMESTAMP),
-                ],
-            )
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not fetch liquidity updates in chain with id {} in range {} to {}",
-                    self.chain_id, from, to
-                )
-            })?;
-
-        let mut updates = vec![];
-        for row in rows {
-            let id: Vec<u8> = row.try_get("id")?;
-            let position_id: Vec<u8> = row.try_get("position_id")?;
-
-            updates.push(Update {
-                id: id.into(),
-                timestamp: row.try_get("timestamp")?,
-                event: AaveV3UpdateEvent::LiquidityChange {
-                    position_id: position_id.into(),
-                    owner: row.try_get("account")?,
-                    delta: row.try_get("delta")?,
-                    debt: row.try_get("debt")?,
-                },
-            });
-        }
-
-        Ok(sort_updates_by_id_asc(updates)?)
     }
 
     async fn fetch_collaterals(
@@ -514,5 +431,92 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
             blacklisted_cross_borrow_collaterals,
         )
         .await
+    }
+
+    fn supports_fetch_updates_in_range(&self) -> bool {
+        true
+    }
+
+    async fn fetch_supply_updates_in_range(
+        &self,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+        market: Address,
+        collateral: Address,
+    ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>> {
+        self.fetch_updates_in_range(from, to, market, collateral, false)
+            .await
+    }
+
+    async fn fetch_debt_updates_in_range(
+        &self,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+        market: Address,
+        collateral: Address,
+    ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>> {
+        self.fetch_updates_in_range(from, to, market, collateral, true)
+            .await
+    }
+
+    async fn fetch_updates_in_range(
+        &self,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+        market: Address,
+        collateral: Address,
+    ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>> {
+        let rows = self
+            .pool
+            .get()
+            .await?
+            .query_typed(
+                "SELECT
+                    id,
+                    position_id,
+                    \"timestamp\",
+                    account,
+                    delta,
+                    debt
+                FROM liquidity_changes
+                WHERE chain_id = $1
+                    AND reserve_pool = $2
+                    AND reserve_token = $3
+                    AND timestamp > $4
+                    AND timestamp <= $5",
+                &[
+                    (&self.chain_id, Type::INT4),
+                    (&market, Type::BYTEA),
+                    (&collateral, Type::BYTEA),
+                    (&from, Type::TIMESTAMP),
+                    (&to, Type::TIMESTAMP),
+                ],
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not fetch liquidity updates in chain with id {} in range {} to {}",
+                    self.chain_id, from, to
+                )
+            })?;
+
+        let mut updates = vec![];
+        for row in rows {
+            let id: Vec<u8> = row.try_get("id")?;
+            let position_id: Vec<u8> = row.try_get("position_id")?;
+
+            updates.push(Update {
+                id: id.into(),
+                timestamp: row.try_get("timestamp")?,
+                event: AaveV3UpdateEvent::LiquidityChange {
+                    position_id: position_id.into(),
+                    owner: row.try_get("account")?,
+                    delta: row.try_get("delta")?,
+                    debt: row.try_get("debt")?,
+                },
+            });
+        }
+
+        Ok(sort_updates_by_id_asc(updates)?)
     }
 }

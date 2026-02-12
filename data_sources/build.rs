@@ -78,4 +78,8 @@ fn main() {
     cynic_codegen::register_schema("stabull-amm-subgraph")
         .from_sdl_file("gql-schemas/amms/stabull.graphql")
         .unwrap();
+
+    cynic_codegen::register_schema("aave-v3-subgraph")
+        .from_sdl_file("gql-schemas/aave-v3.graphql")
+        .unwrap();
 }

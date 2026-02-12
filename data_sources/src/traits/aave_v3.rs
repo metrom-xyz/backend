@@ -40,28 +40,12 @@ pub trait AaveV3DataSource: DataSource {
         collateral: Address,
     ) -> anyhow::Result<BaseWeightedPositions>;
 
-    async fn fetch_supply_updates_in_range(
-        &self,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-        market: Address,
-        collateral: Address,
-    ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
-
     async fn fetch_debt_positions_at_block(
         &self,
         block_number: i64,
         market: Address,
         collateral: Address,
     ) -> anyhow::Result<BaseWeightedPositions>;
-
-    async fn fetch_debt_updates_in_range(
-        &self,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-        market: Address,
-        collateral: Address,
-    ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
 
     async fn fetch_net_positions_at_block(
         &self,
@@ -70,14 +54,6 @@ pub trait AaveV3DataSource: DataSource {
         collateral: Address,
         blacklisted_cross_borrow_collaterals: HashSet<Address>,
     ) -> anyhow::Result<HashMap<Address, AaaveV3NetPosition>>;
-
-    async fn fetch_updates_in_range(
-        &self,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-        market: Address,
-        collateral: Address,
-    ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
 
     async fn fetch_collaterals(
         &self,
@@ -91,6 +67,32 @@ pub trait AaveV3DataSource: DataSource {
         collateral: Address,
         blacklisted_cross_borrow_collaterals: HashSet<Address>,
     ) -> anyhow::Result<HashMap<Address, AaaveV3NetPosition>>;
+
+    fn supports_fetch_updates_in_range(&self) -> bool;
+
+    async fn fetch_supply_updates_in_range(
+        &self,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+        market: Address,
+        collateral: Address,
+    ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
+
+    async fn fetch_debt_updates_in_range(
+        &self,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+        market: Address,
+        collateral: Address,
+    ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
+
+    async fn fetch_updates_in_range(
+        &self,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+        market: Address,
+        collateral: Address,
+    ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
 }
 
 mockall::mock! {
@@ -105,28 +107,12 @@ mockall::mock! {
             collateral: Address,
         ) -> anyhow::Result<BaseWeightedPositions>;
 
-        async fn fetch_supply_updates_in_range(
-            &self,
-            from: NaiveDateTime,
-            to: NaiveDateTime,
-            market: Address,
-            collateral: Address,
-        ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
-
         async fn fetch_debt_positions_at_block(
             &self,
             block_number: i64,
             market: Address,
             collateral: Address,
         ) -> anyhow::Result<BaseWeightedPositions>;
-
-        async fn fetch_debt_updates_in_range(
-            &self,
-            from: NaiveDateTime,
-            to: NaiveDateTime,
-            market: Address,
-            collateral: Address,
-        ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
 
         async fn fetch_net_positions_at_block(
             &self,
@@ -135,14 +121,6 @@ mockall::mock! {
             collateral: Address,
             blacklisted_cross_borrow_collaterals: HashSet<Address>,
         ) -> anyhow::Result<HashMap<Address, AaaveV3NetPosition>>;
-
-        async fn fetch_updates_in_range(
-            &self,
-            from: NaiveDateTime,
-            to: NaiveDateTime,
-            market: Address,
-            collateral: Address,
-        ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
 
         async fn fetch_collaterals(
             &self,
@@ -156,6 +134,32 @@ mockall::mock! {
             collateral: Address,
             blacklisted_cross_borrow_collaterals: HashSet<Address>,
         ) -> anyhow::Result<HashMap<Address, AaaveV3NetPosition>>;
+
+        fn supports_fetch_updates_in_range(&self) -> bool;
+
+        async fn fetch_supply_updates_in_range(
+            &self,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+            market: Address,
+            collateral: Address,
+        ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
+
+        async fn fetch_debt_updates_in_range(
+            &self,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+            market: Address,
+            collateral: Address,
+        ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
+
+        async fn fetch_updates_in_range(
+            &self,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+            market: Address,
+            collateral: Address,
+        ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
     }
 
     #[async_trait::async_trait]

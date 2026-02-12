@@ -1,3 +1,4 @@
+pub mod aave_v3;
 pub mod alms;
 pub mod amms;
 pub mod aptos_indexer_api;
@@ -75,6 +76,9 @@ pub mod odyssey_subgraph_schema {}
 #[cynic::schema("stabull-amm-subgraph")]
 pub mod stabull_amm_subgraph_schema {}
 
+#[cynic::schema("aave-v3-subgraph")]
+pub mod aave_v3_subgraph_schema {}
+
 #[macro_export]
 macro_rules! impl_subgraph_scalars {
     ($($mod:ident),*) => {
@@ -109,6 +113,7 @@ impl_subgraph_scalars!(balancer_v3_gauges_amm_subgraph_schema);
 impl_subgraph_scalars!(lithos_amm_subgraph_schema);
 impl_subgraph_scalars!(odyssey_subgraph_schema);
 impl_subgraph_scalars!(stabull_amm_subgraph_schema);
+impl_subgraph_scalars!(aave_v3_subgraph_schema);
 
 cynic::impl_scalar!(u64, aptos_indexer_api_schema::numeric);
 cynic::impl_scalar!(SerdeU256Native, aptos_indexer_api_schema::numeric);

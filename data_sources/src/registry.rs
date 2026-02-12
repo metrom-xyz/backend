@@ -22,6 +22,7 @@ use crate::{
     blockscout::BlockscoutApiClient,
     clients::gql::GqlClientError,
     gql::{
+        aave_v3::AaveV3SubgraphClient,
         alms::{ichi::IchiSubgraphClient, steer::SteerSubgraphClient},
         amms::{
             algebra_integral::{
@@ -674,9 +675,7 @@ impl DataSourcesRegistryBuilder {
                         )
                         .await?,
                     ),
-                    DataSourceConfig::Api { .. } => {
-                        return Err(DataSourcesRegistryBuilderError::Unsupported);
-                    }
+                    DataSourceConfig::Api { url, .. } => Box::new(AaveV3SubgraphClient::new(url)?),
                 },
             );
 
