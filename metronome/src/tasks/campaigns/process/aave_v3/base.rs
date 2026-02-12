@@ -12,9 +12,14 @@ use metrom_commons::{
         specification::{KpiGoal, Specification},
     },
 };
-use metrom_data_sources::traits::{Update, aave_v3::AaveV3UpdateEvent};
+use metrom_data_sources::traits::{
+    Update,
+    aave_v3::{AaveV3DataSource, AaveV3UpdateEvent},
+};
+use metrom_resolver_client::ResolverClient;
 
 use crate::{
+    constants::DURATION_7_MINUTES_AND_A_HALF_SECONDS,
     tasks::campaigns::process::{
         ProcessedWhitelistAndBlacklist,
         distributor::{Distributor, ProcessedKpi},
@@ -156,41 +161,9 @@ impl CampaignProcessor<AaveV3Action> for AaveV3Target {
         enforce_data_source_ready(data_source, distribution_period.to, "Aave v3", &self.brand)
             .await?;
 
-        let positions: Positions<BaseWeightedPosition> =
-            if !distribution_period.needs_initialization {
-                db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
-                    .await?
-                    .into()
-            } else {
-                let campaign_activation_block = resolver_client
-                    .resolve_block_at(chain_type, chain_id, campaign.from)
-                    .await?;
-
-                let positions = match action_selector {
-                    AaveV3Action::Supply => {
-                        data_source
-                            .fetch_supply_positions_at_block(
-                                campaign_activation_block.number,
-                                self.market,
-                                self.collateral,
-                            )
-                            .await?
-                    }
-                    AaveV3Action::Borrow => {
-                        data_source
-                            .fetch_debt_positions_at_block(
-                                campaign_activation_block.number,
-                                self.market,
-                                self.collateral,
-                            )
-                            .await?
-                    }
-                };
-
-                campaign.updated_at = Some(campaign.from);
-
-                positions
-            };
+        if distribution_period.needs_initialization {
+            campaign.updated_at = Some(campaign.from);
+        };
 
         let market_address = self.market;
         let collateral_address = self.collateral;
@@ -217,40 +190,207 @@ impl CampaignProcessor<AaveV3Action> for AaveV3Target {
             additional_blacklist.clone(),
         );
 
-        let mut processor = Processor::new(
-            chain_type,
-            campaign,
-            self,
-            distribution_period,
-            positions,
-            Some(processed_kpi),
-            whitelist,
-            blacklist,
-        )
-        .await?;
+        let campaign_id = campaign.id;
 
-        let updates = match action_selector {
-            AaveV3Action::Borrow => data_source.fetch_debt_updates_in_range(
-                distribution_period.from,
-                distribution_period.to,
-                market_address,
-                collateral_address,
-            ),
-            AaveV3Action::Supply => data_source.fetch_supply_updates_in_range(
-                distribution_period.from,
-                distribution_period.to,
-                market_address,
-                collateral_address,
-            ),
+        if data_source.supports_fetch_updates_in_range() {
+            process_events_campaign(
+                chain_type,
+                chain_id,
+                data_source,
+                db,
+                resolver_client,
+                distribution_period,
+                self,
+                campaign,
+                processed_kpi,
+                whitelist,
+                blacklist,
+                action_selector,
+            )
+            .await
+            .with_context(|| {
+                format!("Could not process realtime events campaign with id {campaign_id}")
+            })
+        } else {
+            process_no_events_campaign(
+                chain_type,
+                chain_id,
+                data_source,
+                resolver_client,
+                distribution_period,
+                self,
+                campaign,
+                processed_kpi,
+                whitelist,
+                blacklist,
+                action_selector,
+            )
+            .await
+            .with_context(|| format!("Could not process no events campaign with id {campaign_id}"))
         }
-        .await?;
-
-        for update in updates.into_iter() {
-            processor.process(update)?;
-        }
-
-        processor.finalize()
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn process_events_campaign(
+    chain_type: ChainType,
+    chain_id: i32,
+    data_source: &dyn AaveV3DataSource,
+    db: Arc<Db>,
+    resolver_client: Arc<ResolverClient>,
+    distribution_period: DistributionPeriod,
+    target: AaveV3Target,
+    campaign: Campaign,
+    processed_kpi: ProcessedKpi,
+    whitelist: Option<Vec<Address>>,
+    blacklist: Option<Vec<Address>>,
+    action_selector: AaveV3Action,
+) -> anyhow::Result<ProcessedBundle> {
+    let positions: Positions<BaseWeightedPosition> = if !distribution_period.needs_initialization {
+        db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
+            .await?
+            .into()
+    } else {
+        let campaign_activation_block = resolver_client
+            .resolve_block_at(chain_type, chain_id, campaign.from)
+            .await?;
+
+        match action_selector {
+            AaveV3Action::Supply => {
+                data_source
+                    .fetch_supply_positions_at_block(
+                        campaign_activation_block.number,
+                        target.market,
+                        target.collateral,
+                    )
+                    .await?
+            }
+            AaveV3Action::Borrow => {
+                data_source
+                    .fetch_debt_positions_at_block(
+                        campaign_activation_block.number,
+                        target.market,
+                        target.collateral,
+                    )
+                    .await?
+            }
+        }
+    };
+
+    let market_address = target.market;
+    let collateral_address = target.collateral;
+
+    let mut processor = Processor::new(
+        chain_type,
+        campaign,
+        target,
+        distribution_period,
+        positions,
+        Some(processed_kpi),
+        whitelist,
+        blacklist,
+    )
+    .await?;
+
+    let updates = match action_selector {
+        AaveV3Action::Borrow => data_source.fetch_debt_updates_in_range(
+            distribution_period.from,
+            distribution_period.to,
+            market_address,
+            collateral_address,
+        ),
+        AaveV3Action::Supply => data_source.fetch_supply_updates_in_range(
+            distribution_period.from,
+            distribution_period.to,
+            market_address,
+            collateral_address,
+        ),
+    }
+    .await?;
+
+    for update in updates.into_iter() {
+        processor.process(update)?;
+    }
+
+    processor.finalize()
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn process_no_events_campaign(
+    chain_type: ChainType,
+    chain_id: i32,
+    data_source: &dyn AaveV3DataSource,
+    resolver_client: Arc<ResolverClient>,
+    distribution_period: DistributionPeriod,
+    target: AaveV3Target,
+    campaign: Campaign,
+    processed_kpi: ProcessedKpi,
+    whitelist: Option<Vec<Address>>,
+    blacklist: Option<Vec<Address>>,
+    action_selector: AaveV3Action,
+) -> anyhow::Result<ProcessedBundle> {
+    // Here we use a mechanism to avoid temporary data source interruprions to mess up the campaign's distributions.
+    // With realtime events we don't have this issue, because as soon as the data source comes back, we can simply
+    // fetch the events that happened "meanwhile" and replay the pool's history, not losing anything.
+    // If we can't use events though, and we just fetch spot positions, and the data source goes away for any period of
+    // time, we would lose that period of time. As such, we need to have a sort of maximum time cutoff to subdivide this
+    // lost time and fetch positions state there, "in between".
+
+    let mut distributor = Distributor::new(
+        chain_type,
+        campaign,
+        target,
+        distribution_period,
+        [U256_1_000_000],
+        vec![].into(), // this will be set later on
+        Some(processed_kpi),
+        whitelist,
+        blacklist,
+    )
+    .await?;
+
+    loop {
+        let current_updated_at = distributor.campaign().updated_at.with_context(|| {
+            format!(
+                "No update at is set for campaign with id {}",
+                distributor.campaign().id
+            )
+        })?;
+
+        let new_updated_at = (current_updated_at + DURATION_7_MINUTES_AND_A_HALF_SECONDS)
+            .min(distribution_period.to);
+
+        let block = resolver_client
+            .resolve_block_at(chain_type, chain_id, new_updated_at)
+            .await
+            .with_context(|| format!("Could not resolve block at timestamp {new_updated_at}"))?;
+        let block = block.number;
+
+        let positions = match action_selector {
+            AaveV3Action::Supply => {
+                let target = distributor.target();
+                data_source
+                    .fetch_supply_positions_at_block(block, target.market, target.collateral)
+                    .await?
+            }
+            AaveV3Action::Borrow => {
+                let target = distributor.target();
+                data_source
+                    .fetch_debt_positions_at_block(block, target.market, target.collateral)
+                    .await?
+            }
+        };
+
+        distributor.set_positions(positions);
+        distributor.distribute(new_updated_at)?;
+        distributor.campaign().updated_at = Some(new_updated_at);
+
+        if new_updated_at == distribution_period.to {
+            break;
+        }
+    }
+
+    distributor.finalize()
 }
 
 // TODO: part of this function is the same as the one used for AMM pool liquidity and Liquity v2.
