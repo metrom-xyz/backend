@@ -56,19 +56,15 @@ impl TokenizedVaultDataSource for GoblinAptosIndexerClient {
             .get()
             .await?
             .query_typed(
-                "SELECT DISTINCT ON (pv.position_id)
-                    pv.position_id,
-                    pv.vault_id,
-                    pv.shares,
-                    p.\"owner\"
-                FROM position_versions pv
-                    JOIN positions p
-                        ON pv.chain_id = p.chain_id
-                            AND pv.position_id = p.id
-                WHERE pv.chain_id = $1
-                    AND pv.pool_id = $2
-                    AND pv.block_number <= $3
-                ORDER BY pv.position_id, pv.block_number DESC",
+                "SELECT DISTINCT ON (\"owner\")
+                    vault_id,
+                    shares,
+                    \"owner\"
+                FROM position_versions
+                WHERE chain_id = $1
+                    AND pool_id = $2
+                    AND block_number <= $3
+                ORDER BY \"owner\", block_number DESC",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&pool_id, Type::BYTEA),
