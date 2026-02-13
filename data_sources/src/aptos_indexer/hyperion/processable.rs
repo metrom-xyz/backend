@@ -147,7 +147,8 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
                 )
             })?;
 
-        let mut positions = vec![];
+        let mut positions = ConcentratedAmmPoolLiquidityPositions::default();
+
         for row in rows {
             let id: Vec<u8> = row.try_get("position_id")?;
             let owner: Address = row.try_get("owner")?;
@@ -160,7 +161,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
                 None
             };
 
-            positions.push(ConcentratedAmmPoolLiquidityPosition {
+            positions.insert_base_position(ConcentratedAmmPoolLiquidityPosition {
                 id: id.into(),
                 owner,
                 liquidity: row.try_get("liquidity")?,
@@ -168,6 +169,12 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
                 upper_tick: row.try_get("upper_tick")?,
                 tokenized_vault_id,
             });
+        }
+
+        for tokenized_vault_positions in tokenized_vault_positions.into_values() {
+            for tokenized_vault_position in tokenized_vault_positions {
+                positions.insert_tokenized_vault_position(tokenized_vault_position)?;
+            }
         }
 
         Ok(positions.into())
