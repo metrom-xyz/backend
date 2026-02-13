@@ -498,6 +498,7 @@ impl DataSourcesRegistryBuilder {
                             chain_id,
                             db_connection_string.clone(),
                             db_ca_certificate_path.clone(),
+                            tokenized_vault_data_sources,
                         )
                         .await?,
                     ),

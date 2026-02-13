@@ -6,11 +6,15 @@ use chrono::NaiveDateTime;
 use deadpool_postgres::Pool;
 use metrom_commons::db::DbConnectError;
 
-use crate::{aptos_indexer::utils::check_indexer_ready, traits::DataSource};
+use crate::{
+    aptos_indexer::utils::check_indexer_ready,
+    traits::{DataSource, tokenized_vault::TokenizedVaultDataSource},
+};
 
 pub struct HyperionAptosIndexerClient {
     chain_id: i32,
     pool: Pool,
+    tokenized_vaults: Vec<Box<dyn TokenizedVaultDataSource>>,
 }
 
 impl HyperionAptosIndexerClient {
@@ -18,10 +22,12 @@ impl HyperionAptosIndexerClient {
         chain_id: i32,
         connection_string: String,
         ca_certificate_path: Option<String>,
+        tokenized_vaults: Vec<Box<dyn TokenizedVaultDataSource>>,
     ) -> Result<Self, DbConnectError> {
         Ok(Self {
             chain_id,
             pool: metrom_commons::db::connect(connection_string, ca_certificate_path, 1).await?,
+            tokenized_vaults,
         })
     }
 }

@@ -1,9 +1,16 @@
-use alloy::primitives::{U64, U256};
+use std::collections::HashMap;
+
+use alloy::primitives::{Bytes, U64, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
+use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_commons::types::{
+    address::Address,
     amm_pool_id::AmmPoolId,
-    positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions},
+    positions::{
+        ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions,
+        TokenizedVaultPosition,
+    },
 };
 use tokio_postgres::types::Type;
 
@@ -85,6 +92,23 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
         block_number: i64,
         pool_id: AmmPoolId,
     ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
+        let mut tokenized_vault_positions: HashMap<Bytes, Vec<TokenizedVaultPosition>> =
+            HashMap::new();
+
+        let mut futures = self
+            .tokenized_vaults
+            .iter()
+            .map(|tokenized_vault| tokenized_vault.fetch_positions_at_block(block_number, pool_id))
+            .collect::<FuturesUnordered<_>>();
+
+        while let Some(result) = futures.next().await {
+            tokenized_vault_positions.extend(
+                result
+                    .context("Could not fetch tokenized vault positions")?
+                    .into_iter(),
+            );
+        }
+
         let block_number: U64 = block_number
             .try_into()
             .with_context(|| format!("Could not convert block number {block_number} to U64"))?;
@@ -126,14 +150,23 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
         let mut positions = vec![];
         for row in rows {
             let id: Vec<u8> = row.try_get("position_id")?;
+            let owner: Address = row.try_get("owner")?;
+
+            let tokenized_vault_id: Bytes = owner.into();
+            let tokenized_vault_id = if tokenized_vault_positions.contains_key(&tokenized_vault_id)
+            {
+                Some(tokenized_vault_id)
+            } else {
+                None
+            };
 
             positions.push(ConcentratedAmmPoolLiquidityPosition {
                 id: id.into(),
-                owner: row.try_get("owner")?,
+                owner,
                 liquidity: row.try_get("liquidity")?,
                 lower_tick: row.try_get("lower_tick")?,
                 upper_tick: row.try_get("upper_tick")?,
-                tokenized_vault_id: None,
+                tokenized_vault_id,
             });
         }
 
