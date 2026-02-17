@@ -541,11 +541,11 @@ fn subgraph_positions_to_base_weighted_positions(
             position.id.0,
             position.owner.0,
             if debt {
-                position.scaled_supply.0 * position.reserve.liquidity_index.0 / U256_RAY
-            } else {
                 (position.scaled_variable_debt.0 * position.reserve.variable_borrow_index.0
                     / U256_RAY)
                     + position.stable_debt.0
+            } else {
+                position.scaled_supply.0 * position.reserve.liquidity_index.0 / U256_RAY
             },
             None,
         ));
