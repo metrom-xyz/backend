@@ -66,6 +66,7 @@ struct SupplyPositionsVariables {
 struct SupplyPositionsQuery {
     #[arguments(
         where: {
+            id_gt: $last_id,
             pool: $pool,
             reserve_: { address_in: $collaterals },
             scaledSupply_gt: $scaled_supply_gt
@@ -93,6 +94,7 @@ struct DebtPositionsQuery {
     #[arguments(
         where: {
             and: [
+                { id_gt: $last_id, },
                 { pool: $pool },
                 { reserve_: { address_in: $collaterals } },
                 {
@@ -127,6 +129,7 @@ struct SupplyPositionsAtBlockQuery {
     #[arguments(
         block: { number: $block },
         where: {
+            id_gt: $last_id,
             pool: $pool,
             reserve_: { address_in: $collaterals },
             scaledSupply_gt: $scaled_supply_gt
@@ -156,6 +159,7 @@ struct DebtPositionsAtBlockQuery {
         block: { number: $block },
         where: {
             and: [
+                { id_gt: $last_id, },
                 { pool: $pool },
                 { reserve_: { address_in: $collaterals } },
                 {
