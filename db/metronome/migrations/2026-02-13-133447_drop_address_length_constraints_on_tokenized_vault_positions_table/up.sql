@@ -1,0 +1,1 @@
+ALTER TABLE tokenized_vault_positions DROP CONSTRAINT owner_length;
