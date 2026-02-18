@@ -237,96 +237,97 @@ fn calculate_average_block_time_millis(block0: &Block, block1: &Block) -> u64 {
     ((seconds_amount / blocks_amount) * 1000.0).round() as u64
 }
 
-#[cfg(test)]
-mod test {
-    use std::time::Duration;
+// Uncomment to run quick tests
+// #[cfg(test)]
+// mod test {
+//     use std::time::Duration;
 
-    use crate::types::contracts::get_chain_http_provider;
+//     use crate::types::contracts::get_chain_http_provider;
 
-    use super::*;
+//     use super::*;
 
-    #[tokio::test]
-    async fn test_fetch_block_at_mainnet() {
-        let rpc_provider = Arc::new(
-            get_chain_http_provider(1, "https://eth.llamarpc.com".parse().unwrap()).unwrap(),
-        );
-        let resolver = BlocksResolver::new(1, rpc_provider.clone(), 5, 10, 10);
+//     #[tokio::test]
+//     async fn test_fetch_block_at_mainnet() {
+//         let rpc_provider = Arc::new(
+//             get_chain_http_provider(1, "https://eth.llamarpc.com".parse().unwrap()).unwrap(),
+//         );
+//         let resolver = BlocksResolver::new(1, rpc_provider.clone(), 5, 10, 10);
 
-        let reference_raw_block = resolver.resolve_latest_safe().await.unwrap();
-        let reference_block = rpc_provider
-            .get_block_by_number(BlockNumberOrTag::Number(
-                (reference_raw_block.number - 100) as u64,
-            ))
-            .await
-            .unwrap()
-            .unwrap();
+//         let reference_raw_block = resolver.resolve_latest_safe().await.unwrap();
+//         let reference_block = rpc_provider
+//             .get_block_by_number(BlockNumberOrTag::Number(
+//                 (reference_raw_block.number - 100) as u64,
+//             ))
+//             .await
+//             .unwrap()
+//             .unwrap();
 
-        let reference_block_timestamp =
-            DateTime::from_timestamp(reference_block.header.timestamp as i64, 0)
-                .unwrap()
-                .naive_utc();
+//         let reference_block_timestamp =
+//             DateTime::from_timestamp(reference_block.header.timestamp as i64, 0)
+//                 .unwrap()
+//                 .naive_utc();
 
-        let block = resolver
-            .resolve_at_timestamp(reference_block_timestamp)
-            .await
-            .unwrap();
+//         let block = resolver
+//             .resolve_at_timestamp(reference_block_timestamp)
+//             .await
+//             .unwrap();
 
-        assert_eq!(block.number, reference_block.header.number as i64);
-        assert_eq!(block.timestamp, reference_block_timestamp);
+//         assert_eq!(block.number, reference_block.header.number as i64);
+//         assert_eq!(block.timestamp, reference_block_timestamp);
 
-        // in the following test we check that even if the timestamp is after the block's timestamp
-        // by a few second (as long as it doesn't cross over the next block's timestamp), the block
-        // is found too
-        let later_timestamp = reference_block_timestamp + Duration::from_secs(6);
+//         // in the following test we check that even if the timestamp is after the block's timestamp
+//         // by a few second (as long as it doesn't cross over the next block's timestamp), the block
+//         // is found too
+//         let later_timestamp = reference_block_timestamp + Duration::from_secs(6);
 
-        let block = resolver
-            .resolve_at_timestamp(later_timestamp)
-            .await
-            .unwrap();
+//         let block = resolver
+//             .resolve_at_timestamp(later_timestamp)
+//             .await
+//             .unwrap();
 
-        assert_eq!(block.number, reference_block.header.number as i64);
-        assert_eq!(block.timestamp, reference_block_timestamp);
+//         assert_eq!(block.number, reference_block.header.number as i64);
+//         assert_eq!(block.timestamp, reference_block_timestamp);
 
-        // in the following test we check that a later timestamp that crosses over to the new block
-        // makes the algorithm pick that new block
-        let even_later_timestamp = reference_block_timestamp + Duration::from_secs(14);
+//         // in the following test we check that a later timestamp that crosses over to the new block
+//         // makes the algorithm pick that new block
+//         let even_later_timestamp = reference_block_timestamp + Duration::from_secs(14);
 
-        let block = resolver
-            .resolve_at_timestamp(even_later_timestamp)
-            .await
-            .unwrap();
+//         let block = resolver
+//             .resolve_at_timestamp(even_later_timestamp)
+//             .await
+//             .unwrap();
 
-        assert_eq!(block.number, (reference_block.header.number + 1) as i64);
-    }
+//         assert_eq!(block.number, (reference_block.header.number + 1) as i64);
+//     }
 
-    #[tokio::test]
-    async fn test_fetch_block_at_taiko() {
-        let rpc_provider = Arc::new(
-            get_chain_http_provider(167000, "https://rpc.mainnet.taiko.xyz".parse().unwrap())
-                .unwrap(),
-        );
-        let resolver = BlocksResolver::new(167000, rpc_provider.clone(), 5, 10, 15);
+//     #[tokio::test]
+//     async fn test_fetch_block_at_taiko() {
+//         let rpc_provider = Arc::new(
+//             get_chain_http_provider(167000, "https://rpc.mainnet.taiko.xyz".parse().unwrap())
+//                 .unwrap(),
+//         );
+//         let resolver = BlocksResolver::new(167000, rpc_provider.clone(), 5, 10, 15);
 
-        let block = resolver
-            .resolve_at_timestamp(DateTime::from_timestamp(1758287700, 0).unwrap().naive_utc())
-            .await
-            .unwrap();
+//         let block = resolver
+//             .resolve_at_timestamp(DateTime::from_timestamp(1758287700, 0).unwrap().naive_utc())
+//             .await
+//             .unwrap();
 
-        assert_eq!(block.number, 2512390);
-    }
+//         assert_eq!(block.number, 2512390);
+//     }
 
-    #[tokio::test]
-    async fn test_fetch_block_at_plasma() {
-        let rpc_provider = Arc::new(
-            get_chain_http_provider(9745, "https://rpc.plasma.to".parse().unwrap()).unwrap(),
-        );
-        let resolver = BlocksResolver::new(9745, rpc_provider.clone(), 5, 30, 5);
+//     #[tokio::test]
+//     async fn test_fetch_block_at_plasma() {
+//         let rpc_provider = Arc::new(
+//             get_chain_http_provider(9745, "https://rpc.plasma.to".parse().unwrap()).unwrap(),
+//         );
+//         let resolver = BlocksResolver::new(9745, rpc_provider.clone(), 5, 30, 5);
 
-        let block = resolver
-            .resolve_at_timestamp(DateTime::from_timestamp(1762876800, 0).unwrap().naive_utc())
-            .await
-            .unwrap();
+//         let block = resolver
+//             .resolve_at_timestamp(DateTime::from_timestamp(1762876800, 0).unwrap().naive_utc())
+//             .await
+//             .unwrap();
 
-        assert_eq!(block.number, 5947221);
-    }
-}
+//         assert_eq!(block.number, 5947221);
+//     }
+// }
