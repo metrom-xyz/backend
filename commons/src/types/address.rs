@@ -124,7 +124,7 @@ impl From<&hypersync_format::Address> for Address {
 
 impl From<AmmPoolId> for Address {
     fn from(value: AmmPoolId) -> Address {
-        value.into()
+        value.0
     }
 }
 

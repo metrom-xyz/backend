@@ -29,7 +29,7 @@ use crate::types::address::{Address, AddressFromStrError, B256Address};
 #[postgres(transparent)]
 #[serde(transparent)]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct AmmPoolId(Address);
+pub struct AmmPoolId(pub(crate) Address);
 
 macro_rules! impl_to_hex_ext_item {
     ($name:ident) => {
