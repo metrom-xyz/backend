@@ -5,16 +5,16 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "1.1.1", features = ["postgres", "serde"] }
-anyhow = "1.0.99"
+alloy = { version = "1.6.3", features = ["postgres", "serde"] }
+anyhow = "1.0.101"
 deadpool-postgres = "0.14.1"
 metrom-commons = { path = "../commons", features = ["utoipa"] }
 metrom-data-sources = { path = "../data_sources" }
 metrom-resolver-client = { path = "../resolver_client", features = ["utoipa"] }
-serde = { version = "1.0.225", features = ["derive"] }
-serde_json = "1.0.145"
-tokio = { version = "1.47.1", features = ["macros", "rt-multi-thread"] }
-tracing = "0.1.41"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread"] }
+tracing = "0.1.44"
 utoipa = "5.4.0"
 utoipa-swagger-ui = "9.0.2"
 warp = { version = "0.4.2", features = ["server"] }

@@ -5,24 +5,24 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "1.1.1", features = [
+alloy = { version = "1.6.3", features = [
     "rpc",
     "rpc-types",
     "contract",
     "signer-local",
     "postgres",
 ] }
-anyhow = "1.0.99"
-async-trait = "0.1.88"
-chrono = "0.4.42"
+anyhow = "1.0.101"
+async-trait = "0.1.89"
+chrono = "0.4.43"
 deadpool-postgres = "0.14.1"
-futures = "0.3.31"
+futures = "0.3.32"
 hypersync-client = "0.23.0"
 metrom-chain-adapter-client = { path = "../chain_adapters_client" }
 metrom-commons = { path = "../commons" }
 metrom-hypersync-indexer-sdk = { path = "../hypersync_indexer_sdk" }
 metrom-resolver-client = { path = "../resolver_client" }
-serde = "1.0.225"
-tokio = { version = "1.47.1", features = ["macros", "rt-multi-thread"] }
-tokio-postgres = { version = "0.7.13", features = ["with-chrono-0_4"] }
-tracing = "0.1.41"
+serde = "1.0.228"
+tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread"] }
+tokio-postgres = { version = "0.7.16", features = ["with-chrono-0_4"] }
+tracing = "0.1.44"

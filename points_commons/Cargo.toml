@@ -5,10 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-alloy = "1.1.1"
-anyhow = "1.0.99"
-chrono = "0.4.42"
+alloy = "1.6.3"
+anyhow = "1.0.101"
+chrono = "0.4.43"
 metrom-commons = { path = "../commons" }
-postgres-types = "0.2.9"
-serde = { version = "1.0.225", features = ["derive"] }
+postgres-types = "0.2.12"
+serde = { version = "1.0.228", features = ["derive"] }
 utoipa = "5.4.0"
