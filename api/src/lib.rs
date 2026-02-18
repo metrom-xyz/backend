@@ -97,15 +97,11 @@ pub async fn start() {
         None
     };
 
-    let yield_seeker = if let Some(yield_seeker) = config.yield_seeker {
-        Some(
-            YieldSeekerApiClient::new(Duration::from_secs(yield_seeker.cache_ttl_seconds))
-                .map(Arc::new)
-                .expect("Could not instantiate YieldSeeker client"),
-        )
-    } else {
-        None
-    };
+    let yield_seeker = config.yield_seeker.map(|ys| {
+        YieldSeekerApiClient::new(Duration::from_secs(ys.cache_ttl_seconds))
+            .map(Arc::new)
+            .expect("Could not instantiate YieldSeeker client")
+    });
 
     let call_context = Arc::new(CallContext {
         db: db.clone(),

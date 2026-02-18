@@ -470,7 +470,7 @@ pub async fn process_campaigns(
                     .insert(*token_address);
             }
             ExtendedCampaignTarget::Turtle { .. } => {}
-            ExtendedCampaignTarget::YieldSeeker { .. } => {}
+            ExtendedCampaignTarget::YieldSeeker => {}
         };
     }
 

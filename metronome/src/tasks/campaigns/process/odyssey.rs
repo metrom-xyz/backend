@@ -178,6 +178,7 @@ impl CampaignProcessor<()> for OdysseyTarget {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn process_kpi(
     db: Arc<Db>,
     chain_type: ChainType,
@@ -223,6 +224,7 @@ pub async fn process_kpi(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn reached_goal_percentage(
     db: Arc<Db>,
     goal: &KpiGoal,

@@ -387,7 +387,7 @@ impl PriceableAmmDataSource for StabullPriceableSubgraphClient {
             last_id = if positions.len() < PAGE_SIZE {
                 Bytes::new().into()
             } else {
-                positions.last().unwrap().id.clone().into()
+                positions.last().unwrap().id.clone()
             };
 
             for position in positions {

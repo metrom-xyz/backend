@@ -55,12 +55,6 @@ impl From<Address> for AmmPoolId {
     }
 }
 
-impl Into<Address> for AmmPoolId {
-    fn into(self) -> Address {
-        self.0
-    }
-}
-
 impl From<B256> for AmmPoolId {
     fn from(value: B256) -> Self {
         Self(value.into())

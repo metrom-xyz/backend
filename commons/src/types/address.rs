@@ -11,6 +11,8 @@ use postgres_types::{FromSql, ToSql};
 use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
+use crate::types::amm_pool_id::AmmPoolId;
+
 wrap_fixed_bytes!(pub struct B256Address<32>;);
 
 // this is a generalized version of an on-chain "address" representation,
@@ -117,6 +119,12 @@ impl From<&hypersync_format::Address> for Address {
     fn from(value: &hypersync_format::Address) -> Self {
         let b160: [u8; 20] = value.as_slice().try_into().unwrap();
         Self::B160(B160Address(b160.into()))
+    }
+}
+
+impl From<AmmPoolId> for Address {
+    fn from(value: AmmPoolId) -> Address {
+        value.into()
     }
 }
 

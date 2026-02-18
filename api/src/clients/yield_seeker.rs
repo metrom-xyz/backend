@@ -53,7 +53,7 @@ impl YieldSeekerApiClient {
         Ok(Campaign {
             chain_type: ChainType::Evm,
             chain_id: BASE_CHAIN_ID,
-            id: format!("yield-seeker"),
+            id: "yield-seeker".to_string(),
             from: DateTime::UNIX_EPOCH.naive_utc(),
             to: DateTime::from_timestamp(i32::MAX as i64, 0)
                 .unwrap()

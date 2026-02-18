@@ -191,15 +191,7 @@ pub async fn get_leaderboards(
                 let mut processed_distros = vec![];
 
                 for distro in &rank.distributed {
-                    let resolved = if distro.usd_price.is_none() {
-                        unwrap_or_api_error!(
-                            get_nested!(priced_tokens, distro.address),
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "Missing resolved priced token {}",
-                            distro.address
-                        )
-                        .clone()
-                    } else {
+                    let resolved = if let Some(usd_price) = distro.usd_price {
                         let token = unwrap_or_api_error!(
                             get_nested!(unpriced_tokens, distro.address),
                             StatusCode::INTERNAL_SERVER_ERROR,
@@ -211,8 +203,16 @@ pub async fn get_leaderboards(
                             decimals: token.decimals,
                             name: token.name.clone(),
                             symbol: token.symbol.clone(),
-                            usd_price: distro.usd_price.unwrap(),
+                            usd_price,
                         }
+                    } else {
+                        unwrap_or_api_error!(
+                            get_nested!(priced_tokens, distro.address),
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "Missing resolved priced token {}",
+                            distro.address
+                        )
+                        .clone()
                     };
 
                     resolved_priced_tokens.insert(distro.address, resolved);

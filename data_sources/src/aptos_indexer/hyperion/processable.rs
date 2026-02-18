@@ -177,7 +177,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
             }
         }
 
-        Ok(positions.into())
+        Ok(positions)
     }
 
     fn supports_fetch_concentrated_updates_in_range(&self) -> bool {

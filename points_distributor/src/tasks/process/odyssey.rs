@@ -69,7 +69,7 @@ pub async fn process_odyssey_campaign(
             data_source,
             activation_block,
             campaign.from,
-            &target,
+            target,
             &resolved_asset,
             asset_usd_price,
         )
@@ -80,17 +80,14 @@ pub async fn process_odyssey_campaign(
 
         positions
     } else {
-        let positions = db
-            .get_campaign_base_positions(campaign.chain_type, campaign.chain_id, campaign.id)
+        db.get_campaign_base_positions(campaign.chain_type, campaign.chain_id, campaign.id)
             .await
             .with_context(|| {
                 format!(
                     "No positions for campaign with id {} in chain with id {}",
                     campaign.id, campaign.chain_id
                 )
-            })?;
-
-        positions
+            })?
     };
 
     // Here we use a mechanism to avoid temporary data source interruprions to mess up the campaign's distributions.
@@ -130,7 +127,7 @@ pub async fn process_odyssey_campaign(
             data_source,
             block,
             block.timestamp,
-            &target,
+            target,
             &resolved_asset,
             asset_usd_price,
         )

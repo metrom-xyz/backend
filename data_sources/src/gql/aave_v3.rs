@@ -283,33 +283,31 @@ impl AaveV3SubgraphClient {
                         .await?
                         .positions
                 }
-            } else {
-                if let Some(block_number) = block_number {
-                    self.client
-                        .query(SupplyPositionsAtBlockQuery::build(
-                            SupplyPositionsAtBlockVariables {
-                                block: block_number as i32,
-                                page_size: PAGE_SIZE as i32,
-                                last_id: Some(last_id.clone().into()),
-                                pool: market.encode_hex_with_prefix(),
-                                collaterals: Some(collaterals.clone()),
-                                scaled_supply_gt: Some(U256::ZERO.into()),
-                            },
-                        ))
-                        .await?
-                        .positions
-                } else {
-                    self.client
-                        .query(SupplyPositionsQuery::build(SupplyPositionsVariables {
+            } else if let Some(block_number) = block_number {
+                self.client
+                    .query(SupplyPositionsAtBlockQuery::build(
+                        SupplyPositionsAtBlockVariables {
+                            block: block_number as i32,
                             page_size: PAGE_SIZE as i32,
                             last_id: Some(last_id.clone().into()),
                             pool: market.encode_hex_with_prefix(),
                             collaterals: Some(collaterals.clone()),
                             scaled_supply_gt: Some(U256::ZERO.into()),
-                        }))
-                        .await?
-                        .positions
-                }
+                        },
+                    ))
+                    .await?
+                    .positions
+            } else {
+                self.client
+                    .query(SupplyPositionsQuery::build(SupplyPositionsVariables {
+                        page_size: PAGE_SIZE as i32,
+                        last_id: Some(last_id.clone().into()),
+                        pool: market.encode_hex_with_prefix(),
+                        collaterals: Some(collaterals.clone()),
+                        scaled_supply_gt: Some(U256::ZERO.into()),
+                    }))
+                    .await?
+                    .positions
             });
 
             last_id = if positions.len() < PAGE_SIZE {

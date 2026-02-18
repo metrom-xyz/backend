@@ -45,6 +45,7 @@ pub async fn resolve(
         }
     }
 
+    #[allow(clippy::type_complexity)]
     let mut strategy_assets: ByChainTypeAndId<
         HashMap<String, HashMap<SerdeNativeI32, HashMap<Address, OdysseyStrategyAsset>>>,
     > = HashMap::new();
