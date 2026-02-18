@@ -1270,7 +1270,7 @@ impl Queryable for Db {
 
         let (base_positions, base_tokenized_vault_positions) =
             processed_campaign.base_positions.finalize();
-        tokenized_vault_positions.extend(base_tokenized_vault_positions.into_iter());
+        tokenized_vault_positions.extend(base_tokenized_vault_positions);
 
         for chunk in base_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
             let params = chunk.iter().fold(
@@ -1371,7 +1371,7 @@ impl Queryable for Db {
         let (concentrated_positions, concentrated_tokenized_vault_positions) = processed_campaign
             .concentrated_liquidity_amm_pool_positions
             .finalize();
-        tokenized_vault_positions.extend(concentrated_tokenized_vault_positions.into_iter());
+        tokenized_vault_positions.extend(concentrated_tokenized_vault_positions);
 
         for chunk in concentrated_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
             let params = chunk.iter().fold(
@@ -1494,7 +1494,7 @@ impl Queryable for Db {
             processed_campaign
                 .full_range_liquidity_amm_pool_positions
                 .finalize();
-        tokenized_vault_positions.extend(full_range_tokenized_vault_positions.into_iter());
+        tokenized_vault_positions.extend(full_range_tokenized_vault_positions);
 
         for chunk in full_range_liquidity_amm_pool_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
             let params = chunk.iter().fold(
