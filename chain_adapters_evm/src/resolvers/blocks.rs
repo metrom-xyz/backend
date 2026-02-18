@@ -5,8 +5,7 @@ use alloy::{
 };
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime};
-use futures::StreamExt;
-use futures::stream::FuturesUnordered;
+use futures::{StreamExt, stream::FuturesUnordered};
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use metrom_commons::types::BlockNumberAndTimestamp;
 use moka::future::Cache;

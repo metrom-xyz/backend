@@ -4,7 +4,7 @@ use alloy::primitives::B256;
 use anyhow::Context;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use metrom_commons::clients::{RetryableReqwestClient, get_retryable_http_client};
-use reqwest::IntoUrl;
+use reqwest_middleware::reqwest::IntoUrl;
 use serde::{Deserialize, Serialize};
 
 use crate::constants::{DATA_MANAGER_MAX_RPS, DATA_MANAGER_TIMEOUT};
@@ -15,7 +15,7 @@ struct WrappedHash {
 }
 
 pub struct DataManagerClient {
-    url: reqwest::Url,
+    url: reqwest_middleware::reqwest::Url,
     bearer: String,
     inner: RetryableReqwestClient,
     rate_limiter: DefaultDirectRateLimiter,

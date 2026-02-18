@@ -7,7 +7,7 @@ use metrom_commons::constants::{
     RETRY_POLICY_MAX_RETRY_BOUND_SECONDS, RETRY_POLICY_MAX_TOTAL_DURATION_SECONDS,
     RETRY_POLICY_MIN_RETRY_BOUND_SECONDS,
 };
-use reqwest::{IntoUrl, header::HeaderMap};
+use reqwest_middleware::reqwest::{IntoUrl, header::HeaderMap};
 use serde::{Serialize, de::DeserializeOwned};
 use thiserror::Error;
 
@@ -17,21 +17,21 @@ const MAX_RPS: u32 = 5;
 #[derive(Error, Debug)]
 pub enum GqlClientError {
     #[error("Could not build HTTP client")]
-    HttpClient(#[source] reqwest::Error),
+    HttpClient(#[source] reqwest_middleware::reqwest::Error),
     #[error("Could not parse URL")]
-    Url(#[source] reqwest::Error),
+    Url(#[source] reqwest_middleware::reqwest::Error),
 }
 
 #[derive(Error, Debug)]
 pub enum GqlQueryError {
     #[error("Network error")]
-    Network(#[source] reqwest::Error),
+    Network(#[source] reqwest_middleware::reqwest::Error),
     #[error("Failed to deserialize response to bytes")]
-    DeserializeBytes(#[source] reqwest::Error),
+    DeserializeBytes(#[source] reqwest_middleware::reqwest::Error),
     #[error("Failed to deserialize response to text")]
     DeserializeText(#[source] Utf8Error),
     #[error("Failed to deserialize response")]
-    Deserialize(#[source] reqwest::Error),
+    Deserialize(#[source] reqwest_middleware::reqwest::Error),
     #[error("The call failed, not a valid GQL response: {0}")]
     NoGQL(String),
     #[error("Errors in GraphQL response: {0:?}")]
@@ -41,8 +41,8 @@ pub enum GqlQueryError {
 }
 
 pub struct GqlClient {
-    http: reqwest::Client,
-    url: reqwest::Url,
+    http: reqwest_middleware::reqwest::Client,
+    url: reqwest_middleware::reqwest::Url,
     rate_limiter: DefaultDirectRateLimiter,
     backoff: ExponentialBackoff,
 }
@@ -53,7 +53,7 @@ impl GqlClient {
         default_headers: HeaderMap,
     ) -> Result<Self, GqlClientError> {
         Ok(Self {
-            http: reqwest::Client::builder()
+            http: reqwest_middleware::reqwest::Client::builder()
                 .timeout(TIMEOUT)
                 .default_headers(default_headers)
                 .build()

@@ -59,7 +59,10 @@ pub struct BlockscoutApiClient {
 }
 
 impl BlockscoutApiClient {
-    pub fn new(url: String, api_key: Option<String>) -> Result<Self, reqwest::Error> {
+    pub fn new(
+        url: String,
+        api_key: Option<String>,
+    ) -> Result<Self, reqwest_middleware::reqwest::Error> {
         Ok(Self {
             url: url.trim_end_matches("/").into(),
             api_key,

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::DateTime;
 use metrom_commons::{types::chain_type::ChainType, unwrap_or_api_error};
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;

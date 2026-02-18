@@ -7,7 +7,7 @@ use metrom_commons::{
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
     unwrap_or_api_error,
 };
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};

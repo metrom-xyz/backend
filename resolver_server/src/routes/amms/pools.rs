@@ -16,7 +16,7 @@ use metrom_resolver_commons::{
     ActiveTick, ActiveTickAndLiquidityInRange, AmmPool, LiquidityInRange, ResolveAmmPoolsQuery,
     Tick, TickRange,
 };
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;

@@ -28,9 +28,9 @@ pub enum ChainAdapterError {
     #[error("An error occurred sending the request")]
     Network(#[source] reqwest_middleware::Error),
     #[error("An error occurred sending the request")]
-    Response(#[source] reqwest::Error),
+    Response(#[source] reqwest_middleware::reqwest::Error),
     #[error("Could not deserialize the given response")]
-    Deserialize(#[source] reqwest::Error),
+    Deserialize(#[source] reqwest_middleware::reqwest::Error),
     #[error("Could not decode the given response")]
     Decode(#[source] ParseIntError),
 }
@@ -41,7 +41,11 @@ pub struct ChainAdapterClient {
 }
 
 impl ChainAdapterClient {
-    pub fn new(chain_id: i32, url: String, timeout: Duration) -> Result<Self, reqwest::Error> {
+    pub fn new(
+        chain_id: i32,
+        url: String,
+        timeout: Duration,
+    ) -> Result<Self, reqwest_middleware::reqwest::Error> {
         Ok(Self {
             base_url: format!("{url}/v1/{chain_id}"),
             client: get_retryable_http_client(timeout)?,

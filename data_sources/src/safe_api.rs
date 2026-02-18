@@ -21,7 +21,7 @@ pub struct SafeApiClient {
 }
 
 impl SafeApiClient {
-    pub fn new(url: String, api_key: String) -> Result<Self, reqwest::Error> {
+    pub fn new(url: String, api_key: String) -> Result<Self, reqwest_middleware::reqwest::Error> {
         Ok(Self {
             url: url.trim_end_matches("/").into(),
             api_key,

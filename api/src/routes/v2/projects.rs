@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{types::chain_type::ChainType, unwrap_or_api_error};
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};

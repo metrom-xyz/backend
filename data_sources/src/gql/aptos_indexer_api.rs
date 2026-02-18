@@ -1,4 +1,4 @@
-use reqwest::header::AUTHORIZATION;
+use reqwest_middleware::reqwest::header::{AUTHORIZATION, HeaderMap};
 
 use crate::{GqlClient, GqlClientError};
 
@@ -11,7 +11,7 @@ pub struct AptosIndexerApiClient {
 
 impl AptosIndexerApiClient {
     pub fn new(url: String, api_token: String) -> Result<Self, GqlClientError> {
-        let mut default_headers = reqwest::header::HeaderMap::new();
+        let mut default_headers = HeaderMap::new();
         default_headers.insert(
             AUTHORIZATION,
             format!("Bearer {api_token}").parse().unwrap(),

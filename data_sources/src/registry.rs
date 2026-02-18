@@ -160,7 +160,7 @@ pub enum DataSourcesRegistryBuilderError {
     #[error("Could not build GQL client")]
     GqlClient(#[from] GqlClientError),
     #[error("Could not build Reqwest client")]
-    ReqwestClient(#[from] reqwest::Error),
+    ReqwestClient(#[from] reqwest_middleware::reqwest::Error),
     #[error("Could not build DB client")]
     Db(#[from] DbConnectError),
 }

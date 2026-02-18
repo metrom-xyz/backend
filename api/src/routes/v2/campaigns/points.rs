@@ -4,7 +4,7 @@ use chrono::Utc;
 use metrom_commons::{
     api_error, types::chain_type::ChainType, unwrap_or_api_error, utils::decode_vector_query,
 };
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use serde::Deserialize;
 use utoipa::IntoParams;
 use warp::{reject::Rejection, reply::Reply};

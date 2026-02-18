@@ -109,7 +109,7 @@ impl TurtleApiClient {
         supported_chains: Vec<i32>,
         supported_products: Vec<String>,
         cache_ttl: Duration,
-    ) -> Result<Self, reqwest::Error> {
+    ) -> Result<Self, reqwest_middleware::reqwest::Error> {
         Ok(Self {
             client: get_retryable_http_client(TIMEOUT)?,
             supported_chains,

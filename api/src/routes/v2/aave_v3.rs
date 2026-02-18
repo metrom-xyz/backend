@@ -5,7 +5,7 @@ use metrom_commons::{
     unwrap_or_api_error,
     utils::decode_vector_query,
 };
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use alloy::primitives::B256;
 use chrono::DateTime;
 use metrom_commons::{api_error, types::chain_type::ChainType, unwrap_or_api_error};
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Reply, reject::Rejection};

@@ -14,7 +14,7 @@ use metrom_data_sources::traits::metrom::{
     ActivitiesPayload as DataSourceActivitiesPayload, ActivityTransactionId,
 };
 use metrom_resolver_client::Token;
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Reply, reject::Rejection};

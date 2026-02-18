@@ -9,7 +9,7 @@ use metrom_commons::{
     unwrap_or_api_error,
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use warp::reject::Rejection;
 
 use crate::db::Db;

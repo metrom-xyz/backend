@@ -8,7 +8,7 @@ use metrom_commons::{
     types::{ByChainTypeAndId, amm_pool_id::AmmPoolId},
     unwrap_or_api_error,
 };
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;

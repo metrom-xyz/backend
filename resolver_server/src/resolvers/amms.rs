@@ -17,7 +17,7 @@ use metrom_data_sources::{
 };
 use metrom_resolver_commons::{AmmPool, TickRange, TokenWithAddress};
 use moka::future::Cache;
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use warp::reject::Rejection;
 
 use crate::{

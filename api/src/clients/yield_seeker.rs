@@ -32,7 +32,7 @@ pub struct YieldSeekerApiClient {
 }
 
 impl YieldSeekerApiClient {
-    pub fn new(cache_ttl: Duration) -> Result<Self, reqwest::Error> {
+    pub fn new(cache_ttl: Duration) -> Result<Self, reqwest_middleware::reqwest::Error> {
         Ok(Self {
             client: get_retryable_http_client(TIMEOUT)?,
             cache: Cache::builder().time_to_live(cache_ttl).build(),

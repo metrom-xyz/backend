@@ -5,7 +5,7 @@ use metrom_commons::{
     types::{address::Address, chain_type::ChainType, serde::SerdeU256},
 };
 use metrom_resolver_client::ResolveError;
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{reject::Rejection, reply::Reply};

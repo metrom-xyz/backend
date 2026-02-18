@@ -13,7 +13,7 @@ use metrom_commons::{
 use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
 use metrom_resolver_commons::{PricedToken, PricedTokenWithTotalSupply, Token};
 use moka::future::Cache;
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use warp::reject::Rejection;
 
 use crate::resolvers::{

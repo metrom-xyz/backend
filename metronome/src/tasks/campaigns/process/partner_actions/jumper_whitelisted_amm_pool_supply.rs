@@ -117,7 +117,7 @@ pub async fn fetch_jumper_bridged_accounts(
     let from = from.and_utc().timestamp();
     let to = to.and_utc().timestamp();
 
-    let mut url = reqwest::Url::parse_with_params(
+    let mut url = reqwest_middleware::reqwest::Url::parse_with_params(
         "https://li.quest/v2/analytics/transfers",
         &[
             ("integrator", "jumper.exchange"),
@@ -133,7 +133,7 @@ pub async fn fetch_jumper_bridged_accounts(
     let mut out = HashSet::new();
 
     loop {
-        let response: Response = reqwest::get(url.clone())
+        let response: Response = reqwest_middleware::reqwest::get(url.clone())
             .await
             .context("Could not fetch Jumper bridgings through Li.fi API")?
             .json()

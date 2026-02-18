@@ -12,7 +12,7 @@ use metrom_commons::{
     unwrap_or_api_error,
 };
 use metrom_resolver_commons::AaveV3UsdNetSupplySelector;
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;

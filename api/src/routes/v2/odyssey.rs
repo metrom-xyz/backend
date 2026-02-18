@@ -1,7 +1,7 @@
 use std::{collections::HashSet, sync::Arc};
 
 use metrom_commons::{types::chain_type::ChainType, unwrap_or_api_error};
-use reqwest::StatusCode;
+use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};

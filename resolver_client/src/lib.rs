@@ -90,7 +90,7 @@ pub enum ResolveError {
     #[error("An error occurred sending the resolve tokens request")]
     Network(#[source] reqwest_middleware::Error),
     #[error("Could not deserialize the given response")]
-    Deserialize(#[source] reqwest::Error),
+    Deserialize(#[source] reqwest_middleware::reqwest::Error),
     #[error("Could not decode the given response")]
     Decode(#[source] ParseIntError),
     #[error("Could not find any searched item in response")]
@@ -103,7 +103,7 @@ pub struct ResolverClient {
 }
 
 impl ResolverClient {
-    pub fn new(url: String, timeout: Duration) -> Result<Self, reqwest::Error> {
+    pub fn new(url: String, timeout: Duration) -> Result<Self, reqwest_middleware::reqwest::Error> {
         Ok(Self {
             base_url: format!("{url}/v1/resolvers"),
             client: get_retryable_http_client(timeout)?,
