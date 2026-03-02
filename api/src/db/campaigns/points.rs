@@ -183,15 +183,16 @@ impl Db {
                 c.created_at,
                 c.updated_at,
                 c.snapshotted_at,
-                t.body AS target,
-                NULL::BYTEA AS distributable_asset,
+                t.body AS \"target\",
                 d.amount AS distributable_amount,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_points_per_1k END AS daily_points_per_1k,
-                NULL::DOUBLE PRECISION AS apr,
                 s.body AS specification,
+                NULL::BYTEA AS distributable_asset,
+                NULL::DOUBLE PRECISION AS apr,
                 NULL::DOUBLE PRECISION AS kpi_measurement,
-                NULL::INT AS distinct_accounts_with_claims
+                NULL::INT AS distinct_accounts_with_claims,
+                NULL::BOOL AS has_kpi
             FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id

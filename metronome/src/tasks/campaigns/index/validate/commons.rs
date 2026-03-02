@@ -111,13 +111,14 @@ pub async fn validate_aave_v3_bridge_and_supply_data(
     data_sources_registry: Arc<DataSourcesRegistry>,
     target: &AaveV3BridgeAndSupplyTarget,
 ) -> anyhow::Result<()> {
-    if target.boosting_factor < MIN_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR
-        || target.boosting_factor > MAX_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR
+    let boosting_factor = target
+        .boosting_factor
+        .context("No boosting factory on target")?;
+
+    if boosting_factor < MIN_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR
+        || boosting_factor > MAX_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR
     {
-        anyhow::bail!(
-            "Invalid boosting factor {} provided",
-            target.boosting_factor
-        );
+        anyhow::bail!("Invalid boosting factor {boosting_factor} provided");
     }
 
     let bridge_data_source = data_sources_registry

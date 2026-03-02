@@ -67,6 +67,8 @@ impl YieldSeekerApiClient {
             usd_tvl: Some(response.tvl.0),
             specification: None,
             accounts_incentivized: None,
+            has_kpi: None,
+            children: None,
         })
     }
 

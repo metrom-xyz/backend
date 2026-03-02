@@ -424,6 +424,8 @@ impl TurtleApiClient {
             },
             specification: None,
             accounts_incentivized: None,
+            has_kpi: None,
+            children: None,
         }))
     }
 

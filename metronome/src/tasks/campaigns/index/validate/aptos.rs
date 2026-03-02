@@ -254,12 +254,12 @@ fn bcs_decode_aave_v3_bridge_and_supply_target(
         aave_v3_brand: data.aave_v3_brand,
         aave_v3_market: Address::B256(data.aave_v3_market.into()),
         aave_v3_collateral: Address::B256(data.aave_v3_collateral.into()),
-        boosting_factor: data.boosting_factor.try_into().with_context(|| {
+        boosting_factor: Some(data.boosting_factor.try_into().with_context(|| {
             format!(
                 "Could not convert primitive boosting factor {} to u256",
                 data.boosting_factor
             )
-        })?,
+        })?),
     })
 }
 

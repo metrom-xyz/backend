@@ -104,7 +104,7 @@ pub enum ProcessedCampaignTargetPayload {
         aave_v3_collateral: TokenWithAddress,
         #[schema(value_type = String, example = "50000000")]
         /// The boosting factor in ppm for bridge-and-supply weights
-        boosting_factor: SerdeU256,
+        boosting_factor: Option<SerdeU256>,
     },
     #[serde(rename_all = "camelCase")]
     HoldFungibleAsset {
@@ -238,6 +238,37 @@ pub enum ProcessedCampaignDistributables {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ProcessedChildCampaign {
+    #[schema(value_type = String, example = "0x0000000000000000000000000000000000000000000000000000000000000001")]
+    /// The campaign id
+    id: String,
+    /// Start timestamp
+    from: DateTime<Utc>,
+    /// End timestamp
+    to: DateTime<Utc>,
+    /// Creation timestamp
+    created_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Last snapshot timestamp
+    snapshotted_at: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The campaign's specification
+    specification: Option<SpecificationWithKpiMeasurement>,
+    /// The campaign's distributables (rewards or points)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(flatten)]
+    distributables: Option<ProcessedCampaignDistributables>,
+    target: ProcessedCampaignTarget,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The campaign's APR
+    apr: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Total unique addresses that received rewards in the campaign
+    accounts_incentivized: Option<i32>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ProcessedCampaign {
     /// The chain type
     chain_type: ChainType,
@@ -260,6 +291,10 @@ pub struct ProcessedCampaign {
     #[serde(skip_serializing_if = "Option::is_none")]
     /// The campaign's specification
     specification: Option<SpecificationWithKpiMeasurement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// If this represents a campaign group, it tells whether a KPI is present
+    /// in at least one of the grouped campaigns or not
+    has_kpi: Option<bool>,
     /// The campaign's distributables (rewards or points)
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(flatten)]
@@ -273,6 +308,8 @@ pub struct ProcessedCampaign {
     #[serde(skip_serializing_if = "Option::is_none")]
     /// Total unique addresses that received rewards in the campaign
     accounts_incentivized: Option<i32>,
+    /// If this represents a campaign groups, the children making up the group
+    children: Option<Vec<ProcessedChildCampaign>>,
 }
 
 #[derive(Deserialize, IntoParams, ToSchema)]
@@ -395,16 +432,16 @@ pub async fn get_campaign(
     }))
 }
 
+#[derive(Default)]
+struct ResolverSelectors {
+    tokens: ByChainTypeAndId<HashSet<Address>>,
+    amm_pools: ByChainTypeAndId<HashSet<AmmPoolId>>,
+}
+
 pub async fn process_campaigns(
     call_context: Arc<CallContext>,
     campaigns: Vec<Campaign>,
 ) -> anyhow::Result<Vec<ProcessedCampaign>> {
-    #[derive(Default)]
-    struct ResolverSelectors {
-        tokens: ByChainTypeAndId<HashSet<Address>>,
-        amm_pools: ByChainTypeAndId<HashSet<AmmPoolId>>,
-    }
-
     let mut selectors = ResolverSelectors::default();
     for campaign in &campaigns {
         let chain_type = campaign.chain_type;
@@ -422,56 +459,13 @@ pub async fn process_campaigns(
             | None => {}
         };
 
-        match campaign.target {
-            ExtendedCampaignTarget::Base(ref target) => match target {
-                CampaignTarget::AmmPoolLiquidity(target)
-                | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
-                    nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id)
-                        .insert(target.pool);
-                }
-                CampaignTarget::LiquityV2Debt(target)
-                | CampaignTarget::LiquityV2StabilityPool(target) => {
-                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                        .insert(target.collateral);
-                }
-                CampaignTarget::GmxV1Liquidity(_) | CampaignTarget::Empty(_) => {
-                    // do nothing
-                }
-                CampaignTarget::AaveV3Supply(target) | CampaignTarget::AaveV3Borrow(target) => {
-                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                        .insert(target.collateral);
-                }
-                CampaignTarget::AaveV3NetSupply(target) => {
-                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                        .insert(target.collateral);
-                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                        .extend(target.blacklisted_cross_borrow_collaterals.iter().copied());
-                }
-                CampaignTarget::AaveV3BridgeAndSupply(target) => {
-                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                        .insert(target.aave_v3_collateral);
-                }
-                CampaignTarget::HoldFungibleAsset(target) => {
-                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                        .insert(target.asset);
-                }
-                CampaignTarget::Odyssey(target) => {
-                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                        .insert(target.asset);
-                }
-            },
-            ExtendedCampaignTarget::AmmPoolNetSwapVolume {
-                ref pool_id,
-                ref token_address,
-            } => {
-                nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id)
-                    .insert(*pool_id);
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .insert(*token_address);
+        campaign_target_into_selectors(chain_type, chain_id, &campaign.target, &mut selectors);
+
+        if let Some(ref children) = campaign.children {
+            for child in children {
+                campaign_target_into_selectors(chain_type, chain_id, &child.target, &mut selectors);
             }
-            ExtendedCampaignTarget::Turtle { .. } => {}
-            ExtendedCampaignTarget::YieldSeeker => {}
-        };
+        }
     }
 
     let (tokens, amm_pools) = try_join!(
@@ -490,7 +484,54 @@ pub async fn process_campaigns(
         let chain_type = campaign.chain_type;
         let chain_id = campaign.chain_id;
 
-        let (distributables, snapshotted_at) = process_distributables(&tokens, &campaign)?;
+        let children = if let Some(ref children) = campaign.children {
+            let mut processed_children = vec![];
+            for child in children {
+                let (distributables, snapshotted_at) = process_distributables(
+                    &tokens,
+                    chain_type,
+                    chain_id,
+                    child.from,
+                    child.to,
+                    child.updated_at,
+                    child.snapshotted_at,
+                    child.distributables.as_ref(),
+                )?;
+
+                processed_children.push(ProcessedChildCampaign {
+                    id: child.id.clone(),
+                    from: child.from.and_utc(),
+                    to: child.to.and_utc(),
+                    created_at: child.created_at.and_utc(),
+                    snapshotted_at: snapshotted_at.map(|time| time.and_utc()),
+                    specification: child.specification.clone(),
+                    distributables,
+                    target: process_target(
+                        chain_type,
+                        chain_id,
+                        child.target.clone(),
+                        &tokens,
+                        &amm_pools,
+                    )?,
+                    apr: child.apr,
+                    accounts_incentivized: child.accounts_incentivized,
+                });
+            }
+            Some(processed_children)
+        } else {
+            None
+        };
+
+        let (distributables, snapshotted_at) = process_distributables(
+            &tokens,
+            chain_type,
+            chain_id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.snapshotted_at,
+            campaign.distributables.as_ref(),
+        )?;
 
         processed_campaigns.push(ProcessedCampaign {
             chain_type,
@@ -502,14 +543,72 @@ pub async fn process_campaigns(
             snapshotted_at: snapshotted_at.map(|time| time.and_utc()),
             target: process_target(chain_type, chain_id, campaign.target, &tokens, &amm_pools)?,
             specification: campaign.specification,
+            has_kpi: campaign.has_kpi,
             distributables,
             apr: campaign.apr,
             usd_tvl: campaign.usd_tvl,
             accounts_incentivized: campaign.accounts_incentivized,
+            children,
         });
     }
 
     Ok(processed_campaigns)
+}
+
+fn campaign_target_into_selectors(
+    chain_type: ChainType,
+    chain_id: i32,
+    target: &ExtendedCampaignTarget,
+    selectors: &mut ResolverSelectors,
+) {
+    match target {
+        ExtendedCampaignTarget::Base(target) => match target {
+            CampaignTarget::AmmPoolLiquidity(target)
+            | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
+                nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id)
+                    .insert(target.pool);
+            }
+            CampaignTarget::LiquityV2Debt(target)
+            | CampaignTarget::LiquityV2StabilityPool(target) => {
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .insert(target.collateral);
+            }
+            CampaignTarget::GmxV1Liquidity(_) | CampaignTarget::Empty(_) => {
+                // do nothing
+            }
+            CampaignTarget::AaveV3Supply(target) | CampaignTarget::AaveV3Borrow(target) => {
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .insert(target.collateral);
+            }
+            CampaignTarget::AaveV3NetSupply(target) => {
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .insert(target.collateral);
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .extend(target.blacklisted_cross_borrow_collaterals.iter().copied());
+            }
+            CampaignTarget::AaveV3BridgeAndSupply(target) => {
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .insert(target.aave_v3_collateral);
+            }
+            CampaignTarget::HoldFungibleAsset(target) => {
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .insert(target.asset);
+            }
+            CampaignTarget::Odyssey(target) => {
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .insert(target.asset);
+            }
+        },
+        ExtendedCampaignTarget::AmmPoolNetSwapVolume {
+            pool_id,
+            token_address,
+        } => {
+            nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id).insert(*pool_id);
+            nested_entry_or_default!(selectors.tokens, chain_type, chain_id).insert(*token_address);
+        }
+        ExtendedCampaignTarget::Turtle { .. } => {}
+        ExtendedCampaignTarget::YieldSeeker => {}
+    };
 }
 
 // TODO: when implementing cross-chain campaigns this should come
@@ -626,7 +725,7 @@ fn process_target(
                         chain_id,
                         target.aave_v3_collateral,
                     )?,
-                    boosting_factor: target.boosting_factor.into(),
+                    boosting_factor: target.boosting_factor.map(|factor| factor.into()),
                 }
             }
             CampaignTarget::HoldFungibleAsset(target) => {
@@ -702,18 +801,24 @@ fn process_target(
 
 fn process_distributables(
     tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
-    campaign: &Campaign,
+    chain_type: ChainType,
+    chain_id: i32,
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+    updated_at: Option<NaiveDateTime>,
+    snapshotted_at: Option<NaiveDateTime>,
+    distributables: Option<&Distributables>,
 ) -> anyhow::Result<(
     Option<ProcessedCampaignDistributables>,
     Option<NaiveDateTime>,
 )> {
-    let full_duration = (campaign.to - campaign.from).num_seconds();
+    let full_duration = (to - from).num_seconds();
     let full_duration: U256 = full_duration
         .try_into()
         .context("Could not convert full duration")?;
     let now = Utc::now().timestamp();
-    let campaign_from_unix = campaign.from.and_utc().timestamp();
-    let campaign_to_unix = campaign.to.and_utc().timestamp();
+    let campaign_from_unix = from.and_utc().timestamp();
+    let campaign_to_unix = to.and_utc().timestamp();
     let remaining_duration: U256 = if now < campaign_from_unix {
         campaign_to_unix - campaign_from_unix
     } else if campaign_from_unix <= now && now < campaign_to_unix {
@@ -724,17 +829,12 @@ fn process_distributables(
     .try_into()
     .context("Could not convert remaining duration")?;
 
-    Ok(match campaign.distributables {
-        Some(Distributables::Rewards(ref rewards)) => {
+    Ok(match distributables {
+        Some(Distributables::Rewards(rewards)) => {
             let mut assets = vec![];
             for reward in &rewards.assets {
                 assets.push(ProcessedReward {
-                    asset: resolve_token_with_address(
-                        tokens,
-                        campaign.chain_type,
-                        campaign.chain_id,
-                        reward.asset,
-                    )?,
+                    asset: resolve_token_with_address(tokens, chain_type, chain_id, reward.asset)?,
                     amount: reward.amount.into(),
                     usd_price: reward.usd_price,
                     remaining: (reward.amount * remaining_duration / full_duration).into(),
@@ -746,19 +846,19 @@ fn process_distributables(
                     daily_usd: rewards.daily_usd,
                     assets,
                 })),
-                campaign.snapshotted_at,
+                snapshotted_at,
             )
         }
-        Some(Distributables::FixedPoints(ref points)) => (
+        Some(Distributables::FixedPoints(points)) => (
             Some(ProcessedCampaignDistributables::FixedPoints(
                 ProcessedFixedPoints {
                     daily_per_1k: points.daily_per_1k,
                     amount: points.amount.into(),
                 },
             )),
-            campaign.updated_at,
+            updated_at,
         ),
-        Some(Distributables::DynamicPoints(ref points)) => (
+        Some(Distributables::DynamicPoints(points)) => (
             Some(ProcessedCampaignDistributables::DynamicPoints(
                 ProcessedDynamicPoints {
                     daily_per_1k: points.daily_per_1k,
@@ -774,7 +874,7 @@ fn process_distributables(
                     }),
                 },
             )),
-            campaign.updated_at,
+            updated_at,
         ),
         None => (None, None),
     })

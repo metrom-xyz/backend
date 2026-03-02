@@ -336,12 +336,12 @@ async fn validate_aave_v3_bridge_and_supply_campaign(
             .into(),
         aave_v3_market: data.aave_v3_market.into(),
         aave_v3_collateral: data.aave_v3_collateral.into(),
-        boosting_factor: data.boosting_factor.try_into().with_context(|| {
+        boosting_factor: Some(data.boosting_factor.try_into().with_context(|| {
             format!(
                 "Could not convert primitive boosting factor {} to u256",
                 data.boosting_factor
             )
-        })?,
+        })?),
     };
 
     validate_aave_v3_data(

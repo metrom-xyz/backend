@@ -27,42 +27,6 @@ pub struct IndexingBundle {
     pub distributables: Vec<Distributable>,
 }
 
-struct InsertCampaignsParams {
-    pub ids: Vec<B256>,
-    pub froms: Vec<NaiveDateTime>,
-    pub tos: Vec<NaiveDateTime>,
-    pub valids: Vec<bool>,
-    pub created_ats: Vec<NaiveDateTime>,
-    pub points: Vec<bool>,
-}
-
-struct InsertTargetsParams {
-    pub campaign_ids: Vec<B256>,
-    pub chain_types: Vec<ChainType>,
-    pub chain_ids: Vec<i32>,
-    pub bodies: Vec<CampaignTarget>,
-}
-
-struct InsertDistributablesParams {
-    pub campaign_ids: Vec<B256>,
-    pub assets: Vec<Option<Address>>,
-    pub amounts: Vec<U256>,
-}
-
-struct InsertSpecificationsParams {
-    pub campaign_ids: Vec<B256>,
-    pub bodies: Vec<Specification>,
-}
-
-struct AdvanceIndexingParams {
-    pub valid_campaigns: usize,
-    pub invalid_campaigns: usize,
-    pub campaigns: InsertCampaignsParams,
-    pub targets: InsertTargetsParams,
-    pub distributables: InsertDistributablesParams,
-    pub specifications: InsertSpecificationsParams,
-}
-
 impl Db {
     pub async fn get_checkpoint_block_number(
         &self,
@@ -97,69 +61,85 @@ impl Db {
         checkpoint_block: i64,
         indexing_bundles: Vec<IndexingBundle>,
     ) -> anyhow::Result<(usize, usize)> {
-        let params = indexing_bundles.into_iter().fold(
-            AdvanceIndexingParams {
-                valid_campaigns: 0,
-                invalid_campaigns: 0,
-                campaigns: InsertCampaignsParams {
-                    ids: vec![],
-                    froms: vec![],
-                    tos: vec![],
-                    valids: vec![],
-                    created_ats: vec![],
-                    points: vec![],
-                },
-                targets: InsertTargetsParams {
-                    campaign_ids: vec![],
-                    chain_types: vec![],
-                    chain_ids: vec![],
-                    bodies: vec![],
-                },
-                distributables: InsertDistributablesParams {
-                    campaign_ids: vec![],
-                    assets: vec![],
-                    amounts: vec![],
-                },
-                specifications: InsertSpecificationsParams {
-                    campaign_ids: vec![],
-                    bodies: vec![],
-                },
-            },
-            |mut acc, bundle| {
-                if bundle.campaign.valid {
-                    acc.valid_campaigns += 1;
-                } else {
-                    acc.invalid_campaigns += 1;
-                }
+        #[derive(Default)]
+        struct AdvanceIndexingParams {
+            pub valid_campaigns: usize,
+            pub invalid_campaigns: usize,
+            pub campaigns: InsertCampaignsParams,
+            pub targets: InsertTargetsParams,
+            pub distributables: InsertDistributablesParams,
+            pub specifications: InsertSpecificationsParams,
+        }
 
-                acc.campaigns.ids.push(bundle.campaign.id);
-                acc.campaigns.froms.push(bundle.campaign.from);
-                acc.campaigns.tos.push(bundle.campaign.to);
-                acc.campaigns.valids.push(bundle.campaign.valid);
-                acc.campaigns.created_ats.push(bundle.campaign.created_at);
-                acc.campaigns.points.push(bundle.campaign.points);
+        #[derive(Default)]
+        struct InsertCampaignsParams {
+            pub ids: Vec<B256>,
+            pub froms: Vec<NaiveDateTime>,
+            pub tos: Vec<NaiveDateTime>,
+            pub valids: Vec<bool>,
+            pub created_ats: Vec<NaiveDateTime>,
+            pub points: Vec<bool>,
+        }
 
-                if let Some(target) = bundle.target {
-                    acc.targets.campaign_ids.push(bundle.campaign.id);
-                    acc.targets.chain_types.push(chain_type);
-                    acc.targets.chain_ids.push(chain_id);
-                    acc.targets.bodies.push(target);
-                }
+        #[derive(Default)]
+        struct InsertTargetsParams {
+            pub campaign_ids: Vec<B256>,
+            pub chain_types: Vec<ChainType>,
+            pub chain_ids: Vec<i32>,
+            pub group_keys: Vec<serde_json::Value>,
+            pub bodies: Vec<CampaignTarget>,
+        }
 
-                for distributable in bundle.distributables {
-                    acc.distributables.campaign_ids.push(bundle.campaign.id);
-                    acc.distributables.assets.push(distributable.asset);
-                    acc.distributables.amounts.push(distributable.amount);
-                }
+        #[derive(Default)]
+        struct InsertDistributablesParams {
+            pub campaign_ids: Vec<B256>,
+            pub assets: Vec<Option<Address>>,
+            pub amounts: Vec<U256>,
+        }
 
-                if let Some(specification) = bundle.specification {
-                    acc.specifications.campaign_ids.push(bundle.campaign.id);
-                    acc.specifications.bodies.push(specification);
-                }
+        #[derive(Default)]
+        struct InsertSpecificationsParams {
+            pub campaign_ids: Vec<B256>,
+            pub bodies: Vec<Specification>,
+        }
 
-                acc
-            },
-        );
+        let mut params = AdvanceIndexingParams::default();
+        for bundle in indexing_bundles {
+            if bundle.campaign.valid {
+                params.valid_campaigns += 1;
+            } else {
+                params.invalid_campaigns += 1;
+            }
+
+            params.campaigns.ids.push(bundle.campaign.id);
+            params.campaigns.froms.push(bundle.campaign.from);
+            params.campaigns.tos.push(bundle.campaign.to);
+            params.campaigns.valids.push(bundle.campaign.valid);
+            params
+                .campaigns
+                .created_ats
+                .push(bundle.campaign.created_at);
+            params.campaigns.points.push(bundle.campaign.points);
+
+            if let Some(target) = bundle.target {
+                params.targets.campaign_ids.push(bundle.campaign.id);
+                params.targets.chain_types.push(chain_type);
+                params.targets.chain_ids.push(chain_id);
+                params.targets.group_keys.push(target.group_key()?);
+                params.targets.bodies.push(target);
+            }
+
+            for distributable in bundle.distributables {
+                params.distributables.campaign_ids.push(bundle.campaign.id);
+                params.distributables.assets.push(distributable.asset);
+                params.distributables.amounts.push(distributable.amount);
+            }
+
+            if let Some(specification) = bundle.specification {
+                params.specifications.campaign_ids.push(bundle.campaign.id);
+                params.specifications.bodies.push(specification);
+            }
+        }
 
         let mut client = self.0.get().await?;
         let transaction = client.transaction().await?;
@@ -225,6 +205,7 @@ impl Db {
                             campaign_id,
                             chain_type,
                             chain_id,
+                            group_key,
                             body
                         )
                         SELECT 
@@ -233,16 +214,19 @@ impl Db {
                             campaign_id,
                             chain_type,
                             chain_id,
+                            group_key,
                             body
                         FROM UNNEST(
                             $3::BYTEA[],
                             $4::VARCHAR[],
                             $5::INTEGER[],
-                            $6::JSONB[]
+                            $6::JSONB[],
+                            $7::JSONB[]
                         ) AS t(
                             campaign_id,
                             chain_type,
                             chain_id,
+                            group_key,
                             body
                         )
                         ON CONFLICT (campaign_chain_type, campaign_chain_id, campaign_id) DO NOTHING",
@@ -252,7 +236,8 @@ impl Db {
                             &params.targets.campaign_ids,
                             &params.targets.chain_types,
                             &params.targets.chain_ids,
-                            &params.targets.bodies
+                            &params.targets.group_keys,
+                            &params.targets.bodies,
                         ],
                     )
                     .await

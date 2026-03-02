@@ -14,13 +14,17 @@ use metrom_commons::types::{
     amm::Amm,
     amm_pool_id::AmmPoolId,
     campaign_target::{
-        AmmPoolLiquidityTarget, CampaignTarget, GmxV1Target, LiquityV2Target, OdysseyTarget,
+        AmmPoolLiquidityTarget, CampaignTarget, GmxV1Target, LiquityV2Target, OdysseyTarget
     },
     chain_type::ChainType,
     specification::{KpiGoal, PriceRange, Weighting},
 };
 use serde::{Deserialize, Serialize};
-use tokio_postgres::{Row, types::Type};
+use tokio::try_join;
+use tokio_postgres::{
+    Row,
+    types::{ToSql, Type},
+};
 use utoipa::ToSchema;
 
 use crate::db::Db;
@@ -168,6 +172,21 @@ pub struct SpecificationWithKpiMeasurement {
 }
 
 #[derive(Debug, Clone)]
+pub struct ChildCampaign {
+    pub id: String,
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
+    pub created_at: NaiveDateTime,
+    pub updated_at: Option<NaiveDateTime>,
+    pub snapshotted_at: Option<NaiveDateTime>,
+    pub distributables: Option<Distributables>,
+    pub target: ExtendedCampaignTarget,
+    pub apr: Option<f64>,
+    pub accounts_incentivized: Option<i32>,
+    pub specification: Option<SpecificationWithKpiMeasurement>,
+}
+
+#[derive(Debug, Clone)]
 pub struct Campaign {
     pub chain_type: ChainType,
     pub chain_id: i32,
@@ -181,8 +200,10 @@ pub struct Campaign {
     pub distributables: Option<Distributables>,
     pub apr: Option<f64>,
     pub usd_tvl: Option<f64>,
-    pub specification: Option<SpecificationWithKpiMeasurement>,
     pub accounts_incentivized: Option<i32>,
+    pub specification: Option<SpecificationWithKpiMeasurement>,
+    pub has_kpi: Option<bool>,
+    pub children: Option<Vec<ChildCampaign>>,
 }
 
 #[derive(Debug, Clone)]
@@ -359,52 +380,65 @@ impl Db {
             Err(_) => return Ok(None),
         };
 
-        let rows = self
-            .metronome
-            .get()
-            .await?
-            .query_typed(
-                "WITH average_kpi_measurement AS (
-                    SELECT AVG(LEAST(percentage, 1)) AS percentage
-                    FROM kpi_measurements
+        let connection = self.metronome.get().await?;
+
+        let params: Vec<(&(dyn ToSql + Sync), Type)> = vec![
+            (&chain_type, Type::VARCHAR),
+            (&chain_id, Type::INT4),
+            (&id, Type::BYTEA),
+        ];
+
+        let (grouped_campaign_rows, single_campaigns_rows) = try_join!(
+            connection.query_typed(
+                "WITH group_key_of_campaign AS (
+                    SELECT group_key
+                    FROM campaign_targets
                     WHERE chain_type = $1
                         AND chain_id = $2
                         AND campaign_id = $3
                 ),
-                latest_distributable_usd_prices AS (
-                    SELECT DISTINCT ON (distributable_id)
-                        distributable_id,
-                        usd_price
-                    FROM distributable_usd_prices
-                    WHERE chain_type = $1
-                        AND chain_id = $2
-                        AND campaign_id = $3
-                    ORDER BY distributable_id, inserted_at DESC
-                ),
-                latest_api_datas AS (
-                    SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                        chain_type,
-                        chain_id,
-                        campaign_id,
-                        apr,
-                        usd_tvl,
-                        daily_usd_rewards
-                    FROM api_data
-                    WHERE chain_type = $1
-                        AND chain_id = $2
-                        AND campaign_id = $3
-                    ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-                ),
-                distinct_accounts_with_claims AS (
-                    SELECT COUNT(DISTINCT account)::INT AS count
-                    FROM claims
-                    WHERE chain_type = $1
-                        AND chain_id = $2
-                        AND campaign_id = $3
-                        AND account != '\\x0000000000000000000000000000000000000000'::BYTEA
-                        AND account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
+                grouped_campaign AS (
+                    SELECT
+                        c.chain_type,
+                        c.chain_id,
+                        t.group_key,
+                        MIN(c.id) AS id,
+                        MIN(c.\"from\") AS \"from\",
+                        MAX(c.\"to\") AS \"to\",
+                        MIN(c.created_at) AS created_at,
+                        MIN(c.updated_at) AS updated_at,
+                        MIN(c.snapshotted_at) AS snapshotted_at,
+                        CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.apr) END AS apr,
+                        CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.daily_usd_rewards) END AS daily_usd_rewards,
+                        CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
+                        BOOL_OR(s.body ? 'kpi') AS has_kpi
+                    FROM campaigns c
+                        JOIN campaign_targets t ON c.chain_type = t.chain_type
+                            AND c.chain_id = t.chain_id
+                            AND c.id = t.campaign_id
+                        JOIN group_key_of_campaign gkoc ON t.group_key = gkoc.group_key
+                        LEFT JOIN LATERAL (
+                            SELECT apr, usd_tvl, daily_usd_rewards
+                            FROM api_data
+                            WHERE chain_type = c.chain_type
+                                AND chain_id = c.chain_id
+                                AND campaign_id = c.id
+                            ORDER BY inserted_at DESC
+                            LIMIT 1
+                        ) lad ON TRUE
+                        LEFT JOIN specifications s ON s.chain_type = c.chain_type
+                            AND s.chain_id = c.chain_id
+                            AND s.campaign_id = c.id
+                    WHERE c.chain_type = $1
+                        AND c.chain_id = $2
+                        AND c.valid = TRUE
+                    GROUP BY
+                        c.chain_type,
+                        c.chain_id,
+                        t.group_key,
+                        lad.usd_tvl
                 )
-                SELECT 
+                SELECT
                     c.chain_type,
                     c.chain_id,
                     c.id,
@@ -413,46 +447,142 @@ impl Db {
                     c.created_at,
                     c.updated_at,
                     c.snapshotted_at,
-                    t.body AS target,
+                    c.group_key AS \"target\",
+                    d.asset AS distributable_asset,
+                    d.amount AS distributable_amount,
+                    ldup.usd_price AS distributable_usd_price,
+                    c.apr,
+                    c.usd_tvl,
+                    c.daily_usd_rewards,
+                    c.has_kpi,
+                    NULL::DOUBLE PRECISION AS daily_points_per_1k,
+                    NULL::DOUBLE PRECISION AS kpi_measurement,
+                    NULL::INT AS distinct_accounts_with_claims,
+                    NULL::JSONB AS specification
+                FROM grouped_campaign c
+                    LEFT JOIN LATERAL (
+                        SELECT
+                            d.asset,
+                            SUM(d.amount) AS amount,
+                            MAX(d.id) AS last_id
+                        FROM distributables d
+                        JOIN campaign_targets ct ON d.chain_type = ct.chain_type
+                            AND d.chain_id = ct.chain_id
+                            AND d.campaign_id = ct.campaign_id
+                        WHERE ct.group_key = c.group_key
+                        GROUP BY d.asset
+                    ) d ON TRUE
+                    LEFT JOIN LATERAL (
+                        SELECT usd_price
+                        FROM distributable_usd_prices dup
+                        WHERE dup.distributable_id = d.last_id
+                        ORDER BY inserted_at DESC
+                        LIMIT 1
+                    ) ldup ON TRUE",
+                
+                &params,
+            ),
+            connection.query_typed(
+                "WITH group_key_of_campaign AS (
+                    SELECT group_key
+                    FROM campaign_targets
+                    WHERE chain_type = $1
+                        AND chain_id = $2
+                        AND campaign_id = $3
+                ),
+                campaigns_group AS (
+                    SELECT c.*, t.body AS \"target\"
+                    FROM campaigns c
+                        JOIN campaign_targets t ON c.chain_type = t.chain_type
+                            AND c.chain_id = t.chain_id
+                            AND c.id = t.campaign_id
+                        JOIN group_key_of_campaign gkoc ON t.group_key = gkoc.group_key
+                    WHERE c.chain_type = $1
+                        AND c.chain_id = $2
+                        AND c.valid = TRUE
+                )
+                SELECT
+                    c.id,
+                    c.\"from\",
+                    c.\"to\",
+                    c.created_at,
+                    c.updated_at,
+                    c.snapshotted_at,
+                    c.\"target\",
                     d.asset AS distributable_asset,
                     d.amount AS distributable_amount,
                     ldup.usd_price AS distributable_usd_price,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
-                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
-                    NULL::DOUBLE PRECISION AS daily_points_per_1k,
                     s.body AS specification,
                     kpi.percentage AS kpi_measurement,
                     dawc.count AS distinct_accounts_with_claims
-                FROM campaigns c
-                    JOIN campaign_targets t ON c.chain_type = t.chain_type
-                        AND c.chain_id = t.chain_id
-                        AND c.id = t.campaign_id
+                FROM campaigns_group c
                     JOIN distributables d ON c.chain_type = d.chain_type
                         AND c.chain_id = d.chain_id
                         AND c.id = d.campaign_id
-                    JOIN average_kpi_measurement kpi ON TRUE
-                    JOIN distinct_accounts_with_claims dawc ON TRUE
-                    LEFT JOIN latest_api_datas lad ON TRUE
-                    LEFT JOIN latest_distributable_usd_prices ldup ON ldup.distributable_id = d.id
-                    LEFT JOIN specifications s ON c.chain_type = s.chain_type
-                        AND c.chain_id = s.chain_id
-                        AND c.id = s.campaign_id
-                WHERE c.valid = TRUE
-                    AND c.chain_type = $1
-                    AND c.chain_id = $2
-                    AND c.id = $3",
-                &[
-                    (&chain_type, Type::VARCHAR),
-                    (&chain_id, Type::INT4),
-                    (&id, Type::BYTEA),
-                ],
+                    LEFT JOIN LATERAL (
+                        SELECT apr, usd_tvl, daily_usd_rewards
+                        FROM api_data
+                        WHERE chain_type = c.chain_type
+                            AND chain_id = c.chain_id
+                            AND campaign_id = c.id
+                        ORDER BY inserted_at DESC
+                        LIMIT 1
+                    ) lad ON TRUE
+                    LEFT JOIN LATERAL (
+                        SELECT usd_price
+                        FROM distributable_usd_prices
+                        WHERE distributable_id = d.id
+                        ORDER BY inserted_at DESC
+                        LIMIT 1
+                    ) ldup ON TRUE
+                    LEFT JOIN specifications s ON s.chain_type = c.chain_type
+                        AND s.chain_id = c.chain_id
+                        AND s.campaign_id = c.id
+                    LEFT JOIN (
+                        SELECT
+                            km.campaign_id,
+                            AVG(LEAST(km.percentage, 1)) AS percentage
+                        FROM kpi_measurements km
+                            JOIN campaigns_group cg ON cg.id = km.campaign_id
+                        WHERE km.chain_type = $1
+                            AND km.chain_id = $2
+                        GROUP BY km.campaign_id
+                    ) kpi ON kpi.campaign_id = c.id
+                    LEFT JOIN (
+                        SELECT
+                            c.campaign_id,
+                            COUNT(DISTINCT c.account)::INT AS count
+                        FROM claims c
+                            JOIN campaigns_group cg ON cg.id = c.campaign_id
+                        WHERE c.chain_type = $1
+                            AND c.chain_id = $2
+                            AND c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
+                            AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
+                        GROUP BY c.campaign_id
+                    ) dawc ON dawc.campaign_id = c.id",
+                &params,
             )
-            .await?;
+        )?;
 
-        Ok(sorted_metronome_campaigns_from_rows(rows)?
+        if grouped_campaign_rows.is_empty() {
+            return Ok(None);
+        }
+
+        let mut grouped_campaign = sorted_metronome_campaigns_from_rows(grouped_campaign_rows)?
             .into_iter()
-            .next())
+            .next()
+            .unwrap();
+        let single_campaigns = sorted_metronome_child_campaigns_from_rows(single_campaigns_rows)?;
+
+        if single_campaigns.len() == 1 {
+            return Ok(Some(grouped_campaign));
+        }
+
+        grouped_campaign.children = Some(single_campaigns);
+
+        Ok(Some(grouped_campaign))
     }
 
     async fn get_points_distributor_campaign_by_id(
@@ -556,7 +686,7 @@ impl Db {
 pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
     let mut campaigns: Vec<Campaign> = vec![];
 
-    for row in rows.into_iter() {
+    for row in rows {
         let chain_type: ChainType = row.try_get("chain_type")?;
         let chain_id: i32 = row.try_get("chain_id")?;
         let id: B256 = row.try_get("id")?;
@@ -609,6 +739,83 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                 distributables,
                 apr: row.try_get("apr")?,
                 usd_tvl: row.try_get("usd_tvl")?,
+                specification: specification.map(|specification| SpecificationWithKpiMeasurement {
+                    blacklist: specification.blacklist,
+                    whitelist: specification.whitelist,
+                    price_range: specification.price_range,
+                    weighting: specification.weighting,
+                    kpi: specification
+                        .kpi
+                        .map(|kpi| KpiSpecificationWithMeasurement {
+                            minimum_payout_percentage: kpi.minimum_payout_percentage,
+                            goal: kpi.goal,
+                            measurement: kpi_measurement,
+                        }),
+                }),
+                accounts_incentivized: row.try_get("distinct_accounts_with_claims")?,
+                has_kpi: row.try_get("has_kpi")?,
+                children: None,
+            });
+        } else {
+            // The points table is in a 1:1 relationship with the campaigns table,
+            // so if we arrive here it must be that we're dealing with a rewards
+            // campaign, as it means that multiple rows for a single campaign id were
+            // returned from the database (due to the join with the distributables table).
+            // That's why we throw if an address is present in the distributable, as that
+            // indicates a rewards distributable, which we don't expect here.
+            if let Some(Distributables::Rewards(ref mut rewards)) =
+                campaigns.last_mut().unwrap().distributables
+            {
+                rewards.assets.push(Reward {
+                    asset: row.try_get("distributable_asset")?,
+                    amount: row.try_get("distributable_amount")?,
+                    usd_price: row.try_get("distributable_usd_price")?,
+                });
+            } else {
+                anyhow::bail!("Multiple rows returned for points campaign with id {id}");
+            };
+        }
+    }
+
+    Ok(campaigns)
+}
+
+pub fn sorted_metronome_child_campaigns_from_rows(
+    rows: Vec<Row>,
+) -> anyhow::Result<Vec<ChildCampaign>> {
+    let mut campaigns: Vec<ChildCampaign> = vec![];
+
+    for row in rows {
+        let id: B256 = row.try_get("id")?;
+        let id = id.encode_hex_with_prefix();
+
+        let is_new = campaigns.last().map(|last| last.id != id).unwrap_or(true);
+
+        if is_new {
+            let distributables = Some(Distributables::Rewards(Rewards {
+                daily_usd: row.try_get("daily_usd_rewards")?,
+                assets: vec![Reward {
+                    asset: row.try_get("distributable_asset")?,
+                    amount: row.try_get("distributable_amount")?,
+                    usd_price: row.try_get("distributable_usd_price")?,
+                }],
+            }));
+
+            let specification: Option<metrom_commons::types::specification::Specification> =
+                row.try_get("specification")?;
+
+            let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
+
+            campaigns.push(ChildCampaign {
+                id,
+                from: row.try_get("from")?,
+                to: row.try_get("to")?,
+                created_at: row.try_get("created_at")?,
+                updated_at: row.try_get("updated_at")?,
+                snapshotted_at: row.try_get("snapshotted_at")?,
+                distributables,
+                target: ExtendedCampaignTarget::Base(row.try_get("target")?),
+                apr: row.try_get("apr")?,
                 specification: specification.map(|specification| SpecificationWithKpiMeasurement {
                     blacklist: specification.blacklist,
                     whitelist: specification.whitelist,
@@ -779,6 +986,8 @@ pub fn sorted_points_distributor_campaigns_from_rows(
                 kpi: None,
             }),
             accounts_incentivized: None,
+            has_kpi: None,
+            children: None,
         });
     }
 

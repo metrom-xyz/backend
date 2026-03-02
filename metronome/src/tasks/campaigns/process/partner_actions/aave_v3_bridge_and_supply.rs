@@ -32,7 +32,10 @@ impl DistributablePosition<AaveV3BridgeAndSupplyTarget, 1> for BridgedWeightedPo
         goal: &AaveV3BridgeAndSupplyTarget,
         _: [U256; 1],
     ) -> anyhow::Result<[U256; 1]> {
-        Ok([self.weight(goal.boosting_factor)])
+        Ok([self.weight(
+            goal.boosting_factor
+                .context("No boosting factor in target")?,
+        )])
     }
 }
 

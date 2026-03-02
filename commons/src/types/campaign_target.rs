@@ -1,4 +1,5 @@
 use alloy::primitives::U256;
+use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -50,7 +51,7 @@ pub struct AaveV3BridgeAndSupplyTarget {
     pub aave_v3_brand: String,
     pub aave_v3_market: Address,
     pub aave_v3_collateral: Address,
-    pub boosting_factor: U256,
+    pub boosting_factor: Option<U256>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -80,6 +81,46 @@ pub enum CampaignTarget {
     JumperWhitelistedAmmPoolLiquidity(AmmPoolLiquidityTarget),
     HoldFungibleAsset(HoldFungibleAssetTarget),
     Odyssey(OdysseyTarget),
+}
+
+impl CampaignTarget {
+    pub fn group_key(&self) -> anyhow::Result<serde_json::Value> {
+        match self {
+            // group keys == target
+            Self::Empty(target) => serde_json::to_value(target),
+            Self::LiquityV2Debt(target) | Self::LiquityV2StabilityPool(target) => {
+                serde_json::to_value(target)
+            }
+            Self::GmxV1Liquidity(target) => serde_json::to_value(target),
+            Self::AaveV3Supply(target) | Self::AaveV3Borrow(target) => serde_json::to_value(target),
+            Self::AaveV3NetSupply(target) => serde_json::to_value(target),
+            Self::HoldFungibleAsset(target) => serde_json::to_value(target),
+            Self::Odyssey(target) => serde_json::to_value(target),
+
+            // group keys != target
+            Self::AmmPoolLiquidity(target) | Self::JumperWhitelistedAmmPoolLiquidity(target) => {
+                serde_json::to_value(AmmPoolLiquidityTarget {
+                    amm: target.amm,
+                    dex: target.dex.clone(),
+                    pool: target.pool,
+                    // we don't care about this stateful data
+                    sqrt_price_x96: None,
+                    tick: None,
+                })
+            }
+            Self::AaveV3BridgeAndSupply(target) => {
+                serde_json::to_value(AaveV3BridgeAndSupplyTarget {
+                    bridge_brand: target.bridge_brand.clone(),
+                    aave_v3_brand: target.aave_v3_brand.clone(),
+                    aave_v3_market: target.aave_v3_market,
+                    aave_v3_collateral: target.aave_v3_collateral,
+                    // we don't care about this
+                    boosting_factor: None,
+                })
+            }
+        }
+        .context("Could not convert campaign target to group key")
+    }
 }
 
 impl_from_to_sql_serde!(EmptyTarget);
