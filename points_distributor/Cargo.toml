@@ -13,6 +13,7 @@ cynic = "3.12.0"
 deadpool-postgres = "0.14.1"
 futures = "0.3.32"
 metrom-commons = { path = "../commons" }
+mockall = "0.13.1"
 metrom-data-sources = { path = "../data_sources" }
 metrom-points-commons = { path = "../points_commons" }
 metrom-resolver-client = { path = "../resolver_client" }

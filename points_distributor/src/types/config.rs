@@ -33,6 +33,7 @@ pub struct DataSourcesConfig {
     pub gmx_v1s: HashMap<String, DataSourceConfig>,
     pub curves: HashMap<String, DataSourceConfig>,
     pub odysseys: HashMap<String, DataSourceConfig>,
+    pub chateaus: HashMap<String, DataSourceConfig>,
 }
 
 #[derive(Deserialize)]

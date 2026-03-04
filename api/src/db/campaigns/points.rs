@@ -389,7 +389,8 @@ impl Db {
                 lv2st.collateral_address AS lv2st_collateral_address,
                 ot.brand AS ot_brand,
                 ot.strategy_id AS ot_strategy_id,
-                ot.asset AS ot_asset
+                ot.asset AS ot_asset,
+                ct.brand AS ct_brand
             FROM campaigns c
                 LEFT JOIN LATERAL (
                     SELECT usd_tvl
@@ -421,6 +422,9 @@ impl Db {
                 LEFT JOIN odyssey_targets ot ON c.chain_type = ot.chain_type
                     AND c.chain_id = ot.chain_id
                     AND c.id = ot.campaign_id
+                LEFT JOIN chateau_targets ct ON c.chain_type = ct.chain_type
+                    AND c.chain_id = ct.chain_id
+                    AND c.id = ct.campaign_id
             WHERE {where_clause}
             ORDER BY {order_clause}
             LIMIT ${}",

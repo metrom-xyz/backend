@@ -1,5 +1,5 @@
-mod amms;
 mod constants;
+mod data_sources;
 mod db;
 mod distributor;
 mod tasks;
@@ -19,7 +19,7 @@ use metrom_resolver_client::ResolverClient;
 use tracing::{Instrument, error_span};
 
 use crate::{
-    amms::curve::CurveSubgraphClient,
+    data_sources::{amms::curve::CurveSubgraphClient, chateau::ChateauSubgraphClient},
     db::{Db, Queryable},
     tasks::UpdateCampaignsParams,
     types::config::Config,
@@ -51,6 +51,7 @@ pub async fn start() {
                 String,
                 Box<dyn FullRangeLiquidityProcessableAmmDataSource>,
             > = HashMap::new();
+            let mut chateaus_registry: HashMap<String, ChateauSubgraphClient> = HashMap::new();
 
             for (brand, config) in chain_config.data_sources.liquity_v2s {
                 if let Some(config) = config.liquidity_land {
@@ -71,7 +72,7 @@ pub async fn start() {
                     });
             }
 
-            for (pool_id, source) in chain_config.data_sources.swaps.into_iter() {
+            for (pool_id, source) in chain_config.data_sources.swaps {
                 data_sources_registry_builder
                     .with_swaps(chain_type, chain_id, pool_id, source)
                     .unwrap_or_else(|err| {
@@ -81,7 +82,7 @@ pub async fn start() {
                     });
             }
 
-            for (brand, config) in chain_config.data_sources.dexes.into_iter() {
+            for (brand, config) in chain_config.data_sources.dexes {
                 let amm = config.amm.clone();
                 data_sources_registry_builder
                     .with_dex(chain_type, chain_id, brand.clone(), config)
@@ -93,7 +94,7 @@ pub async fn start() {
                     });
             }
 
-            for (brand, source) in chain_config.data_sources.gmx_v1s.into_iter() {
+            for (brand, source) in chain_config.data_sources.gmx_v1s {
                 data_sources_registry_builder
                     .with_gmx_v1(chain_type, chain_id, brand.clone(), source)
                     .unwrap_or_else(|err| {
@@ -103,7 +104,7 @@ pub async fn start() {
                     });
             }
 
-            for (slug, source) in chain_config.data_sources.curves.into_iter() {
+            for (slug, source) in chain_config.data_sources.curves {
                 curves_registry.insert(slug.clone(), match source {
                     DataSourceConfig::Api { url, .. } => Box::new(CurveSubgraphClient::new(url).unwrap_or_else(|err| {
                         panic!(
@@ -113,8 +114,8 @@ pub async fn start() {
                     _ => panic!("Curve data sources only support the subgraph type")
                 });
             }
-            
-            for (brand, source) in chain_config.data_sources.odysseys.into_iter() {
+
+            for (brand, source) in chain_config.data_sources.odysseys {
                 data_sources_registry_builder
                     .with_odyssey(chain_type, chain_id, brand.clone(), source)
                     .unwrap_or_else(|err| {
@@ -122,6 +123,17 @@ pub async fn start() {
                             "Could not add GMX v1 protocol {brand} with to subgraph registry: {err:?}"
                         )
                     });
+            }
+
+            for (brand, source) in chain_config.data_sources.chateaus {
+                chateaus_registry.insert(brand.clone(), match source {
+                    DataSourceConfig::Api { url, .. } => ChateauSubgraphClient::new(url).unwrap_or_else(|err| {
+                        panic!(
+                            "Could not add Chateau with brand {brand} to Chateaus registry: {err:?}"
+                        )
+                    }),
+                    _ => panic!("Chateau data sources only support the subgraph type")
+                });
             }
 
             let stored_campaigns = db
@@ -148,6 +160,7 @@ pub async fn start() {
                         resolver: resolver_client.clone(),
                         data_sources_registry: Arc::new(data_sources_registry_builder.build()),
                         curves_registry: Arc::new(curves_registry),
+                        chateaus_registry: Arc::new(chateaus_registry),
                         liquidity_land_configs,
                     },
                     move |_, params| {

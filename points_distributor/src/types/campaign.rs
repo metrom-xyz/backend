@@ -55,6 +55,11 @@ pub struct OdysseyTarget {
 }
 
 #[derive(Debug, Deserialize, Clone)]
+pub struct ChateauTarget {
+    pub brand: String,
+}
+
+#[derive(Debug, Deserialize, Clone)]
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "type")]
 pub enum CampaignTarget {
@@ -64,6 +69,7 @@ pub enum CampaignTarget {
     AmmPoolNetSwapVolume(AmmPoolNetSwapVolumeTarget),
     GmxV1Liquidity(GmxV1Target),
     Odyssey(OdysseyTarget),
+    ChateauNetMint(ChateauTarget),
 }
 
 #[derive(Debug)]

@@ -86,7 +86,7 @@ impl Db {
             pub campaign_ids: Vec<B256>,
             pub chain_types: Vec<ChainType>,
             pub chain_ids: Vec<i32>,
-            pub group_keys: Vec<serde_json::Value>,
+            pub group_keys: Vec<CampaignTarget>,
             pub bodies: Vec<CampaignTarget>,
         }
 
@@ -125,7 +125,7 @@ impl Db {
                 params.targets.campaign_ids.push(bundle.campaign.id);
                 params.targets.chain_types.push(chain_type);
                 params.targets.chain_ids.push(chain_id);
-                params.targets.group_keys.push(target.group_key()?);
+                params.targets.group_keys.push(target.groupable());
                 params.targets.bodies.push(target);
             }
 

@@ -128,6 +128,11 @@ pub enum ProcessedCampaignTargetPayload {
         asset: TokenWithAddress,
     },
     #[serde(rename_all = "camelCase")]
+    ChateauNetMint {
+        /// The targeted brand
+        brand: String,
+    },
+    #[serde(rename_all = "camelCase")]
     Turtle {
         /// The product's id
         product_id: String,
@@ -606,6 +611,7 @@ fn campaign_target_into_selectors(
             nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id).insert(*pool_id);
             nested_entry_or_default!(selectors.tokens, chain_type, chain_id).insert(*token_address);
         }
+        ExtendedCampaignTarget::ChateauNetMint { .. } => {}
         ExtendedCampaignTarget::Turtle { .. } => {}
         ExtendedCampaignTarget::YieldSeeker => {}
     };
@@ -765,6 +771,9 @@ fn process_target(
                     token_address,
                 )?,
             }
+        }
+        ExtendedCampaignTarget::ChateauNetMint { brand } => {
+            ProcessedCampaignTargetPayload::ChateauNetMint { brand }
         }
         ExtendedCampaignTarget::Turtle {
             product_id,

@@ -24,7 +24,7 @@ use metrom_data_sources::{
     },
 };
 
-use crate::amms::{PAGE_SIZE, curve_amm_subgraph_schema as schema};
+use crate::data_sources::{PAGE_SIZE, curve_amm_subgraph_schema as schema};
 
 // pool information query structs
 

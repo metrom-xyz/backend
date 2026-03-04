@@ -1,4 +1,5 @@
-pub mod curve;
+pub mod amms;
+pub mod chateau;
 
 use metrom_commons::types::serde::{
     SerdeAddress, SerdeAmmPoolId, SerdeB256, SerdeBytes, SerdeF64, SerdeI256, SerdeU256,
@@ -8,6 +9,9 @@ pub const PAGE_SIZE: usize = 1000;
 
 #[cynic::schema("curve-amm-subgraph")]
 pub mod curve_amm_subgraph_schema {}
+
+#[cynic::schema("chateau-subgraph")]
+pub mod chateau_subgraph_schema {}
 
 #[macro_export]
 macro_rules! impl_subgraph_scalars {
@@ -25,3 +29,4 @@ macro_rules! impl_subgraph_scalars {
 }
 
 impl_subgraph_scalars!(curve_amm_subgraph_schema);
+impl_subgraph_scalars!(chateau_subgraph_schema);

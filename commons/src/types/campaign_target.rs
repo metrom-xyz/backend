@@ -1,5 +1,4 @@
 use alloy::primitives::U256;
-use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -15,7 +14,9 @@ pub struct AmmPoolLiquidityTarget {
     pub amm: Amm,
     pub dex: String,
     pub pool: AmmPoolId,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tick: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sqrt_price_x96: Option<U256>,
 }
 
@@ -51,6 +52,7 @@ pub struct AaveV3BridgeAndSupplyTarget {
     pub aave_v3_brand: String,
     pub aave_v3_market: Address,
     pub aave_v3_collateral: Address,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub boosting_factor: Option<U256>,
 }
 
@@ -84,22 +86,32 @@ pub enum CampaignTarget {
 }
 
 impl CampaignTarget {
-    pub fn group_key(&self) -> anyhow::Result<serde_json::Value> {
+    pub fn groupable(&self) -> CampaignTarget {
         match self {
             // group keys == target
-            Self::Empty(target) => serde_json::to_value(target),
-            Self::LiquityV2Debt(target) | Self::LiquityV2StabilityPool(target) => {
-                serde_json::to_value(target)
-            }
-            Self::GmxV1Liquidity(target) => serde_json::to_value(target),
-            Self::AaveV3Supply(target) | Self::AaveV3Borrow(target) => serde_json::to_value(target),
-            Self::AaveV3NetSupply(target) => serde_json::to_value(target),
-            Self::HoldFungibleAsset(target) => serde_json::to_value(target),
-            Self::Odyssey(target) => serde_json::to_value(target),
+            Self::Empty(_)
+            | Self::LiquityV2Debt(_)
+            | Self::LiquityV2StabilityPool(_)
+            | Self::GmxV1Liquidity(_)
+            | Self::AaveV3Supply(_)
+            | Self::AaveV3Borrow(_)
+            | Self::AaveV3NetSupply(_)
+            | Self::HoldFungibleAsset(_)
+            | Self::Odyssey(_) => self.clone(),
 
             // group keys != target
-            Self::AmmPoolLiquidity(target) | Self::JumperWhitelistedAmmPoolLiquidity(target) => {
-                serde_json::to_value(AmmPoolLiquidityTarget {
+            Self::AmmPoolLiquidity(target) => {
+                Self::AmmPoolLiquidity(AmmPoolLiquidityTarget {
+                    amm: target.amm,
+                    dex: target.dex.clone(),
+                    pool: target.pool,
+                    // we don't care about this stateful data
+                    sqrt_price_x96: None,
+                    tick: None,
+                })
+            }
+            Self::JumperWhitelistedAmmPoolLiquidity(target) => {
+                Self::JumperWhitelistedAmmPoolLiquidity(AmmPoolLiquidityTarget {
                     amm: target.amm,
                     dex: target.dex.clone(),
                     pool: target.pool,
@@ -109,7 +121,7 @@ impl CampaignTarget {
                 })
             }
             Self::AaveV3BridgeAndSupply(target) => {
-                serde_json::to_value(AaveV3BridgeAndSupplyTarget {
+                Self::AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget {
                     bridge_brand: target.bridge_brand.clone(),
                     aave_v3_brand: target.aave_v3_brand.clone(),
                     aave_v3_market: target.aave_v3_market,
@@ -119,7 +131,6 @@ impl CampaignTarget {
                 })
             }
         }
-        .context("Could not convert campaign target to group key")
     }
 }
 

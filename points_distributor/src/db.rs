@@ -162,6 +162,11 @@ impl Queryable for Db {
             assets: Vec<Address>,
         }
 
+        struct StoreChateauTargetsParams {
+            campaign_ids: Vec<i32>,
+            brands: Vec<String>,
+        }
+
         struct StoreBlacklistParams {
             campaign_id: i32,
             items: Vec<Address>,
@@ -175,6 +180,7 @@ impl Queryable for Db {
             amm_pool_net_swap_volume_targets: StoreAmmPoolNetSwapVolumeTargetsParams,
             gmx_v1_targets: StoreGmxV1TargetsParams,
             odyssey_targets: StoreOdysseyTargetsParams,
+            chateau_targets: StoreChateauTargetsParams,
             blacklists: Vec<StoreBlacklistParams>,
         }
 
@@ -222,6 +228,10 @@ impl Queryable for Db {
                 brands: vec![],
                 strategy_ids: vec![],
                 assets: vec![],
+            },
+            chateau_targets: StoreChateauTargetsParams {
+                campaign_ids: vec![],
+                brands: vec![],
             },
             blacklists: vec![],
         };
@@ -344,6 +354,10 @@ impl Queryable for Db {
                     params.odyssey_targets.brands.push(target.brand);
                     params.odyssey_targets.strategy_ids.push(target.strategy_id);
                     params.odyssey_targets.assets.push(target.asset);
+                }
+                CampaignTarget::ChateauNetMint(target) => {
+                    params.chateau_targets.campaign_ids.push(campaign.id);
+                    params.chateau_targets.brands.push(target.brand);
                 }
             }
         }
@@ -533,6 +547,23 @@ impl Queryable for Db {
             )
             .await
             .context("Could not store Odyssey targets")?;
+
+        transaction
+            .execute(
+                "INSERT INTO chateau_targets(chain_type, chain_id, campaign_id, brand)
+                SELECT $1, $2, id, brand
+                FROM UNNEST($3::INTEGER[], $4::VARCHAR[])
+                AS t(id, brand)
+                ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
+                &[
+                    &chain_type,
+                    &chain_id,
+                    &params.chateau_targets.campaign_ids,
+                    &params.chateau_targets.brands,
+                ],
+            )
+            .await
+            .context("Could not store Chateau targets")?;
 
         for blacklist in params.blacklists {
             transaction

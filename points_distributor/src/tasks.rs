@@ -23,9 +23,11 @@ use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
 
 use crate::{
+    data_sources::chateau::ChateauSubgraphClient,
     db::Queryable,
     distributor::Booster,
     tasks::process::{
+        chateau::process_chateau_net_mint_campaign,
         gmx_v1_liquidity::process_gmx_v1_liquidity_campaign, odyssey::process_odyssey_campaign,
     },
     types::{
@@ -44,6 +46,7 @@ pub struct UpdateCampaignsParams {
     pub resolver: Arc<ResolverClient>,
     pub data_sources_registry: Arc<DataSourcesRegistry>,
     pub curves_registry: Arc<HashMap<String, Box<dyn FullRangeLiquidityProcessableAmmDataSource>>>,
+    pub chateaus_registry: Arc<HashMap<String, ChateauSubgraphClient>>,
     pub liquidity_land_configs: HashMap<String, LiquidityLandConfig>,
 }
 
@@ -105,6 +108,7 @@ pub async fn update_campaigns_in_chain_for_brand(
                 params.resolver.clone(),
                 params.data_sources_registry.clone(),
                 params.curves_registry.clone(),
+                params.chateaus_registry.clone(),
                 latest_valid_block.timestamp,
                 campaign,
                 resolved_token_prices.clone(),
@@ -144,6 +148,7 @@ async fn update_campaign(
     resolver: Arc<ResolverClient>,
     data_sources_registry: Arc<DataSourcesRegistry>,
     curves_registry: Arc<HashMap<String, Box<dyn FullRangeLiquidityProcessableAmmDataSource>>>,
+    chateaus_registry: Arc<HashMap<String, ChateauSubgraphClient>>,
     to: NaiveDateTime,
     mut campaign: Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
@@ -258,6 +263,16 @@ async fn update_campaign(
         )
         .await
         .with_context(|| format!("Could not process Odyssey campaign with id {campaign_id}"))?,
+        CampaignTarget::ChateauNetMint(ref target) => process_chateau_net_mint_campaign(
+            db.clone(),
+            chateaus_registry.clone(),
+            campaign,
+            from,
+            to,
+            target.brand.clone(),
+        )
+        .await
+        .with_context(|| format!("Could not process Chateau campaign with id {campaign_id}"))?,
     };
 
     db.save_processed_campaign(processed_campaign).await

@@ -139,6 +139,9 @@ pub enum ExtendedCampaignTarget {
         pool_id: AmmPoolId,
         token_address: Address,
     },
+    ChateauNetMint {
+        brand: String
+    },
     Turtle {
         product_id: String,
         opportunity_id: String,
@@ -640,7 +643,8 @@ impl Db {
                     lv2st.collateral_address AS lv2st_collateral_address,
                     ot.brand AS ot_brand,
                     ot.strategy_id AS ot_strategy_id,
-                    ot.asset AS ot_asset
+                    ot.asset AS ot_asset,
+                    ct.brand AS ct_brand
                 FROM campaigns c
                     LEFT JOIN liquidity_land_configs llc ON c.chain_type = llc.chain_type
                         AND c.chain_id = llc.chain_id
@@ -666,6 +670,9 @@ impl Db {
                     LEFT JOIN odyssey_targets ot ON c.chain_type = ot.chain_type
                         AND c.chain_id = ot.chain_id
                         AND c.id = ot.campaign_id
+                    LEFT JOIN chateau_targets ct ON c.chain_type = ct.chain_type
+                        AND c.chain_id = ct.chain_id
+                        AND c.id = ct.campaign_id
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
                     AND c.id = $3",
@@ -942,6 +949,11 @@ pub fn sorted_points_distributor_campaigns_from_rows(
                     strategy_id: row.try_get("ot_strategy_id")?,
                     asset: row.try_get("ot_asset")?,
                 })),
+                None,
+            )
+        } else if let Some(brand) = row.try_get("ct_brand")? {
+            (
+                ExtendedCampaignTarget::ChateauNetMint { brand },
                 None,
             )
         } else {

@@ -1,0 +1,1 @@
+DROP TABLE chateau_targets;
