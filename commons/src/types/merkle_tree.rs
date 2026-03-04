@@ -343,7 +343,7 @@ mod test {
 
         let tree = MerkleTree::new(
             ChainType::Evm,
-            &vec![reward_assignment1, reward_assignment2, reward_assignment3],
+            &[reward_assignment1, reward_assignment2, reward_assignment3],
         )
         .unwrap();
 
@@ -447,7 +447,7 @@ mod test {
 
         let tree = MerkleTree::new(
             ChainType::Evm,
-            &vec![
+            &[
                 reward_assignment1.clone(),
                 reward_assignment2.clone(),
                 reward_assignment3.clone(),
@@ -516,7 +516,7 @@ mod test {
 
         let tree = MerkleTree::new(
             ChainType::Evm,
-            &vec![
+            &[
                 reward_assignment1,
                 reward_assignment2,
                 reward_assignment3.clone(),

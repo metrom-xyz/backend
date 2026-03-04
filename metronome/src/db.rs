@@ -169,6 +169,7 @@ mockall::mock! {
             measurements: Vec<InsertableAaveV3UsdNetSupplyMeasurement>,
         ) -> anyhow::Result<()>;
 
+        #[allow(clippy::too_many_arguments)]
         pub async fn get_average_aave_v3_collateral_measurement_in_range(
             &self,
             chain_type: ChainType,
@@ -180,6 +181,7 @@ mockall::mock! {
             to: NaiveDateTime,
         ) -> anyhow::Result<Option<AaveV3CollateralMeasurement>>;
 
+        #[allow(clippy::too_many_arguments)]
         pub async fn get_average_aave_v3_usd_net_supply_measurement_in_range(
             &self,
             chain_type: ChainType,
@@ -200,6 +202,7 @@ mockall::mock! {
             measurements: Vec<InsertableOdysseyStrategyAssetMeasurement>,
         ) -> anyhow::Result<()>;
 
+        #[allow(clippy::too_many_arguments)]
         pub async fn get_average_odyssey_strategy_asset_measurement_in_range(
             &self,
             chain_type: ChainType,

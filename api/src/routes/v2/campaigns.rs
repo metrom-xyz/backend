@@ -808,6 +808,7 @@ fn process_target(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn process_distributables(
     tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
     chain_type: ChainType,

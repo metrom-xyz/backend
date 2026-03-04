@@ -127,7 +127,7 @@ impl ChateauSubgraphClient {
             }
         }
 
-        Ok(sort_updates_by_id_asc(events)?)
+        sort_updates_by_id_asc(events)
     }
 }
 

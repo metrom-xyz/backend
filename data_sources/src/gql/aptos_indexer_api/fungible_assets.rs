@@ -278,7 +278,7 @@ mod test {
     pub fn test_deser_numeric() {
         let json = "{ \"data\": { \"fungible_asset_metadata\": [{ \"asset_type\":\"0x000000000000000000000000000000000000000000000000000000000000000a\", \"supply_v2\": 29253155092627701401 }] } }";
         let deser: GraphQlResponse<CurrentFungibleAssetSuppliesQuery> =
-            serde_json::from_str(&json).unwrap();
+            serde_json::from_str(json).unwrap();
         let data = deser.data.unwrap();
         assert_eq!(data.fungible_asset_metadata.len(), 1);
         let data = data.fungible_asset_metadata.first().unwrap();

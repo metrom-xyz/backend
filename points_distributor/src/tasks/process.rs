@@ -9,18 +9,6 @@ pub mod gmx_v1_liquidity;
 pub mod liquity_v2;
 pub mod odyssey;
 
-#[cfg(test)]
-mod test {
-    #[macro_export]
-    macro_rules! timestamp {
-        ($value:expr) => {
-            chrono::DateTime::from_timestamp($value, 0)
-                .unwrap()
-                .naive_utc()
-        };
-    }
-}
-
 async fn enforce_data_source_ready(
     data_source: &dyn DataSource,
     to_timestamp: NaiveDateTime,
@@ -34,4 +22,16 @@ async fn enforce_data_source_ready(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod test {
+    #[macro_export]
+    macro_rules! timestamp {
+        ($value:expr) => {
+            chrono::DateTime::from_timestamp($value, 0)
+                .unwrap()
+                .naive_utc()
+        };
+    }
 }

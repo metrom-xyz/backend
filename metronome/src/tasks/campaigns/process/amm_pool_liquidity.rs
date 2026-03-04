@@ -280,7 +280,7 @@ mod test {
             .await
             .unwrap();
             #[allow(clippy::crate_in_macro_def)]
-            let processed_whitelist_and_blacklist = crate::tasks::campaigns::process::process_whitelist_and_blacklist(
+            let processed_whitelist_and_blacklist = $crate::tasks::campaigns::process::process_whitelist_and_blacklist(
                 campaign.specification.as_ref(),
                 if additional_whitelist_items.is_empty() { None } else { Some(additional_whitelist_items) },
                 if additional_blacklist_items.is_empty() { None } else { Some(additional_blacklist_items) },
@@ -301,7 +301,7 @@ mod test {
             };
 
             #[allow(unused_mut)]
-            let mut updater = crate::tasks::campaigns::process::distributor::Distributor::new(
+            let mut updater = $crate::tasks::campaigns::process::distributor::Distributor::new(
                 chain_type,
                 campaign,
                 target,
@@ -329,7 +329,7 @@ mod test {
                 assert_eq!(finalized.assignments.len(), $rewards_assignment_length_assertion);
                 $(
                     assert!(
-                        finalized.assignments.contains(&crate::types::campaigns::Assignment {
+                        finalized.assignments.contains(&$crate::types::campaigns::Assignment {
                             asset: $rewards_assignment_token_address_assertion,
                             account: $rewards_assignment_account_assertion,
                             amount: $rewards_assignment_amount_assertion
@@ -340,7 +340,7 @@ mod test {
                 assert_eq!(finalized.assignments.len(), $points_assignment_length_assertion);
                 $(
                     assert!(
-                        finalized.assignments.contains(&crate::types::campaigns::Assignment {
+                        finalized.assignments.contains(&$crate::types::campaigns::Assignment {
                             asset: None,
                             account: $points_assignment_account_assertion,
                             amount: $points_assignment_amount_assertion
@@ -481,14 +481,14 @@ mod test {
             .await
             .unwrap();
             #[allow(clippy::crate_in_macro_def)]
-            let processed_whitelist_and_blacklist = crate::tasks::campaigns::process::process_whitelist_and_blacklist(
+            let processed_whitelist_and_blacklist = $crate::tasks::campaigns::process::process_whitelist_and_blacklist(
                 campaign.specification.as_ref(),
                 if additional_whitelist_items.is_empty() { None } else { Some(additional_whitelist_items) },
                 if additional_blacklist_items.is_empty() { None } else { Some(additional_blacklist_items) },
             );
 
             #[allow(unused_mut)]
-            let mut processor = crate::tasks::campaigns::process::distributor::Distributor::new(
+            let mut processor = $crate::tasks::campaigns::process::distributor::Distributor::new(
                 chain_type,
                 campaign,
                 target,
@@ -515,7 +515,7 @@ mod test {
                 assert_eq!(finalized.assignments.len(), $rewards_assignment_length_assertion);
                 $(
                     assert!(
-                        finalized.assignments.contains(&crate::types::campaigns::Assignment {
+                        finalized.assignments.contains(&$crate::types::campaigns::Assignment {
                             asset: $rewards_assignment_token_address_assertion,
                             account: $rewards_assignment_account_assertion,
                             amount: $rewards_assignment_amount_assertion
@@ -526,7 +526,7 @@ mod test {
                 assert_eq!(finalized.assignments.len(), $points_assignment_length_assertion);
                 $(
                     assert!(
-                        finalized.assignments.contains(&crate::types::campaigns::Assignment {
+                        finalized.assignments.contains(&$crate::types::campaigns::Assignment {
                             asset: None,
                             account: $points_assignment_account_assertion,
                             amount: $points_assignment_amount_assertion
