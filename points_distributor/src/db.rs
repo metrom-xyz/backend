@@ -22,7 +22,8 @@ use crate::{
     types::{
         campaign::{
             AmmPoolLiquidityTarget, AmmPoolNetSwapVolumeTarget, Campaign, CampaignTarget,
-            GmxV1Target, LiquityCollateralTarget, OdysseyTarget, PriceRange, ProcessedCampaign,
+            ChateauTarget, GmxV1Target, LiquityCollateralTarget, OdysseyTarget, PriceRange,
+            ProcessedCampaign,
         },
         config::{CampaignConfig, LiquidityLandConfig},
         positions::{
@@ -672,7 +673,8 @@ impl Queryable for Db {
                     gv1lt.brand AS gmx_v1_liquidity_target_brand,
                     ot.brand AS odyssey_target_brand,
                     ot.strategy_id AS odyssey_target_strategy_id,
-                    ot.asset AS odyssey_target_asset
+                    ot.asset AS odyssey_target_asset,
+                    ct.brand AS chateau_target_brand
                 FROM campaigns c
                     LEFT JOIN liquity_v2_debt_targets lv2dt ON c.id = lv2dt.campaign_id
                         AND c.chain_type = lv2dt.chain_type
@@ -692,6 +694,9 @@ impl Queryable for Db {
                     LEFT JOIN odyssey_targets ot ON c.id = ot.campaign_id
                         AND c.chain_type = ot.chain_type
                         AND c.chain_id = ot.chain_id
+                    LEFT JOIN chateau_targets ct ON c.id = ct.campaign_id
+                        AND c.chain_type = ct.chain_type
+                        AND c.chain_id = ct.chain_id
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
                     AND c.from <= $3
@@ -764,6 +769,8 @@ impl Queryable for Db {
                     strategy_id: row.try_get("odyssey_target_strategy_id")?,
                     asset: row.try_get("odyssey_target_asset")?,
                 })
+            } else if let Some(brand) = row.try_get::<_, Option<String>>("chateau_target_brand")? {
+                CampaignTarget::ChateauNetMint(ChateauTarget { brand })
             } else {
                 anyhow::bail!("No target for campaigns with id {id}");
             };
