@@ -49,6 +49,7 @@ pub struct Response {
     path = "/reward-tokens/{chainType}/{chainId}",
     tag = "Rewards",
     params(
+        ("chainType" = String, Path, description = "The type of the targeted chain."),
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
     ),
     responses(
