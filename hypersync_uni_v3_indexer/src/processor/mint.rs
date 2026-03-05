@@ -87,8 +87,6 @@ impl EventsProcessor {
             upper_tick.apply_liquidity_net_delta(-liquidity);
         }
 
-        let position_id = get_direct_position_id(owner, lower_tick_idx, upper_tick_idx);
-
         if owner == self.nft_position_manager_address {
             // this direct mint is linked with an NFT position mint
             self.tx_context.nft_direct_mints.insert(
@@ -104,6 +102,8 @@ impl EventsProcessor {
                 },
             );
         } else {
+            let position_id = get_direct_position_id(owner, lower_tick_idx, upper_tick_idx);
+
             let position = db
                 .get_or_create_position(
                     &mut self.cache,

@@ -210,7 +210,7 @@ where
                         .await
                         .context("Could not process transactions batch")?;
 
-                    from_block_number = response.next_block;
+                    from_block_number = response.next_block.min(to_block_number);
                 }
             }
 
