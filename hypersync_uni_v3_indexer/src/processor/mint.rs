@@ -119,6 +119,7 @@ impl EventsProcessor {
                     format!("Could not get or create direct position with id {position_id}")
                 })?;
 
+            position.update_owner(owner);
             position.apply_liquidity_delta(liquidity);
         }
 
