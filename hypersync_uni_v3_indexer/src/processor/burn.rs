@@ -89,7 +89,7 @@ impl EventsProcessor {
             let position_id = get_direct_position_id(owner, lower_tick_idx, upper_tick_idx);
 
             let position = db
-                .get_direct_position_or_throw(&mut self.cache,pool_address, position_id)
+                .get_direct_position_or_throw(&mut self.cache, pool_address, position_id)
                 .await
                 .with_context(|| {
                     format!(
@@ -97,7 +97,7 @@ impl EventsProcessor {
                     )
                 })?;
 
-            position.apply_liquidity_delta(liquidity);
+            position.apply_liquidity_delta(-liquidity);
         }
 
         Ok(())
