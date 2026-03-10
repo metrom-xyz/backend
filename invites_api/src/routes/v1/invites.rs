@@ -160,20 +160,28 @@ pub async fn post_invite_redemption(
     }
 
     let full_code = unwrap_or_api_error!(
-        call_context.db.get_invite_code(code).await,
+        call_context.db.get_invite_code(code.clone()).await,
         StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not get invite code {code}"
+        "Could not get invite code {}",
+        code.clone()
     );
 
-    let full_code =
-        unwrap_or_api_error!(full_code, StatusCode::BAD_REQUEST, "No invite code {code}");
+    let full_code = unwrap_or_api_error!(
+        full_code,
+        StatusCode::BAD_REQUEST,
+        "No invite code {}",
+        code.clone()
+    );
 
     if full_code.used_by.is_some() {
         return api_error!(StatusCode::BAD_REQUEST, "Invite code {code} already used");
     }
 
     unwrap_or_api_error!(
-        call_context.db.redeem_invite_code(code, address).await,
+        call_context
+            .db
+            .redeem_invite_code(code.clone(), address)
+            .await,
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not redeem invite code {code}"
     );

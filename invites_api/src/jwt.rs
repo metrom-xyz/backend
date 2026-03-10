@@ -56,6 +56,6 @@ impl Jwt {
             &self.decoding_key,
             &self.validation,
         )
-        .with_context(|| format!("Could not decode JWT"))
+        .context("Could not decode JWT")
     }
 }
