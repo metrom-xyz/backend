@@ -215,7 +215,7 @@ pub struct Campaign {
     pub usd_tvl: Option<f64>,
     pub accounts_incentivized: Option<i32>,
     pub specification: Option<AugmentedSpecification>,
-    pub items_amount: Option<i32>,
+    pub items_amount: Option<i64>,
     pub has_kpi: Option<bool>,
     pub items: Option<Vec<ItemCampaign>>,
 }
