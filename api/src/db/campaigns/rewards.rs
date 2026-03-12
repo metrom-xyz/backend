@@ -225,7 +225,8 @@ impl Db {
                         d.chain_id,
                         d.campaign_id,
                         d.asset,
-                        SUM(d.amount) AS amount
+                        SUM(d.amount) AS amount,
+                        SUM(d.remaining) AS remaining
                     FROM distributables d
                     JOIN campaign_targets ct ON d.chain_type = ct.chain_type
                         AND d.chain_id = ct.chain_id
