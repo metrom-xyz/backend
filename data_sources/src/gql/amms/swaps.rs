@@ -3,7 +3,7 @@ use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     types::serde::{SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
-    utils::u256_to_naive_date_time,
+    utils::{humanize_i256, u256_to_naive_date_time},
 };
 
 use crate::{
@@ -13,7 +13,7 @@ use crate::{
         DataSource, Update,
         amm::{AmmPoolSwap, SwapsAmmDataSource},
     },
-    utils::{humanize_i256, sort_updates_by_id_asc},
+    utils::sort_updates_by_id_asc,
 };
 
 // swaps in range query struct

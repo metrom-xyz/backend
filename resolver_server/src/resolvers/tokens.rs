@@ -6,11 +6,13 @@ use std::{
 
 use alloy::primitives::U256;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
+use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
     unwrap_or_api_error,
+    utils::humanize_u256,
 };
-use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
+use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_commons::{PricedToken, PricedTokenWithTotalSupply, Token};
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
@@ -30,6 +32,7 @@ pub struct TokensResolver {
     chain_type: ChainType,
     chain_id: i32,
     usd_price_and_total_supply_cache: Cache<Address, CachedUsdPriceAndTotalSupply>,
+    tokens_cache: Cache<Address, Token>,
     data_sources: Arc<DataSourcesRegistry>,
 }
 
@@ -44,30 +47,74 @@ impl TokensResolver {
             chain_type,
             chain_id,
             usd_price_and_total_supply_cache: Cache::builder().time_to_live(cache_ttl).build(),
+            tokens_cache: Cache::builder().time_to_live(cache_ttl).build(),
             data_sources,
         }
     }
 
+    pub async fn resolve_unpriced(
+        &self,
+        addresses: HashSet<Address>,
+        chain_adapter_client: &ChainAdapterClient,
+    ) -> Result<HashMap<Address, Token>, Rejection> {
+        let mut resolved = HashMap::new();
+
+        let mut unresolved_addresses = HashSet::new();
+        for address in addresses {
+            if let Some(cached) = self.tokens_cache.get(&address).await {
+                resolved.insert(address, cached);
+            } else {
+                unresolved_addresses.insert(address);
+            }
+        }
+
+        if unresolved_addresses.is_empty() {
+            return Ok(resolved);
+        }
+
+        let tokens = unwrap_or_api_error!(
+            chain_adapter_client
+                .fetch_tokens_metadata(unresolved_addresses)
+                .await,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not fetch tokens metadadta from chain adapter client for chain with type {} and id {}",
+            self.chain_type,
+            self.chain_id
+        );
+
+        for (address, token) in tokens {
+            resolved.insert(address, token.clone());
+            self.tokens_cache.insert(address, token).await;
+        }
+
+        Ok(resolved)
+    }
+
     pub async fn resolve_priced(
         &self,
-        mut tokens: HashMap<Address, Token>,
+        addresses: HashSet<Address>,
+        chain_adapter_client: &ChainAdapterClient,
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
         prices_resolver: &PricesResolver,
     ) -> Result<HashMap<Address, PricedToken>, Rejection> {
         let mut resolved = HashMap::new();
 
+        if addresses.is_empty() {
+            return Ok(resolved);
+        }
+
+        let mut resolved_unpriced = self
+            .resolve_unpriced(addresses.clone(), chain_adapter_client)
+            .await?;
+
         let resolved_prices = prices_resolver
-            .resolve(
-                tokens.keys().copied().collect(),
-                coingecko_resolver,
-                defillama_resolver,
-            )
+            .resolve(addresses, coingecko_resolver, defillama_resolver)
             .await?;
 
         for (address, usd_price) in resolved_prices {
             let token_metadata = unwrap_or_api_error!(
-                tokens.remove(&address),
+                resolved_unpriced.remove(&address),
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not find metadata for token with address {} in chain with type {} and id {}",
                 address,
@@ -91,23 +138,27 @@ impl TokensResolver {
 
     pub async fn resolve_priced_with_usd_total_supply(
         &self,
-        mut tokens: HashMap<Address, Token>,
+        addresses: HashSet<Address>,
+        chain_adapter_client: &ChainAdapterClient,
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
         prices_resolver: &PricesResolver,
     ) -> Result<HashMap<Address, PricedTokenWithTotalSupply>, Rejection> {
         let mut resolved = HashMap::new();
 
-        let addresses: Vec<Address> = tokens.keys().copied().collect();
         if addresses.is_empty() {
             return Ok(resolved);
         }
 
+        let mut resolved_unpriced = self
+            .resolve_unpriced(addresses.clone(), chain_adapter_client)
+            .await?;
+
         let mut unresolved_addresses = HashSet::new();
-        for address in addresses.iter() {
+        for address in &addresses {
             if let Some(cached) = self.usd_price_and_total_supply_cache.get(address).await {
                 let token_metadata = unwrap_or_api_error!(
-                    tokens.remove(address),
+                    resolved_unpriced.get(address),
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Could not find metadata for token with address {} in chain with type {} and id {}",
                     address,
@@ -128,8 +179,8 @@ impl TokensResolver {
                     *address,
                     PricedTokenWithTotalSupply {
                         decimals: token_metadata.decimals,
-                        symbol: token_metadata.symbol,
-                        name: token_metadata.name,
+                        symbol: token_metadata.symbol.clone(),
+                        name: token_metadata.name.clone(),
                         usd_price: cached.usd_price,
                         total_supply: cached.total_supply,
                         usd_total_supply: humanized_total_supply * cached.usd_price,
@@ -176,9 +227,9 @@ impl TokensResolver {
             .resolve(unresolved_addresses, coingecko_resolver, defillama_resolver)
             .await?;
 
-        for (address, total_supply) in total_supplies.into_iter() {
+        for (address, total_supply) in total_supplies {
             let token_metadata = unwrap_or_api_error!(
-                tokens.remove(&address),
+                resolved_unpriced.remove(&address),
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not find metadata for token with address {} in chain with type {} and id {}",
                 address,

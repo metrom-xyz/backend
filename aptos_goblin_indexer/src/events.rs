@@ -1,6 +1,6 @@
 pub mod deposit;
-pub mod vault_rebalanced;
 pub mod vault_created;
+pub mod vault_rebalanced;
 pub mod withdraw;
 
 use anyhow::Context;
@@ -15,7 +15,8 @@ use crate::{
     batch_db::BatchDb,
     cache::Cache,
     events::{
-        deposit::handle_deposit, vault_created::handle_vault_created, vault_rebalanced::handle_vault_rebalanced, withdraw::handle_withdraw
+        deposit::handle_deposit, vault_created::handle_vault_created,
+        vault_rebalanced::handle_vault_rebalanced, withdraw::handle_withdraw,
     },
 };
 

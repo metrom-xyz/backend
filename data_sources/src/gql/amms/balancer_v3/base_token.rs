@@ -3,12 +3,15 @@ use anyhow::Context;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use std::collections::HashMap;
 
-use metrom_commons::types::{
-    address::Address,
-    amm::Amm,
-    amm_pool_id::AmmPoolId,
-    amm_pool_liquidity_type::AmmPoolLiquidityType,
-    serde::{SerdeAddress, SerdeAmmPoolId, SerdeF64},
+use metrom_commons::{
+    types::{
+        address::Address,
+        amm::Amm,
+        amm_pool_id::AmmPoolId,
+        amm_pool_liquidity_type::AmmPoolLiquidityType,
+        serde::{SerdeAddress, SerdeAmmPoolId, SerdeF64},
+    },
+    utils::dehumanize_u256,
 };
 
 use crate::{
@@ -17,7 +20,6 @@ use crate::{
         balancer_v3_pools_amm_subgraph_schema as schema,
     },
     traits::amm::{BaseTokenAmmDataSource, PriceableAmmPool, TokenWithTvl},
-    utils::dehumanize_u256,
 };
 
 // shared query structs

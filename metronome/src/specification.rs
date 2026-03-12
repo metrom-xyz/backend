@@ -5,7 +5,7 @@ use metrom_commons::{
     constants::U32_1_000_000,
     types::{
         address::Address,
-        specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
+        specification::{Distribution, KpiGoal, PriceRange, Specification, Weighting},
     },
 };
 
@@ -23,7 +23,8 @@ impl SpecificationExt for Specification {
         self.blacklist = validate_address_list(self.blacklist, MAX_BLACKLIST_LENGTH)
             .context("The given blacklist is not valid")?;
 
-        validate_kpi(&self.kpi).context("The given specification has an invalid KPI")?;
+        validate_distribution(&self.distribution)
+            .context("The given specification has an invalid distribution configuration")?;
 
         validate_range(&self.price_range)
             .context("The given specification has an invalid price range")?;
@@ -33,7 +34,7 @@ impl SpecificationExt for Specification {
 
         if self.whitelist.is_none()
             && self.blacklist.is_none()
-            && self.kpi.is_none()
+            && self.distribution.is_none()
             && self.price_range.is_none()
             && self.weighting.is_none()
         {
@@ -64,28 +65,40 @@ fn validate_address_list(
     }
 }
 
-fn validate_kpi(kpi: &Option<KpiSpecification>) -> anyhow::Result<()> {
-    if let Some(kpi) = kpi {
-        if let Some(minimum_payout_percentage) = kpi.minimum_payout_percentage
-            && minimum_payout_percentage >= 1.0
-        {
-            anyhow::bail!(
-                "The given minimum payout percentage ({minimum_payout_percentage}) is >= 100"
-            );
-        }
-
-        match kpi.goal {
-            KpiGoal::RangePoolTvl {
-                lower_usd_target,
-                upper_usd_target,
-            } => {
-                if upper_usd_target <= lower_usd_target {
+fn validate_distribution(distribution: &Option<Distribution>) -> anyhow::Result<()> {
+    if let Some(distribution) = distribution {
+        match distribution {
+            Distribution::Kpi(kpi) => {
+                if let Some(minimum_payout_percentage) = kpi.minimum_payout_percentage
+                    && minimum_payout_percentage >= 1.0
+                {
                     anyhow::bail!(
-                        "The given range is inconsistent ({upper_usd_target} <= {lower_usd_target})"
+                        "The given minimum payout percentage ({minimum_payout_percentage}) is >= 100"
                     );
                 }
+
+                match kpi.goal {
+                    KpiGoal::RangePoolTvl {
+                        lower_usd_target,
+                        upper_usd_target,
+                    } => {
+                        if upper_usd_target <= lower_usd_target {
+                            anyhow::bail!(
+                                "The given range is inconsistent ({upper_usd_target} <= {lower_usd_target})"
+                            );
+                        }
+                    }
+                };
             }
-        };
+            Distribution::Fixed(fixed) => {
+                if fixed.apr < 0.0 {
+                    anyhow::bail!("The given target APR {} is < 0", fixed.apr);
+                }
+            }
+            Distribution::Variable => {
+                // no validation required: the standard campaign type
+            }
+        }
     }
 
     Ok(())
@@ -128,6 +141,8 @@ fn validate_weighting(weighting: &Option<Weighting>) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod test {
+    use metrom_commons::types::specification::{FixedDistribution, KpiDistribution};
+
     use super::*;
 
     #[test]
@@ -137,9 +152,9 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: None,
                 price_range: None,
                 weighting: None,
+                distribution: None,
             }
             .validate()
             .is_err()
@@ -151,9 +166,9 @@ mod test {
             Specification {
                 whitelist: Some(vec![Address::random(); whitelist_len]),
                 blacklist: None,
-                kpi: None,
                 price_range: None,
                 weighting: None,
+                distribution: None,
             }
             .validate()
             .is_err()
@@ -164,15 +179,15 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: Some(1.0),
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0
                     }
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }
             .validate()
             .is_err()
@@ -183,15 +198,28 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 101.0,
                         upper_usd_target: 100.0
                     }
-                }),
+                })),
+            }
+            .validate()
+            .is_err()
+        );
+
+        // negative target apr in fixed variant
+        assert!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
                 price_range: None,
                 weighting: None,
+                distribution: Some(Distribution::Fixed(FixedDistribution { apr: -1.0 })),
             }
             .validate()
             .is_err()
@@ -203,9 +231,9 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: Some(vec![Address::random(); blacklist_len]),
-                kpi: None,
                 price_range: None,
                 weighting: None,
+                distribution: None,
             }
             .validate()
             .is_err()
@@ -219,18 +247,18 @@ mod test {
             Specification {
                 whitelist: Some(vec![address, address]),
                 blacklist: None,
-                kpi: None,
                 price_range: None,
                 weighting: None,
+                distribution: None,
             }
             .validate()
             .unwrap(),
             Specification {
                 whitelist: Some(expected_whitelist),
                 blacklist: None,
-                kpi: None,
                 price_range: None,
                 weighting: None,
+                distribution: None,
             }
         );
 
@@ -242,18 +270,18 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: Some(vec![address, address]),
-                kpi: None,
                 price_range: None,
                 weighting: None,
+                distribution: None,
             }
             .validate()
             .unwrap(),
             Specification {
                 whitelist: None,
                 blacklist: Some(expected_blacklist),
-                kpi: None,
                 price_range: None,
                 weighting: None,
+                distribution: None,
             }
         );
 
@@ -262,9 +290,9 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: None,
                 price_range: Some(PriceRange { from: 10, to: 5 }),
                 weighting: None,
+                distribution: None,
             }
             .validate()
             .is_err()
@@ -275,9 +303,9 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: None,
                 price_range: Some(PriceRange { from: 10, to: 10 }),
                 weighting: None,
+                distribution: None,
             }
             .validate()
             .is_err()
@@ -288,12 +316,12 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: None,
                 price_range: Some(PriceRange {
                     from: 0,
                     to: MAX_RANGE_TICKS_AMOUNT + 1
                 }),
                 weighting: None,
+                distribution: None,
             }
             .validate()
             .is_err()
@@ -304,13 +332,13 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: None,
                 price_range: None,
                 weighting: Some(Weighting {
                     token0: 2000,
                     token1: 1000,
                     liquidity: 0
                 }),
+                distribution: None,
             }
             .validate()
             .is_err()
@@ -321,13 +349,13 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: None,
                 price_range: None,
                 weighting: Some(Weighting {
                     token0: 200_000,
                     token1: 600_000,
                     liquidity: 300_000
                 }),
+                distribution: None,
             }
             .validate()
             .is_err()
@@ -338,12 +366,12 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: None,
                 price_range: Some(PriceRange {
                     from: 0,
                     to: MAX_RANGE_TICKS_AMOUNT + 1
                 }),
                 weighting: None,
+                distribution: None,
             }
             .validate()
             .is_err()
@@ -357,18 +385,18 @@ mod test {
             Specification {
                 whitelist: Some(vec![address]),
                 blacklist: None,
-                kpi: None,
                 price_range: None,
                 weighting: None,
+                distribution: None,
             }
             .validate()
             .unwrap(),
             Specification {
                 whitelist: Some(expected_whitelist),
                 blacklist: None,
-                kpi: None,
                 price_range: None,
                 weighting: None,
+                distribution: None,
             }
         );
 
@@ -380,50 +408,70 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: Some(vec![address]),
-                kpi: None,
                 price_range: None,
                 weighting: None,
+                distribution: None,
             }
             .validate()
             .unwrap(),
             Specification {
                 whitelist: None,
                 blacklist: Some(expected_blacklist),
-                kpi: None,
                 price_range: None,
                 weighting: None,
+                distribution: None,
             }
         );
 
-        // valid kpi
+        // valid kpi distribution
         assert_eq!(
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: Some(0.5),
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0
                     }
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }
             .validate()
             .unwrap(),
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: Some(0.5),
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0
                     }
-                }),
+                })),
+            }
+        );
+
+        // valid fixed distribution
+        assert_eq!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
                 price_range: None,
                 weighting: None,
+                distribution: Some(Distribution::Fixed(FixedDistribution { apr: 10.0 })),
+            }
+            .validate()
+            .unwrap(),
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Fixed(FixedDistribution { apr: 10.0 })),
             }
         );
 
@@ -432,18 +480,18 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: None,
                 price_range: Some(PriceRange { from: 5, to: 10 }),
                 weighting: None,
+                distribution: None,
             }
             .validate()
             .unwrap(),
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: None,
                 price_range: Some(PriceRange { from: 5, to: 10 }),
                 weighting: None,
+                distribution: None,
             }
         );
 
@@ -452,26 +500,26 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: None,
                 price_range: None,
                 weighting: Some(Weighting {
                     token0: 200_000,
                     token1: 100_000,
                     liquidity: 700_000
                 }),
+                distribution: None,
             }
             .validate()
             .unwrap(),
             Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: None,
                 price_range: None,
                 weighting: Some(Weighting {
                     token0: 200_000,
                     token1: 100_000,
                     liquidity: 700_000
                 }),
+                distribution: None,
             }
         );
     }

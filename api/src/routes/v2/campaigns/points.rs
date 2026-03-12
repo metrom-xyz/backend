@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use metrom_commons::{
-    api_error, types::chain_type::ChainType, unwrap_or_api_error, utils::decode_vector_query,
+    api_error, constants::MAX_APR, types::chain_type::ChainType, unwrap_or_api_error,
+    utils::decode_vector_query,
 };
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Deserialize;
@@ -10,7 +11,6 @@ use utoipa::IntoParams;
 use warp::{reject::Rejection, reply::Reply};
 
 use crate::{
-    constants::MAX_APR,
     db::campaigns::{
         BaseCampaignsOrderBy, CampaignFilters, CampaignStatus, Distributables, PaginatedCampaigns,
         PointCampaignsOrderBy,

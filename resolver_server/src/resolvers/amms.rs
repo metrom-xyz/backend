@@ -98,7 +98,7 @@ impl AmmResolver {
         );
 
         let mut unresolved_ids = vec![];
-        for id in ids.into_iter() {
+        for id in ids {
             if let Some(amm_pool) = resolved.get_mut(&id) {
                 if !with_tvl {
                     continue;
@@ -184,7 +184,7 @@ impl AmmResolver {
         };
 
         let mut to_cache = HashMap::new();
-        for (id, pool) in priceable_pools.into_iter() {
+        for (id, pool) in priceable_pools {
             let resolved_usd_tvl = if let Some(ref mut resolved_usd_tvls) = resolved_usd_tvls {
                 resolved_usd_tvls.remove(&id)
             } else {
@@ -221,7 +221,7 @@ impl AmmResolver {
         }
 
         // TODO: this loop is basically the same as the one above, extract the logic into a function
-        for (id, pool) in base_token_pools.into_iter() {
+        for (id, pool) in base_token_pools {
             let resolved_usd_tvl = if let Some(ref mut resolved_usd_tvls) = resolved_usd_tvls {
                 resolved_usd_tvls.remove(&id)
             } else {
@@ -314,7 +314,7 @@ impl AmmResolver {
         );
 
         let mut resolved = HashMap::new();
-        for (_, pool) in pools.into_iter() {
+        for (_, pool) in pools {
             if let Some(usd_tvl) = usd_tvls.get(&pool.id).copied() {
                 resolved.insert(
                     pool.id,
@@ -361,8 +361,8 @@ impl AmmResolver {
         let mut resolved: HashMap<AmmPoolId, HashMap<Address, U256>> = HashMap::new();
 
         let mut unresolved_addresses: HashMap<AmmPoolId, Vec<Address>> = HashMap::new();
-        for (pool_id, addresses) in addresses_by_pool.into_iter() {
-            for address in addresses.into_iter() {
+        for (pool_id, addresses) in addresses_by_pool {
+            for address in addresses {
                 if let Some(liquidity) = self
                     .liquidities_by_addresses_cache
                     .get(&(pool_id, address))
@@ -426,7 +426,7 @@ impl AmmResolver {
             HashMap::new();
 
         let mut unresolved_ranges: HashMap<AmmPoolId, Vec<TickRange>> = HashMap::new();
-        for (pool_id, ranges) in ranges_by_pool.into_iter() {
+        for (pool_id, ranges) in ranges_by_pool {
             for range in ranges {
                 if let Some(liquidity) = self
                     .liquidities_by_ranges_cache
@@ -505,7 +505,7 @@ impl AmmResolver {
         let mut resolved: HashMap<AmmPoolId, ActiveTick> = HashMap::new();
 
         let mut unresolved_pools: Vec<AmmPoolId> = vec![];
-        for pool_id in pools.into_iter() {
+        for pool_id in pools {
             if let Some(active_tick) = self.active_ticks_cache.get(&pool_id).await {
                 resolved.insert(pool_id, active_tick);
             } else {
@@ -553,7 +553,7 @@ impl AmmResolver {
         let mut resolved: HashMap<AmmPoolId, HashMap<TickRange, Vec<Tick>>> = HashMap::new();
 
         let mut unresolved_ranges: HashMap<AmmPoolId, Vec<TickRange>> = HashMap::new();
-        for (pool_id, ranges) in ranges_by_pool.into_iter() {
+        for (pool_id, ranges) in ranges_by_pool {
             for range in ranges {
                 if let Some(ticks) = self
                     .ticks_in_ranges_cache

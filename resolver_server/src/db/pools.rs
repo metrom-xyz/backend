@@ -53,7 +53,7 @@ impl Db {
             .await?;
 
         let mut pools = HashMap::new();
-        for row in rows.into_iter() {
+        for row in rows {
             let id = row.try_get("id")?;
 
             pools

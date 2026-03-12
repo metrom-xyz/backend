@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_chain_adapter_client::Token;
@@ -30,24 +33,16 @@ pub async fn resolve(
     let defillama_resolver = &call_context.defillama_resolver;
 
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
-    for (chain_type, chains) in body.into_iter() {
-        for (chain_id, addresses) in chains.into_iter() {
+    for (chain_type, chains) in body {
+        for (chain_id, addresses) in chains {
             let call_context = unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
                 StatusCode::BAD_REQUEST,
                 "Unsupported chain with type {chain_type} and id {chain_id}"
             );
+            let addresses: HashSet<Address> = addresses.into_iter().collect();
 
             futures.push(async move {
-                let tokens = unwrap_or_api_error!(
-                    call_context
-                        .chain_adapter_client
-                        .fetch_tokens_metadata(addresses.into_iter().collect())
-                        .await,
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Could not fetch tokens metadadta from chain adapter client for chain with type {chain_type} and id {chain_id}"
-                );
-
                 Ok::<(ChainType, i32, ResolvedTokens), Rejection>((
                     chain_type,
                     chain_id,
@@ -60,7 +55,8 @@ pub async fn resolve(
                                 .resolvers
                                 .tokens
                                 .resolve_priced(
-                                    tokens,
+                                    addresses,
+                                    &call_context.chain_adapter_client,
                                     coingecko_resolver,
                                     defillama_resolver,
                                     &call_context.resolvers.prices,
@@ -76,7 +72,8 @@ pub async fn resolve(
                                 .resolvers
                                 .tokens
                                 .resolve_priced_with_usd_total_supply(
-                                    tokens,
+                                    addresses,
+                                    &call_context.chain_adapter_client,
                                     coingecko_resolver,
                                     defillama_resolver,
                                     &call_context.resolvers.prices,
@@ -84,7 +81,13 @@ pub async fn resolve(
                                 .await?,
                         )
                     } else {
-                        ResolvedTokens::Simple(tokens)
+                        ResolvedTokens::Simple(
+                            call_context
+                                .resolvers
+                                .tokens
+                                .resolve_unpriced(addresses, &call_context.chain_adapter_client)
+                                .await?,
+                        )
                     },
                 ))
             });

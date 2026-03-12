@@ -61,7 +61,7 @@ pub async fn process_campaigns(
     }
 
     let mut join_set = JoinSet::new();
-    for bundle in processable_bundles.into_iter() {
+    for bundle in processable_bundles {
         join_set.spawn(
             process_bundle(
                 chain_type,

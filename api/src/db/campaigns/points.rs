@@ -185,6 +185,7 @@ impl Db {
                 c.snapshotted_at,
                 t.body AS \"target\",
                 d.amount AS distributable_amount,
+                d.remaining AS distributable_remaining,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_points_per_1k END AS daily_points_per_1k,
                 s.body AS specification,
@@ -192,6 +193,7 @@ impl Db {
                 NULL::DOUBLE PRECISION AS apr,
                 NULL::DOUBLE PRECISION AS kpi_measurement,
                 NULL::INT AS distinct_accounts_with_claims,
+                NULL::INTEGER AS items_amount,
                 NULL::BOOL AS has_kpi
             FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type

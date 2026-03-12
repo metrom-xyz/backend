@@ -7,13 +7,12 @@ use metrom_commons::{
         address::Address, amm::Amm, amm_pool_id::AmmPoolId,
         amm_pool_liquidity_type::AmmPoolLiquidityType,
     },
-    utils::sqrt_price_to_price,
+    utils::{humanize_u256, sqrt_price_to_price},
 };
 use tokio_postgres::{Row, types::Type};
 
 use crate::{
     aptos_indexer::hyperion::HyperionPriceableAptosIndexerClient,
-    humanize_u256,
     traits::amm::{PriceableAmmDataSource, PriceableAmmPool, PriceableToken},
 };
 

@@ -11,15 +11,21 @@ use super::Db;
 
 #[derive(Debug)]
 pub struct MeasurableReward {
-    pub id: i32,
     pub asset: Address,
     pub amount: U256,
+    pub remaining: U256,
+}
+
+#[derive(Debug)]
+pub struct MeasurableFixedPoints {
+    pub amount: U256,
+    pub remaining: U256,
 }
 
 #[derive(Debug)]
 pub enum MeasurableDistributables {
     Rewards(Vec<MeasurableReward>),
-    FixedPoints(U256),
+    FixedPoints(MeasurableFixedPoints),
 }
 
 #[derive(Debug)]
@@ -42,7 +48,7 @@ pub struct ApiDataBundle {
     pub usd_tvl: f64,
     pub daily_usd_rewards: Option<f64>,
     pub daily_points_per_1k: Option<f64>,
-    pub distributable_usd_prices: HashMap<i32, f64>,
+    pub distributable_usd_prices: HashMap<Address, f64>,
 }
 
 impl Db {
@@ -59,9 +65,9 @@ impl Db {
                     c.from,
                     c.to,
                     t.body AS target,
-                    d.id AS distributable_id,
                     d.asset AS distributable_asset,
                     d.amount AS distributable_amount,
+                    d.remaining AS distributable_remaining,
                     s.body AS specification
                 FROM campaigns c
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
@@ -85,8 +91,6 @@ impl Db {
             let chain_id: i32 = row.try_get("chain_id")?;
             let id = row.try_get("id")?;
 
-            let distributable_id: i32 = row.try_get("distributable_id")?;
-
             match campaigns.entry((chain_type, chain_id, id)) {
                 Entry::Vacant(entry) => {
                     entry.insert(ApiMeasurableCampaign {
@@ -98,14 +102,15 @@ impl Db {
                         target: row.try_get("target")?,
                         distributables: if let Some(asset) = row.try_get("distributable_asset")? {
                             MeasurableDistributables::Rewards(vec![MeasurableReward {
-                                id: distributable_id,
                                 asset,
                                 amount: row.try_get("distributable_amount")?,
+                                remaining: row.try_get("distributable_remaining")?,
                             }])
                         } else {
-                            MeasurableDistributables::FixedPoints(
-                                row.try_get("distributable_amount")?,
-                            )
+                            MeasurableDistributables::FixedPoints(MeasurableFixedPoints {
+                                amount: row.try_get("distributable_amount")?,
+                                remaining: row.try_get("distributable_remaining")?,
+                            })
                         },
                         specification: row.try_get("specification")?,
                     });
@@ -121,9 +126,9 @@ impl Db {
                         entry.into_mut().distributables
                     {
                         rewards.push(MeasurableReward {
-                            id: distributable_id,
                             asset: row.try_get("distributable_asset")?,
                             amount: row.try_get("distributable_amount")?,
+                            remaining: row.try_get("distributable_remaining")?,
                         })
                     } else {
                         anyhow::bail!("Multiple rows returned for points campaign with id {id}")
@@ -152,7 +157,7 @@ impl Db {
             chain_types: Vec<ChainType>,
             chain_ids: Vec<i32>,
             campaign_ids: Vec<B256>,
-            distributable_ids: Vec<i32>,
+            assets: Vec<Address>,
             usd_prices: Vec<f64>,
         }
 
@@ -171,7 +176,7 @@ impl Db {
                 .daily_points_per_1ks
                 .push(bundle.daily_points_per_1k);
 
-            for (id, usd_price) in bundle.distributable_usd_prices {
+            for (asset, usd_price) in bundle.distributable_usd_prices {
                 distributable_usd_prices_params
                     .chain_types
                     .push(bundle.chain_type);
@@ -179,7 +184,7 @@ impl Db {
                     .chain_ids
                     .push(bundle.chain_id);
                 distributable_usd_prices_params.campaign_ids.push(bundle.id);
-                distributable_usd_prices_params.distributable_ids.push(id);
+                distributable_usd_prices_params.assets.push(asset);
                 distributable_usd_prices_params.usd_prices.push(usd_price);
             }
         }
@@ -215,11 +220,17 @@ impl Db {
 
         transaction
             .execute(
-                "INSERT INTO distributable_usd_prices(chain_type, chain_id, campaign_id, distributable_id, usd_price)
-                SELECT chain_type, chain_id, campaign_id, distributable_id, usd_price
-                FROM UNNEST ($1::VARCHAR[], $2::INTEGER[], $3::BYTEA[], $4::INTEGER[], $5::DOUBLE PRECISION[])
-                AS t(chain_type, chain_id, campaign_id, distributable_id, usd_price)",
-                &[&distributable_usd_prices_params.chain_types, &distributable_usd_prices_params.chain_ids, &distributable_usd_prices_params.campaign_ids, &distributable_usd_prices_params.distributable_ids, &distributable_usd_prices_params.usd_prices],
+                "INSERT INTO distributable_usd_prices(chain_type, chain_id, campaign_id, asset, usd_price)
+                SELECT chain_type, chain_id, campaign_id, asset, usd_price
+                FROM UNNEST ($1::VARCHAR[], $2::INTEGER[], $3::BYTEA[], $4::BYTEA[], $5::DOUBLE PRECISION[])
+                AS t(chain_type, chain_id, campaign_id, asset, usd_price)",
+                &[
+                    &distributable_usd_prices_params.chain_types,
+                    &distributable_usd_prices_params.chain_ids,
+                    &distributable_usd_prices_params.campaign_ids,
+                    &distributable_usd_prices_params.assets,
+                    &distributable_usd_prices_params.usd_prices
+                ],
             )
             .await?;
 

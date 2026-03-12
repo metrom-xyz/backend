@@ -14,10 +14,10 @@ use metrom_commons::types::{
     amm::Amm,
     amm_pool_id::AmmPoolId,
     campaign_target::{
-        AmmPoolLiquidityTarget, CampaignTarget, GmxV1Target, LiquityV2Target, OdysseyTarget
+        AmmPoolLiquidityTarget, CampaignTarget, GmxV1Target, LiquityV2Target, OdysseyTarget,
     },
     chain_type::ChainType,
-    specification::{KpiGoal, PriceRange, Weighting},
+    specification::{Distribution, FixedDistribution, KpiGoal, PriceRange, Weighting},
 };
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
@@ -70,9 +70,9 @@ pub struct CampaignFilters {
     pub tvl_range: Option<(f64, f64)>,
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
+#[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct KpiSpecificationWithMeasurement {
+pub struct KpiDistributionWithMeasurement {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_payout_percentage: Option<f64>,
     pub goal: KpiGoal,
@@ -80,10 +80,20 @@ pub struct KpiSpecificationWithMeasurement {
     pub measurement: Option<f64>,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+#[serde(tag = "type")]
+pub enum AugmentedDistribution {
+    Variable,
+    Kpi(KpiDistributionWithMeasurement),
+    Fixed(FixedDistribution),
+}
+
 #[derive(Debug, Clone)]
 pub struct Reward {
     pub asset: Address,
     pub amount: U256,
+    pub remaining: U256,
     pub usd_price: Option<f64>,
 }
 
@@ -140,7 +150,7 @@ pub enum ExtendedCampaignTarget {
         token_address: Address,
     },
     ChateauNetMint {
-        brand: String
+        brand: String,
     },
     Turtle {
         product_id: String,
@@ -157,9 +167,9 @@ pub enum ExtendedCampaignTarget {
     YieldSeeker,
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
+#[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct SpecificationWithKpiMeasurement {
+pub struct AugmentedSpecification {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Vec<String>, max_items = 20, pattern = "^0x[a-fA-F0-9]{40}$")]
     pub whitelist: Option<Vec<Address>>,
@@ -171,11 +181,11 @@ pub struct SpecificationWithKpiMeasurement {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weighting: Option<Weighting>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub kpi: Option<KpiSpecificationWithMeasurement>,
+    pub distribution: Option<AugmentedDistribution>,
 }
 
 #[derive(Debug, Clone)]
-pub struct ChildCampaign {
+pub struct ItemCampaign {
     pub id: String,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
@@ -186,7 +196,7 @@ pub struct ChildCampaign {
     pub target: ExtendedCampaignTarget,
     pub apr: Option<f64>,
     pub accounts_incentivized: Option<i32>,
-    pub specification: Option<SpecificationWithKpiMeasurement>,
+    pub specification: Option<AugmentedSpecification>,
 }
 
 #[derive(Debug, Clone)]
@@ -204,9 +214,10 @@ pub struct Campaign {
     pub apr: Option<f64>,
     pub usd_tvl: Option<f64>,
     pub accounts_incentivized: Option<i32>,
-    pub specification: Option<SpecificationWithKpiMeasurement>,
+    pub specification: Option<AugmentedSpecification>,
+    pub items_amount: Option<i32>,
     pub has_kpi: Option<bool>,
-    pub children: Option<Vec<ChildCampaign>>,
+    pub items: Option<Vec<ItemCampaign>>,
 }
 
 #[derive(Debug, Clone)]
@@ -414,7 +425,8 @@ impl Db {
                         CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.apr) END AS apr,
                         CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.daily_usd_rewards) END AS daily_usd_rewards,
                         CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
-                        BOOL_OR(s.body ? 'kpi') AS has_kpi
+                        COUNT(*) AS items_amount,
+                        BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
                     FROM campaigns c
                         JOIN campaign_targets t ON c.chain_type = t.chain_type
                             AND c.chain_id = t.chain_id
@@ -453,10 +465,12 @@ impl Db {
                     c.group_key AS \"target\",
                     d.asset AS distributable_asset,
                     d.amount AS distributable_amount,
+                    d.remaining AS distributable_remaining,
                     ldup.usd_price AS distributable_usd_price,
                     c.apr,
                     c.usd_tvl,
                     c.daily_usd_rewards,
+                    c.items_amount,
                     c.has_kpi,
                     NULL::DOUBLE PRECISION AS daily_points_per_1k,
                     NULL::DOUBLE PRECISION AS kpi_measurement,
@@ -465,24 +479,32 @@ impl Db {
                 FROM grouped_campaign c
                     LEFT JOIN LATERAL (
                         SELECT
+                            d.chain_type,
+                            d.chain_id,
+                            d.campaign_id,
                             d.asset,
-                            SUM(d.amount) AS amount,
-                            MAX(d.id) AS last_id
+                            SUM(d.amount) AS amount
                         FROM distributables d
                         JOIN campaign_targets ct ON d.chain_type = ct.chain_type
                             AND d.chain_id = ct.chain_id
                             AND d.campaign_id = ct.campaign_id
                         WHERE ct.group_key = c.group_key
-                        GROUP BY d.asset
+                        GROUP BY
+                            d.chain_type,
+                            d.chain_id,
+                            d.campaign_id,
+                            d.asset
                     ) d ON TRUE
                     LEFT JOIN LATERAL (
                         SELECT usd_price
                         FROM distributable_usd_prices dup
-                        WHERE dup.distributable_id = d.last_id
+                        WHERE dup.chain_type = d.chain_type
+                            AND dup.chain_id = d.chain_id
+                            AND dup.campaign_id = d.campaign_id
+                            AND dup.asset = d.asset
                         ORDER BY inserted_at DESC
                         LIMIT 1
                     ) ldup ON TRUE",
-                
                 &params,
             ),
             connection.query_typed(
@@ -514,6 +536,7 @@ impl Db {
                     c.\"target\",
                     d.asset AS distributable_asset,
                     d.amount AS distributable_amount,
+                    d.remaining AS distributable_remaining,
                     ldup.usd_price AS distributable_usd_price,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
@@ -535,8 +558,11 @@ impl Db {
                     ) lad ON TRUE
                     LEFT JOIN LATERAL (
                         SELECT usd_price
-                        FROM distributable_usd_prices
-                        WHERE distributable_id = d.id
+                        FROM distributable_usd_prices dup
+                        WHERE dup.chain_type = d.chain_type
+                            AND dup.chain_id = d.chain_id
+                            AND dup.campaign_id = d.campaign_id
+                            AND dup.asset = d.asset
                         ORDER BY inserted_at DESC
                         LIMIT 1
                     ) ldup ON TRUE
@@ -577,13 +603,13 @@ impl Db {
             .into_iter()
             .next()
             .unwrap();
-        let single_campaigns = sorted_metronome_child_campaigns_from_rows(single_campaigns_rows)?;
+        let single_campaigns = sorted_metronome_item_campaigns_from_rows(single_campaigns_rows)?;
 
         if single_campaigns.len() == 1 {
             return Ok(Some(grouped_campaign));
         }
 
-        grouped_campaign.children = Some(single_campaigns);
+        grouped_campaign.items = Some(single_campaigns);
 
         Ok(Some(grouped_campaign))
     }
@@ -711,6 +737,7 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                     assets: vec![Reward {
                         asset,
                         amount: row.try_get("distributable_amount")?,
+                        remaining: row.try_get("distributable_remaining")?,
                         usd_price: row.try_get("distributable_usd_price")?,
                     }],
                 }))
@@ -746,22 +773,29 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                 distributables,
                 apr: row.try_get("apr")?,
                 usd_tvl: row.try_get("usd_tvl")?,
-                specification: specification.map(|specification| SpecificationWithKpiMeasurement {
+                specification: specification.map(|specification| AugmentedSpecification {
                     blacklist: specification.blacklist,
                     whitelist: specification.whitelist,
                     price_range: specification.price_range,
                     weighting: specification.weighting,
-                    kpi: specification
-                        .kpi
-                        .map(|kpi| KpiSpecificationWithMeasurement {
-                            minimum_payout_percentage: kpi.minimum_payout_percentage,
-                            goal: kpi.goal,
-                            measurement: kpi_measurement,
-                        }),
+                    distribution: specification.distribution.map(
+                        |distribution| match distribution {
+                            Distribution::Variable => AugmentedDistribution::Variable,
+                            Distribution::Kpi(kpi) => {
+                                AugmentedDistribution::Kpi(KpiDistributionWithMeasurement {
+                                    minimum_payout_percentage: kpi.minimum_payout_percentage,
+                                    goal: kpi.goal,
+                                    measurement: kpi_measurement,
+                                })
+                            }
+                            Distribution::Fixed(fixed) => AugmentedDistribution::Fixed(fixed),
+                        },
+                    ),
                 }),
                 accounts_incentivized: row.try_get("distinct_accounts_with_claims")?,
+                items_amount: row.try_get("items_amount")?,
                 has_kpi: row.try_get("has_kpi")?,
-                children: None,
+                items: None,
             });
         } else {
             // The points table is in a 1:1 relationship with the campaigns table,
@@ -776,6 +810,7 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                 rewards.assets.push(Reward {
                     asset: row.try_get("distributable_asset")?,
                     amount: row.try_get("distributable_amount")?,
+                    remaining: row.try_get("distributable_remaining")?,
                     usd_price: row.try_get("distributable_usd_price")?,
                 });
             } else {
@@ -787,10 +822,10 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
     Ok(campaigns)
 }
 
-pub fn sorted_metronome_child_campaigns_from_rows(
+pub fn sorted_metronome_item_campaigns_from_rows(
     rows: Vec<Row>,
-) -> anyhow::Result<Vec<ChildCampaign>> {
-    let mut campaigns: Vec<ChildCampaign> = vec![];
+) -> anyhow::Result<Vec<ItemCampaign>> {
+    let mut campaigns: Vec<ItemCampaign> = vec![];
 
     for row in rows {
         let id: B256 = row.try_get("id")?;
@@ -804,6 +839,7 @@ pub fn sorted_metronome_child_campaigns_from_rows(
                 assets: vec![Reward {
                     asset: row.try_get("distributable_asset")?,
                     amount: row.try_get("distributable_amount")?,
+                    remaining: row.try_get("distributable_remaining")?,
                     usd_price: row.try_get("distributable_usd_price")?,
                 }],
             }));
@@ -813,7 +849,7 @@ pub fn sorted_metronome_child_campaigns_from_rows(
 
             let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
 
-            campaigns.push(ChildCampaign {
+            campaigns.push(ItemCampaign {
                 id,
                 from: row.try_get("from")?,
                 to: row.try_get("to")?,
@@ -823,18 +859,24 @@ pub fn sorted_metronome_child_campaigns_from_rows(
                 distributables,
                 target: ExtendedCampaignTarget::Base(row.try_get("target")?),
                 apr: row.try_get("apr")?,
-                specification: specification.map(|specification| SpecificationWithKpiMeasurement {
+                specification: specification.map(|specification| AugmentedSpecification {
                     blacklist: specification.blacklist,
                     whitelist: specification.whitelist,
                     price_range: specification.price_range,
                     weighting: specification.weighting,
-                    kpi: specification
-                        .kpi
-                        .map(|kpi| KpiSpecificationWithMeasurement {
-                            minimum_payout_percentage: kpi.minimum_payout_percentage,
-                            goal: kpi.goal,
-                            measurement: kpi_measurement,
-                        }),
+                    distribution: specification.distribution.map(
+                        |distribution| match distribution {
+                            Distribution::Variable => AugmentedDistribution::Variable,
+                            Distribution::Kpi(kpi) => {
+                                AugmentedDistribution::Kpi(KpiDistributionWithMeasurement {
+                                    minimum_payout_percentage: kpi.minimum_payout_percentage,
+                                    goal: kpi.goal,
+                                    measurement: kpi_measurement,
+                                })
+                            }
+                            Distribution::Fixed(fixed) => AugmentedDistribution::Fixed(fixed),
+                        },
+                    ),
                 }),
                 accounts_incentivized: row.try_get("distinct_accounts_with_claims")?,
             });
@@ -851,6 +893,7 @@ pub fn sorted_metronome_child_campaigns_from_rows(
                 rewards.assets.push(Reward {
                     asset: row.try_get("distributable_asset")?,
                     amount: row.try_get("distributable_amount")?,
+                    remaining: row.try_get("distributable_remaining")?,
                     usd_price: row.try_get("distributable_usd_price")?,
                 });
             } else {
@@ -952,10 +995,7 @@ pub fn sorted_points_distributor_campaigns_from_rows(
                 None,
             )
         } else if let Some(brand) = row.try_get("ct_brand")? {
-            (
-                ExtendedCampaignTarget::ChateauNetMint { brand },
-                None,
-            )
+            (ExtendedCampaignTarget::ChateauNetMint { brand }, None)
         } else {
             anyhow::bail!(
                 "Could not decode target for points distributor campaign with id {id} in chain with type {chain_type} and id {chain_id}"
@@ -990,16 +1030,29 @@ pub fn sorted_points_distributor_campaigns_from_rows(
             })),
             apr: None,
             usd_tvl: row.try_get("usd_tvl")?,
-            specification: specification.map(|specification| SpecificationWithKpiMeasurement {
+            specification: specification.map(|specification| AugmentedSpecification {
                 blacklist: specification.blacklist,
                 whitelist: specification.whitelist,
                 price_range: specification.price_range,
                 weighting: specification.weighting,
-                kpi: None,
+                distribution: specification
+                    .distribution
+                    .map(|distribution| match distribution {
+                        Distribution::Variable => AugmentedDistribution::Variable,
+                        Distribution::Kpi(kpi) => {
+                            AugmentedDistribution::Kpi(KpiDistributionWithMeasurement {
+                                minimum_payout_percentage: kpi.minimum_payout_percentage,
+                                goal: kpi.goal,
+                                measurement: None,
+                            })
+                        }
+                        Distribution::Fixed(fixed) => AugmentedDistribution::Fixed(fixed),
+                    }),
             }),
             accounts_incentivized: None,
+            items_amount: None,
             has_kpi: None,
-            children: None,
+            items: None,
         });
     }
 

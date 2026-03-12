@@ -1,5 +1,6 @@
 pub mod aave_v3;
 pub mod amms;
+pub mod apr_data;
 pub mod blocks;
 pub mod gmx_v1;
 pub mod liquity_v2;

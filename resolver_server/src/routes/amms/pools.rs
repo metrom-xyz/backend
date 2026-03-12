@@ -27,8 +27,8 @@ pub async fn resolve(
     body: ByChainTypeAndId<Vec<AmmPoolId>>,
 ) -> Result<impl Reply, Rejection> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
-    for (chain_type, chains) in body.into_iter() {
-        for (chain_id, addresses) in chains.into_iter() {
+    for (chain_type, chains) in body {
+        for (chain_id, addresses) in chains {
             let chain_resolvers = &unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
                 StatusCode::BAD_REQUEST,
@@ -95,8 +95,8 @@ pub async fn get_liquidities_by_addresses(
     body: ByChainTypeAndId<HashMap<AmmPoolId, Vec<Address>>>,
 ) -> Result<impl Reply, Rejection> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
-    for (chain_type, chains) in body.into_iter() {
-        for (chain_id, addresses_by_pool_id) in chains.into_iter() {
+    for (chain_type, chains) in body {
+        for (chain_id, addresses_by_pool_id) in chains {
             let chain_resolvers = &unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
                 StatusCode::BAD_REQUEST,

@@ -5,15 +5,17 @@ use alloy::{
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
-use metrom_commons::types::{
-    amm_pool_id::AmmPoolId,
-    positions::{BaseWeightedPosition, BaseWeightedPositions},
-    serde::{SerdeAddress, SerdeBytes, SerdeU256},
+use metrom_commons::{
+    types::{
+        amm_pool_id::AmmPoolId,
+        positions::{BaseWeightedPosition, BaseWeightedPositions},
+        serde::{SerdeAddress, SerdeBytes, SerdeU256},
+    },
+    utils::humanize_u256,
 };
 
 use crate::{
     gql::{PAGE_SIZE, stabull_amm_subgraph_schema as schema},
-    humanize_u256,
     traits::{
         BaseUpdateEvent, Update,
         amm::full_range_liquidity::{

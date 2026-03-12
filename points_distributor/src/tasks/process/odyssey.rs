@@ -7,10 +7,11 @@ use std::{
 use alloy::primitives::{Bytes, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{BlockNumberAndTimestamp, address::Address};
-use metrom_data_sources::{
-    humanize_u256, registry::DataSourcesRegistry, traits::odyssey::OdysseyDataSource,
+use metrom_commons::{
+    types::{BlockNumberAndTimestamp, address::Address},
+    utils::humanize_u256,
 };
+use metrom_data_sources::{registry::DataSourcesRegistry, traits::odyssey::OdysseyDataSource};
 use metrom_resolver_client::{ResolverClient, Token};
 
 use crate::{

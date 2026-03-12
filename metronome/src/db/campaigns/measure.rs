@@ -20,7 +20,7 @@ impl Db {
             .query_typed(
                 "SELECT
                     t.body AS target,
-                    s.body -> 'kpi' AS kpi_specification
+                    s.body->'distribution' AS kpi_distribution
                 FROM campaigns c
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
                         AND c.chain_id = t.chain_id
@@ -32,12 +32,11 @@ impl Db {
                     JOIN specifications s ON c.chain_type = s.chain_type
                         AND c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
-                        AND s.body IS NOT NULL
-                        AND s.body ->> 'kpi' IS NOT NULL
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
                     AND c.valid = TRUE
                     AND c.from <= $3
+                    AND s.body->'distribution'->>'type' = 'kpi'
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)",
                 &[
                     (&chain_type, Type::VARCHAR),
@@ -51,7 +50,7 @@ impl Db {
         for row in rows.into_iter() {
             campaigns.push(MeasurableBundle {
                 target: row.try_get("target")?,
-                kpi_specification: row.try_get("kpi_specification")?,
+                kpi_distribution: row.try_get("kpi_distribution")?,
             })
         }
 

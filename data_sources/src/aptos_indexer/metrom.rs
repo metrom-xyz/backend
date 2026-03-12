@@ -133,6 +133,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
                         distributables: vec![Distributable {
                             asset: Some(row.try_get("reward_token_address")?),
                             amount: row.try_get("reward_amount")?,
+                            remaining: row.try_get("reward_amount")?,
                         }],
                     });
                 }
@@ -150,6 +151,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
                     campaign.distributables.push(Distributable {
                         asset: Some(row.try_get("reward_token_address")?),
                         amount: row.try_get("reward_amount")?,
+                        remaining: row.try_get("reward_amount")?,
                     });
                 }
             }
@@ -189,7 +191,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 )
             })?;
 
-        for row in rows.into_iter() {
+        for row in rows {
             let kind: i32 = row.try_get("kind")?;
             let data: Vec<u8> = row.try_get("data")?;
 
@@ -204,6 +206,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 distributables: vec![Distributable {
                     asset: None,
                     amount: row.try_get("points")?,
+                    remaining: row.try_get("points")?,
                 }],
             });
         }

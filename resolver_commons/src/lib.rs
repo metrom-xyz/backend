@@ -1,8 +1,10 @@
-use std::fmt;
+use std::{collections::HashMap, fmt};
 
-use alloy::primitives::{I256, U256};
+use alloy::primitives::{B256, I256, U256};
+use chrono::NaiveDateTime;
 use metrom_commons::types::{
     address::Address, amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType,
+    campaign_target::CampaignTarget, distributable::Distributable, specification::Specification,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -270,4 +272,28 @@ impl fmt::Display for TickRange {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} -> {}", self.from, self.to)
     }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct CampaignAprDataSelector {
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
+    pub distributables: Vec<Distributable>,
+    pub target: CampaignTarget,
+    pub specification: Option<Specification>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct CampaignAprData {
+    pub apr: Option<f64>,
+    pub total_usd_tvl: f64,
+    pub apr_adjusted_usd_tvl: f64,
+    pub daily_usd_rewards: Option<f64>,
+    pub daily_points_per_1k: Option<f64>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct AprData {
+    pub distributable_usd_prices: HashMap<Address, f64>,
+    pub by_campaign: HashMap<B256, CampaignAprData>,
 }

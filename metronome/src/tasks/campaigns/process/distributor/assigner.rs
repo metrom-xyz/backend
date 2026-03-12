@@ -27,7 +27,7 @@ impl Assigner {
     pub fn new(
         chain_type: ChainType,
         distribution_period: DistributionPeriod,
-        distributables: Vec<Distributable>,
+        distributables: &mut Vec<Distributable>,
         kpi_multiplier: U256,
     ) -> anyhow::Result<Self> {
         let mut assignables = vec![];
@@ -38,6 +38,8 @@ impl Assigner {
                 U256_1_000_000,
             )
             .context("Could not calculate period total reward amount")?;
+
+            distributable.remaining -= period_reward_amount;
 
             let distributable_amount = checked_div(
                 checked_mul([

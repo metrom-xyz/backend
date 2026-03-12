@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use alloy::primitives::I256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_data_sources::humanize_i256;
+use metrom_commons::utils::humanize_i256;
 
 use crate::{
     data_sources::chateau::ChateauSubgraphClient,

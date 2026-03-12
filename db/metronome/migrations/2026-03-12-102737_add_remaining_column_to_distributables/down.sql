@@ -1,0 +1,1 @@
+ALTER TABLE distributables DROP COLUMN remaining;

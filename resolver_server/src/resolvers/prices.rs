@@ -88,7 +88,7 @@ impl PricesResolver {
         }
 
         let mut unresolved_addresses = vec![];
-        for address in addresses.into_iter() {
+        for address in addresses {
             // TODO: this is a special hardcoding to allow Hydrex to create test, mocked campaigns
             // using their dummy oPRO tokens. As soon as these campaigns end, this condition should
             // be removed too

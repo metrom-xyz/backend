@@ -7,18 +7,20 @@ use alloy::{
 use anyhow::Context;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
-use metrom_commons::types::{
-    address::Address,
-    amm::Amm,
-    amm_pool_id::AmmPoolId,
-    amm_pool_liquidity_type::AmmPoolLiquidityType,
-    serde::{SerdeAddress, SerdeAmmPoolId, SerdeBytes, SerdeF64, SerdeU256},
+use metrom_commons::{
+    types::{
+        address::Address,
+        amm::Amm,
+        amm_pool_id::AmmPoolId,
+        amm_pool_liquidity_type::AmmPoolLiquidityType,
+        serde::{SerdeAddress, SerdeAmmPoolId, SerdeBytes, SerdeF64, SerdeU256},
+    },
+    utils::humanize_u256,
 };
 
 use crate::{
     gql::{PAGE_SIZE, croc_amm_subgraph_schema as schema, utils::subgraph_fee_to_f64},
     traits::amm::{PriceableAmmDataSource, PriceableAmmPool, PriceableToken},
-    utils::humanize_u256,
 };
 
 use super::CrocPriceableSubgraphClient;

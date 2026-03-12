@@ -52,7 +52,7 @@ pub fn resolve_priceable_pool_token_prices(
                 });
 
         if let Some(ref reference_base_token) = reference_base_token {
-            for token in priceable_pool.tokens.iter() {
+            for token in &priceable_pool.tokens {
                 let usd_price = token.token0_price / reference_base_token.token.token0_price
                     * reference_base_token.usd_price;
 
@@ -90,9 +90,9 @@ pub fn resolve_priceable_pools_tvl(
 ) -> HashMap<AmmPoolId, f64> {
     let mut resolved = HashMap::new();
 
-    'outer: for (pool_id, pool) in base_token_pools.iter() {
+    'outer: for (pool_id, pool) in base_token_pools {
         let mut usd_tvl = 0.0;
-        for token in pool.tokens.iter() {
+        for token in &pool.tokens {
             if let Some(usd_price) = base_token_usd_prices.get(&token.address) {
                 usd_tvl += token.tvl * usd_price;
             } else {
@@ -108,10 +108,10 @@ pub fn resolve_priceable_pools_tvl(
         base_token_usd_prices,
     );
 
-    'outer: for (pool_id, priceable_pool) in priceable_pools.iter() {
+    'outer: for (pool_id, priceable_pool) in priceable_pools {
         let mut usd_tvl = 0.0;
 
-        for token in priceable_pool.tokens.iter() {
+        for token in &priceable_pool.tokens {
             if let Some(usd_price) = resolved_prices.get(&token.address) {
                 usd_tvl += token.tvl * usd_price;
             } else {

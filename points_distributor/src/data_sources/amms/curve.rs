@@ -11,10 +11,10 @@ use metrom_commons::{
         positions::{BaseWeightedPosition, BaseWeightedPositions},
         serde::{SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
     },
-    utils::{naive_date_time_to_u256, u256_to_naive_date_time},
+    utils::{humanize_u256, naive_date_time_to_u256, u256_to_naive_date_time},
 };
 use metrom_data_sources::{
-    GqlClient, GqlClientError, check_subgraph_ready, humanize_u256,
+    GqlClient, GqlClientError, check_subgraph_ready,
     traits::{
         BaseUpdateEvent, DataSource, Update,
         amm::full_range_liquidity::{

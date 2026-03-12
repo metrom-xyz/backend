@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use alloy::primitives::U256;
+use alloy::primitives::{B256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::{
     clients::{RetryableReqwestClient, get_retryable_http_client},
@@ -22,8 +22,8 @@ use thiserror::Error;
 // reexport this stuff
 pub use metrom_resolver_commons::{
     AaveV3Collateral, AaveV3UsdNetSupplySelector, ActiveTick, ActiveTickAndLiquidityInRange,
-    AmmPool, GmxV1Collateral, LiquityV2Collateral, PricedToken, PricedTokenWithTotalSupply, Tick,
-    TickRange, Token, TokenWithAddress,
+    AmmPool, AprData, CampaignAprDataSelector, GmxV1Collateral, LiquityV2Collateral, PricedToken,
+    PricedTokenWithTotalSupply, Tick, TickRange, Token, TokenWithAddress,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1064,6 +1064,14 @@ impl ResolverClient {
         .ok_or(ResolveError::Missing)?
         .remove(&strategy_id)
         .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_apr_data(
+        &self,
+        selector: ByChainTypeAndId<HashMap<B256, CampaignAprDataSelector>>,
+    ) -> Result<ByChainTypeAndId<AprData>, ResolveError> {
+        self.resolve_multiple("apr-datas", selector, None::<()>)
+            .await
     }
 
     pub async fn resolve_latest_safe_block(

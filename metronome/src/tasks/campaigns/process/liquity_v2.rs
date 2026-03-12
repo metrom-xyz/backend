@@ -8,7 +8,7 @@ use metrom_commons::{
         campaign_target::{CampaignTarget, LiquityV2Target},
         chain_type::ChainType,
         positions::BaseWeightedPosition,
-        specification::{KpiGoal, Specification},
+        specification::{Distribution, KpiGoal, Specification},
     },
 };
 
@@ -54,7 +54,10 @@ pub async fn process_kpi(
     specification: Option<&Specification>,
     debt: bool,
 ) -> anyhow::Result<ProcessedKpi> {
-    if let Some(kpi) = specification.and_then(|specification| specification.kpi.as_ref()) {
+    if let Some(specification) = specification
+        && let Some(ref distribution) = specification.distribution
+        && let Distribution::Kpi(kpi) = distribution
+    {
         let goal_reached_percentage = reached_goal_percentage(
             db.clone(),
             &kpi.goal,

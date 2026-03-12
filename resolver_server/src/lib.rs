@@ -23,9 +23,9 @@ use warp::Filter;
 use crate::{
     db::Db,
     resolvers::{
-        aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
-        defillama::DefiLlamaResolver, multisigs::MultisigsResolver, odyssey::OdysseyResolver,
-        prices::PricesResolver, tokens::TokensResolver,
+        aave_v3::AaveV3Resolver, amms::AmmResolver, apr_data::AprDataResolver,
+        coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, multisigs::MultisigsResolver,
+        odyssey::OdysseyResolver, prices::PricesResolver, tokens::TokensResolver,
     },
     types::{CallContext, ChainCallContext, Config, Resolvers},
 };
@@ -70,8 +70,8 @@ pub async fn start() {
     let mut base_token_coingecko_ids = HashSet::new();
     let mut defillama_chain_ids: ByChainTypeAndId<String> = HashMap::new();
     let mut call_context: ByChainTypeAndId<ChainCallContext> = HashMap::new();
-    for (chain_type, chains) in config.chains.into_iter() {
-        for (chain_id, chain_config) in chains.configs.into_iter() {
+    for (chain_type, chains) in config.chains {
+        for (chain_id, chain_config) in chains.configs {
             base_token_coingecko_ids.extend(chain_config.base_tokens.values().cloned());
 
             if let Some(defillama_id) = chain_config.defillama_id {
@@ -83,26 +83,26 @@ pub async fn start() {
 
             let mut data_sources_builder = DataSourcesRegistry::builder();
 
-            for (dex, config) in chain_config.data_sources.dexes.into_iter() {
+            for (dex, config) in chain_config.data_sources.dexes {
                 data_sources_builder
                     .with_dex(chain_type, chain_id, dex, config)
                     .await
                     .expect("Could not add dex data source");
             }
 
-            for (brand, source) in chain_config.data_sources.liquity_v2s.into_iter() {
+            for (brand, source) in chain_config.data_sources.liquity_v2s {
                 data_sources_builder
                     .with_liquity_v2(chain_type, chain_id, brand, source)
                     .expect("Could not add Liquity v2 data source");
             }
 
-            for (brand, source) in chain_config.data_sources.gmx_v1s.into_iter() {
+            for (brand, source) in chain_config.data_sources.gmx_v1s {
                 data_sources_builder
                     .with_gmx_v1(chain_type, chain_id, brand, source)
                     .expect("Could not add GMX v1 data source");
             }
 
-            for (brand, source) in chain_config.data_sources.aave_v3s.into_iter() {
+            for (brand, source) in chain_config.data_sources.aave_v3s {
                 data_sources_builder
                     .with_aave_v3(chain_type, chain_id, brand, source)
                     .await
@@ -192,6 +192,9 @@ pub async fn start() {
                 data_sources.clone(),
             );
 
+            let apr_data_resolver =
+                AprDataResolver::new(chain_type, chain_id, odyssey_strategy_assets_cache_ttl);
+
             call_context.entry(chain_type).or_default().insert(
                 chain_id,
                 ChainCallContext {
@@ -214,6 +217,7 @@ pub async fn start() {
                         tokens: tokens_resolver,
                         multisigs: multisigs_resolver,
                         odyssey: odyssey_resolver,
+                        apr_data: apr_data_resolver,
                     },
                 },
             );
@@ -379,6 +383,14 @@ pub async fn start() {
         .and(warp::body::json())
         .and_then(routes::odyssey::strategy_assets::resolve);
 
+    let apr_data_resolver = v1_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("apr-datas"))
+        .and(warp::body::json())
+        .and_then(routes::apr_data::resolve);
+
     tracing::info!("Running server");
 
     warp::serve(
@@ -399,6 +411,7 @@ pub async fn start() {
             .or(blocks_at_timestamp_resolver)
             .or(multisigs_resolver)
             .or(odyssey_strategy_assets_resolver)
+            .or(apr_data_resolver)
             .recover(handle_rejection)
             .with(trace_route()),
     )

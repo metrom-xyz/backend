@@ -7,10 +7,10 @@ use metrom_data_sources::registry::{DataSourceConfig, DexDataSourceConfig};
 use serde::Deserialize;
 
 use crate::resolvers::{
-    aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
-    defillama::DefiLlamaResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver,
-    multisigs::MultisigsResolver, odyssey::OdysseyResolver, prices::PricesResolver,
-    tokens::TokensResolver,
+    aave_v3::AaveV3Resolver, amms::AmmResolver, apr_data::AprDataResolver,
+    coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, gmx_v1::GmxV1Resolver,
+    liquity_v2::LiquityV2Resolver, multisigs::MultisigsResolver, odyssey::OdysseyResolver,
+    prices::PricesResolver, tokens::TokensResolver,
 };
 
 #[derive(Deserialize)]
@@ -86,6 +86,7 @@ pub struct Resolvers {
     pub tokens: TokensResolver,
     pub multisigs: MultisigsResolver,
     pub odyssey: OdysseyResolver,
+    pub apr_data: AprDataResolver,
 }
 
 pub struct ChainCallContext {

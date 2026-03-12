@@ -18,8 +18,8 @@ pub async fn resolve(
     body: ByChainTypeAndId<Vec<AmmPoolId>>,
 ) -> Result<impl Reply, Rejection> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
-    for (chain_type, chains) in body.into_iter() {
-        for (chain_id, ids) in chains.into_iter() {
+    for (chain_type, chains) in body {
+        for (chain_id, ids) in chains {
             let chain_resolvers = &unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
                 StatusCode::BAD_REQUEST,
@@ -47,7 +47,7 @@ pub async fn resolve(
         let (chain_type, chain_id, resolved_pools) = result?;
 
         let mut resolved_tvls = HashMap::new();
-        for (address, pool) in resolved_pools.into_iter() {
+        for (address, pool) in resolved_pools {
             if let Some(usd_tvl) = pool.usd_tvl {
                 resolved_tvls.insert(address, usd_tvl);
             }

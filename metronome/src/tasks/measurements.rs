@@ -54,7 +54,7 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
     let mut selectors = Selectors::default();
 
     for bundle in measurable_bundles {
-        match bundle.kpi_specification.goal {
+        match bundle.kpi_distribution.goal {
             KpiGoal::RangePoolTvl { .. } => match bundle.target {
                 CampaignTarget::AmmPoolLiquidity(target)
                 | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {

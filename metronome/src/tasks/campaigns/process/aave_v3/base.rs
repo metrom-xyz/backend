@@ -9,7 +9,7 @@ use metrom_commons::{
         campaign_target::{AaveV3Target, CampaignTarget},
         chain_type::ChainType,
         positions::{BaseWeightedPosition, BaseWeightedPositions, Positions},
-        specification::{KpiGoal, Specification},
+        specification::{Distribution, KpiGoal, Specification},
     },
 };
 use metrom_data_sources::traits::{
@@ -407,7 +407,10 @@ pub async fn process_kpi(
     specification: Option<&Specification>,
     action: AaveV3Action,
 ) -> anyhow::Result<ProcessedKpi> {
-    if let Some(kpi) = specification.and_then(|specification| specification.kpi.as_ref()) {
+    if let Some(specification) = specification
+        && let Some(ref distribution) = specification.distribution
+        && let Distribution::Kpi(kpi) = distribution
+    {
         let goal_reached_percentage = reached_goal_percentage(
             db.clone(),
             &kpi.goal,

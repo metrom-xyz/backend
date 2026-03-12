@@ -167,7 +167,8 @@ impl Db {
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.apr) END AS apr,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.daily_usd_rewards) END AS daily_usd_rewards,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
-                    BOOL_OR(s.body ? 'kpi') AS has_kpi
+                    COUNT(*) AS items_amount,
+                    BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
                 FROM campaigns c
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
                         AND c.chain_id = t.chain_id
@@ -206,10 +207,12 @@ impl Db {
                 c.group_key AS \"target\",
                 d.asset AS distributable_asset,
                 d.amount AS distributable_amount,
+                d.remaining AS distributable_remaining,
                 ldup.usd_price AS distributable_usd_price,
                 c.apr,
                 c.usd_tvl,
                 c.daily_usd_rewards,
+                c.items_amount,
                 c.has_kpi,
                 NULL::DOUBLE PRECISION AS daily_points_per_1k,
                 NULL::DOUBLE PRECISION AS kpi_measurement,
@@ -218,20 +221,29 @@ impl Db {
             FROM campaigns_page c
                 LEFT JOIN LATERAL (
                     SELECT
+                        d.chain_type,
+                        d.chain_id,
+                        d.campaign_id,
                         d.asset,
-                        SUM(d.amount) AS amount,
-                        MAX(d.id) AS last_id
+                        SUM(d.amount) AS amount
                     FROM distributables d
                     JOIN campaign_targets ct ON d.chain_type = ct.chain_type
                         AND d.chain_id = ct.chain_id
                         AND d.campaign_id = ct.campaign_id
                     WHERE ct.group_key = c.group_key
-                    GROUP BY d.asset
+                    GROUP BY
+                        d.chain_type,
+                        d.chain_id,
+                        d.campaign_id,
+                        d.asset
                 ) d ON TRUE
                 LEFT JOIN LATERAL (
                     SELECT usd_price
                     FROM distributable_usd_prices dup
-                    WHERE dup.distributable_id = d.last_id
+                    WHERE dup.chain_type = d.chain_type
+                        AND dup.chain_id = d.chain_id
+                        AND dup.campaign_id = d.campaign_id
+                        AND dup.asset = d.asset
                     ORDER BY inserted_at DESC
                     LIMIT 1
                 ) ldup ON TRUE"

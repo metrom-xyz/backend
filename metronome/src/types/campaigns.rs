@@ -11,7 +11,7 @@ use metrom_commons::types::{
         BaseWeightedPositions, BridgedWeightedPositions, ConcentratedAmmPoolLiquidityPositions,
         Position,
     },
-    specification::{KpiSpecification, Specification},
+    specification::{KpiDistribution, Specification},
 };
 use metrom_data_sources::{registry::DataSourcesRegistry, traits::Update};
 use metrom_resolver_client::ResolverClient;
@@ -142,5 +142,5 @@ pub struct SnapshottableCampaign {
 #[derive(Debug)]
 pub struct MeasurableBundle {
     pub target: CampaignTarget,
-    pub kpi_specification: KpiSpecification,
+    pub kpi_distribution: KpiDistribution,
 }

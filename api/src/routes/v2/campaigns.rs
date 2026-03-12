@@ -6,7 +6,6 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use futures::TryFutureExt;
@@ -27,8 +26,8 @@ use warp::{Rejection, Reply};
 
 use crate::{
     db::campaigns::{
-        Boosting, Campaign, Distributables, ExtendedCampaignTarget,
-        SpecificationWithKpiMeasurement, TurtleIncentive,
+        AugmentedSpecification, Boosting, Campaign, Distributables, ExtendedCampaignTarget,
+        TurtleIncentive,
     },
     types::{call_context::CallContext, utoipa::AmmPoolWithId},
 };
@@ -243,7 +242,7 @@ pub enum ProcessedCampaignDistributables {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ProcessedChildCampaign {
+pub struct ProcessedItemCampaign {
     #[schema(value_type = String, example = "0x0000000000000000000000000000000000000000000000000000000000000001")]
     /// The campaign id
     id: String,
@@ -258,7 +257,7 @@ pub struct ProcessedChildCampaign {
     snapshotted_at: Option<DateTime<Utc>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     /// The campaign's specification
-    specification: Option<SpecificationWithKpiMeasurement>,
+    specification: Option<AugmentedSpecification>,
     /// The campaign's distributables (rewards or points)
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(flatten)]
@@ -295,8 +294,10 @@ pub struct ProcessedCampaign {
     target: ProcessedCampaignTarget,
     #[serde(skip_serializing_if = "Option::is_none")]
     /// The campaign's specification
-    specification: Option<SpecificationWithKpiMeasurement>,
+    specification: Option<AugmentedSpecification>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// If this represents a campaign group, it tells the amount of items in it
+    items_amount: Option<i32>,
     /// If this represents a campaign group, it tells whether a KPI is present
     /// in at least one of the grouped campaigns or not
     has_kpi: Option<bool>,
@@ -313,8 +314,9 @@ pub struct ProcessedCampaign {
     #[serde(skip_serializing_if = "Option::is_none")]
     /// Total unique addresses that received rewards in the campaign
     accounts_incentivized: Option<i32>,
-    /// If this represents a campaign groups, the children making up the group
-    children: Option<Vec<ProcessedChildCampaign>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// If this represents a campaigns group, the items making up the group
+    items: Option<Vec<ProcessedItemCampaign>>,
 }
 
 #[derive(Deserialize, IntoParams, ToSchema)]
@@ -466,9 +468,9 @@ pub async fn process_campaigns(
 
         campaign_target_into_selectors(chain_type, chain_id, &campaign.target, &mut selectors);
 
-        if let Some(ref children) = campaign.children {
-            for child in children {
-                campaign_target_into_selectors(chain_type, chain_id, &child.target, &mut selectors);
+        if let Some(ref items) = campaign.items {
+            for item in items {
+                campaign_target_into_selectors(chain_type, chain_id, &item.target, &mut selectors);
             }
         }
     }
@@ -489,21 +491,19 @@ pub async fn process_campaigns(
         let chain_type = campaign.chain_type;
         let chain_id = campaign.chain_id;
 
-        let children = if let Some(ref children) = campaign.children {
-            let mut processed_children = vec![];
-            for child in children {
+        let items = if let Some(ref items) = campaign.items {
+            let mut processed_items = vec![];
+            for child in items {
                 let (distributables, snapshotted_at) = process_distributables(
                     &tokens,
                     chain_type,
                     chain_id,
-                    child.from,
-                    child.to,
                     child.updated_at,
                     child.snapshotted_at,
                     child.distributables.as_ref(),
                 )?;
 
-                processed_children.push(ProcessedChildCampaign {
+                processed_items.push(ProcessedItemCampaign {
                     id: child.id.clone(),
                     from: child.from.and_utc(),
                     to: child.to.and_utc(),
@@ -522,7 +522,7 @@ pub async fn process_campaigns(
                     accounts_incentivized: child.accounts_incentivized,
                 });
             }
-            Some(processed_children)
+            Some(processed_items)
         } else {
             None
         };
@@ -531,8 +531,6 @@ pub async fn process_campaigns(
             &tokens,
             chain_type,
             chain_id,
-            campaign.from,
-            campaign.to,
             campaign.updated_at,
             campaign.snapshotted_at,
             campaign.distributables.as_ref(),
@@ -548,12 +546,13 @@ pub async fn process_campaigns(
             snapshotted_at: snapshotted_at.map(|time| time.and_utc()),
             target: process_target(chain_type, chain_id, campaign.target, &tokens, &amm_pools)?,
             specification: campaign.specification,
+            items_amount: campaign.items_amount,
             has_kpi: campaign.has_kpi,
             distributables,
             apr: campaign.apr,
             usd_tvl: campaign.usd_tvl,
             accounts_incentivized: campaign.accounts_incentivized,
-            children,
+            items,
         });
     }
 
@@ -813,8 +812,6 @@ fn process_distributables(
     tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
     chain_type: ChainType,
     chain_id: i32,
-    from: NaiveDateTime,
-    to: NaiveDateTime,
     updated_at: Option<NaiveDateTime>,
     snapshotted_at: Option<NaiveDateTime>,
     distributables: Option<&Distributables>,
@@ -822,23 +819,6 @@ fn process_distributables(
     Option<ProcessedCampaignDistributables>,
     Option<NaiveDateTime>,
 )> {
-    let full_duration = (to - from).num_seconds();
-    let full_duration: U256 = full_duration
-        .try_into()
-        .context("Could not convert full duration")?;
-    let now = Utc::now().timestamp();
-    let campaign_from_unix = from.and_utc().timestamp();
-    let campaign_to_unix = to.and_utc().timestamp();
-    let remaining_duration: U256 = if now < campaign_from_unix {
-        campaign_to_unix - campaign_from_unix
-    } else if campaign_from_unix <= now && now < campaign_to_unix {
-        campaign_to_unix - now
-    } else {
-        0
-    }
-    .try_into()
-    .context("Could not convert remaining duration")?;
-
     Ok(match distributables {
         Some(Distributables::Rewards(rewards)) => {
             let mut assets = vec![];
@@ -847,7 +827,7 @@ fn process_distributables(
                     asset: resolve_token_with_address(tokens, chain_type, chain_id, reward.asset)?,
                     amount: reward.amount.into(),
                     usd_price: reward.usd_price,
-                    remaining: (reward.amount * remaining_duration / full_duration).into(),
+                    remaining: reward.remaining.into(),
                 });
             }
 

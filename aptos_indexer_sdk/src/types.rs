@@ -33,4 +33,3 @@ pub struct Optional32Bytes {
 pub struct Object {
     pub inner: SerdeAddress,
 }
-

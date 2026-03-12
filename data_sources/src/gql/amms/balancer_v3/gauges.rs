@@ -4,8 +4,12 @@ use alloy::{hex::ToHexExt, primitives::Bytes};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
-use metrom_commons::types::{
-    address::Address, amm_pool_id::AmmPoolId, positions::TokenizedVaultPosition, serde::SerdeF64,
+use metrom_commons::{
+    types::{
+        address::Address, amm_pool_id::AmmPoolId, positions::TokenizedVaultPosition,
+        serde::SerdeF64,
+    },
+    utils::dehumanize_u256,
 };
 
 use crate::{
@@ -17,7 +21,6 @@ use crate::{
         Update,
         tokenized_vault::{TokenizedVaultDataSource, TokenizedVaultUpdateEvent},
     },
-    utils::dehumanize_u256,
 };
 
 // positions at block query struct

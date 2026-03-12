@@ -8,9 +8,10 @@ use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     types::{address::Address, chain_type::ChainType, serde::SerdeNativeI32},
     unwrap_or_api_error,
+    utils::humanize_u256,
 };
 use metrom_data_sources::{
-    humanize_u256, registry::DataSourcesRegistry,
+    registry::DataSourcesRegistry,
     traits::odyssey::OdysseyStrategyAsset as DataSourceOdysseyStrategyAsset,
 };
 use metrom_resolver_commons::OdysseyStrategyAsset;

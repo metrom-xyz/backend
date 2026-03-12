@@ -482,6 +482,7 @@ impl MetromDataSource for MetromSubgraphClient {
                         .map(|reward| Distributable {
                             asset: Some(reward.token.id.0),
                             amount: reward.amount.0,
+                            remaining: reward.amount.0,
                         })
                         .collect(),
                 });
@@ -499,6 +500,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     distributables: vec![Distributable {
                         asset: None,
                         amount: new_campaign.points.0,
+                        remaining: new_campaign.points.0,
                     }],
                 });
             }

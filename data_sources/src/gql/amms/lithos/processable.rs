@@ -7,10 +7,13 @@ use alloy::{
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
-use metrom_commons::types::{
-    amm_pool_id::AmmPoolId,
-    positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
-    serde::{SerdeF64, SerdeU256},
+use metrom_commons::{
+    types::{
+        amm_pool_id::AmmPoolId,
+        positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
+        serde::{SerdeF64, SerdeU256},
+    },
+    utils::dehumanize_u256,
 };
 
 use crate::{
@@ -25,7 +28,6 @@ use crate::{
             TokenAddressWithTvl,
         },
     },
-    utils::dehumanize_u256,
 };
 
 use super::LithosSubgraphClient;

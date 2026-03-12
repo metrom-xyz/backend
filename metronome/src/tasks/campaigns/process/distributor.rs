@@ -71,7 +71,7 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
     #[allow(clippy::too_many_arguments)]
     pub async fn new(
         chain_type: ChainType,
-        campaign: Campaign,
+        mut campaign: Campaign,
         target: T,
         distribution_period: DistributionPeriod,
         partition_weights: [U256; PARTITIONS],
@@ -100,7 +100,7 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
         let assigner = Assigner::new(
             chain_type,
             distribution_period,
-            campaign.distributables.clone(),
+            &mut campaign.distributables,
             kpi_multiplier,
         )
         .context("Could not instantiate assigned")?;

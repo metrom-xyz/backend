@@ -3,13 +3,16 @@ use alloy::{
     primitives::{Bytes, U256},
 };
 use cynic::QueryBuilder;
-use metrom_commons::types::{
-    amm_pool_id::AmmPoolId,
-    positions::{
-        BaseWeightedPosition, BaseWeightedPositions, ConcentratedAmmPoolLiquidityPosition,
-        ConcentratedAmmPoolLiquidityPositions, MixedAmmPoolLiquidityPositions,
-        TokenizedVaultPosition,
+use metrom_commons::{
+    types::{
+        amm_pool_id::AmmPoolId,
+        positions::{
+            BaseWeightedPosition, BaseWeightedPositions, ConcentratedAmmPoolLiquidityPosition,
+            ConcentratedAmmPoolLiquidityPositions, MixedAmmPoolLiquidityPositions,
+            TokenizedVaultPosition,
+        },
     },
+    utils::humanize_u256,
 };
 
 use crate::{
@@ -22,7 +25,6 @@ use crate::{
             },
         },
     },
-    humanize_u256,
     traits::amm::{
         concentrated_liquidity::{
             ConcentratedLiquidityAmmPool, ConcentratedLiquidityProcessableAmmDataSource,

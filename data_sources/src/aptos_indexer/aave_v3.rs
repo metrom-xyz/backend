@@ -11,12 +11,12 @@ use metrom_commons::{
         address::Address,
         positions::{BaseWeightedPosition, BaseWeightedPositions},
     },
+    utils::humanize_u256,
 };
 use tokio_postgres::types::{ToSql, Type};
 
 use crate::{
     aptos_indexer::utils::check_indexer_ready,
-    humanize_u256,
     traits::{
         DataSource, Update,
         aave_v3::{AaaveV3NetPosition, AaveV3Collateral, AaveV3DataSource, AaveV3UpdateEvent},

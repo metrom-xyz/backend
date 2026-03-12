@@ -4,6 +4,7 @@ use chrono::Utc;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     api_error,
+    constants::MAX_APR,
     types::{address::Address, chain_type::ChainType},
     unwrap_or_api_error,
     utils::decode_vector_query,
@@ -14,7 +15,6 @@ use utoipa::IntoParams;
 use warp::{reject::Rejection, reply::Reply};
 
 use crate::{
-    constants::MAX_APR,
     db::campaigns::{
         BaseCampaignsOrderBy, CampaignFilters, CampaignStatus, Distributables, PaginatedCampaigns,
         RewardCampaignsOrderBy,

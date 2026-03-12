@@ -2,15 +2,13 @@ use std::{collections::HashMap, sync::Arc};
 
 use anyhow::Context;
 use metrom_commons::{
-    constants::U256_Q32, types::address::Address,
-    utils::uniswap_v3_concentrated_liquidity_token_tvls,
+    constants::U256_Q32,
+    types::address::Address,
+    utils::{humanize_u256, uniswap_v3_concentrated_liquidity_token_tvls},
 };
-use metrom_data_sources::{
-    humanize_u256,
-    traits::amm::{
-        concentrated_liquidity::ConcentratedLiquidityAmmPool,
-        full_range_liquidity::FullRangeLiquidityAmmPool,
-    },
+use metrom_data_sources::traits::amm::{
+    concentrated_liquidity::ConcentratedLiquidityAmmPool,
+    full_range_liquidity::FullRangeLiquidityAmmPool,
 };
 use metrom_points_commons::SupportedAmm;
 

@@ -5,18 +5,20 @@ use alloy::{
     primitives::{B256, U256},
 };
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
-use metrom_commons::types::{
-    address::Address,
-    amm::Amm,
-    amm_pool_id::AmmPoolId,
-    amm_pool_liquidity_type::AmmPoolLiquidityType,
-    serde::{SerdeAddress, SerdeAmmPoolId, SerdeB256, SerdeF64, SerdeU256},
+use metrom_commons::{
+    types::{
+        address::Address,
+        amm::Amm,
+        amm_pool_id::AmmPoolId,
+        amm_pool_liquidity_type::AmmPoolLiquidityType,
+        serde::{SerdeAddress, SerdeAmmPoolId, SerdeB256, SerdeF64, SerdeU256},
+    },
+    utils::humanize_u256,
 };
 
 use crate::{
     gql::{PAGE_SIZE, carbon_amm_subgraph_schema as schema},
     traits::amm::{PriceableAmmDataSource, PriceableAmmPool, PriceableToken},
-    utils::humanize_u256,
 };
 
 use super::CarbonPriceableSubgraphClient;

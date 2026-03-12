@@ -18,8 +18,8 @@ pub async fn resolve(
     body: ByChainTypeAndId<Vec<Address>>,
 ) -> Result<impl Reply, Rejection> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
-    for (chain_type, chains) in body.into_iter() {
-        for (chain_id, addresses) in chains.into_iter() {
+    for (chain_type, chains) in body {
+        for (chain_id, addresses) in chains {
             futures.push(
                 unwrap_or_api_error!(
                     call_context.by_chain_type_and_id(chain_type, chain_id),

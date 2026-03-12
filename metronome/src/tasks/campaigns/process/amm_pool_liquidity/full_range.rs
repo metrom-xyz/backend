@@ -406,7 +406,7 @@ mod test {
         chain_type::ChainType,
         distributable::Distributable,
         positions::BaseWeightedPositions,
-        specification::{KpiGoal, KpiSpecification, Specification},
+        specification::{Distribution, KpiDistribution, KpiGoal, Specification},
     };
 
     #[mockall_double::double]
@@ -522,6 +522,7 @@ mod test {
             distributables: vec![Distributable {
                 asset: None,
                 amount: "10000000000000000000".parse().unwrap(),
+                remaining: "10000000000000000000".parse().unwrap(),
             }],
             updated_at: Some(from),
             specification: None,
@@ -614,6 +615,7 @@ mod test {
         let reward = Distributable {
             asset: Some(reward_token),
             amount: reward_amount,
+            remaining: reward_amount,
         };
 
         let campaign = Campaign {
@@ -748,6 +750,7 @@ mod test {
             distributables: vec![Distributable {
                 asset: None,
                 amount: "10000000000000000000".parse().unwrap(),
+                remaining: "10000000000000000000".parse().unwrap(),
             }],
             updated_at: Some(from),
             specification: None,
@@ -871,6 +874,7 @@ mod test {
         let reward_1 = Distributable {
             asset: Some(reward_token_1),
             amount: reward_amount_1,
+            remaining: reward_amount_1,
         };
 
         let reward_token_2 = "0x2000000000000000000000000000000000000000"
@@ -880,6 +884,7 @@ mod test {
         let reward_2 = Distributable {
             asset: Some(reward_token_2),
             amount: reward_amount_2,
+            remaining: reward_amount_2,
         };
 
         let campaign = Campaign {
@@ -1033,6 +1038,7 @@ mod test {
         let reward = Distributable {
             asset: Some(reward_token),
             amount: reward_amount,
+            remaining: reward_amount,
         };
 
         let campaign = Campaign {
@@ -1044,15 +1050,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -1186,6 +1192,7 @@ mod test {
         let reward = Distributable {
             asset: Some(reward_token),
             amount: reward_amount,
+            remaining: reward_amount,
         };
 
         let campaign = Campaign {
@@ -1197,15 +1204,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -1348,6 +1355,7 @@ mod test {
         let reward = Distributable {
             asset: Some(reward_token),
             amount: reward_amount,
+            remaining: reward_amount,
         };
 
         let campaign = Campaign {
@@ -1359,15 +1367,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: Some(0.5),
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -1493,6 +1501,7 @@ mod test {
         let reward = Distributable {
             asset: Some(reward_token),
             amount: reward_amount,
+            remaining: reward_amount,
         };
 
         let campaign = Campaign {
@@ -1504,15 +1513,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: Some(0.5),
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -1657,6 +1666,7 @@ mod test {
         let reward = Distributable {
             asset: Some(reward_token),
             amount: reward_amount,
+            remaining: reward_amount,
         };
 
         let campaign = Campaign {
@@ -1668,15 +1678,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 100.0,
                         upper_usd_target: 200.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -1805,6 +1815,7 @@ mod test {
         let reward = Distributable {
             asset: Some(reward_token),
             amount: reward_amount,
+            remaining: reward_amount,
         };
 
         let campaign = Campaign {
@@ -1816,15 +1827,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 100.0,
                         upper_usd_target: 200.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -1953,6 +1964,7 @@ mod test {
         let reward = Distributable {
             asset: Some(reward_token),
             amount: reward_amount,
+            remaining: reward_amount,
         };
 
         let campaign = Campaign {
@@ -1964,15 +1976,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 100.0,
                         upper_usd_target: 200.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -2107,6 +2119,7 @@ mod test {
         let reward = Distributable {
             asset: Some(reward_token),
             amount: reward_amount,
+            remaining: reward_amount,
         };
 
         let campaign = Campaign {
@@ -2118,15 +2131,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 100.0,
                         upper_usd_target: 200.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -2255,6 +2268,7 @@ mod test {
         let reward_1 = Distributable {
             asset: Some(reward_token_1),
             amount: reward_amount_1,
+            remaining: reward_amount_1,
         };
 
         let reward_token_2 = "0x2000000000000000000000000000000000000000"
@@ -2264,6 +2278,7 @@ mod test {
         let reward_2 = Distributable {
             asset: Some(reward_token_2),
             amount: reward_amount_2,
+            remaining: reward_amount_2,
         };
 
         let campaign = Campaign {
@@ -2275,15 +2290,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -2436,6 +2451,7 @@ mod test {
         let reward_1 = Distributable {
             asset: Some(reward_token_1),
             amount: reward_amount_1,
+            remaining: reward_amount_1,
         };
 
         let reward_token_2 = "0x2000000000000000000000000000000000000000"
@@ -2445,6 +2461,7 @@ mod test {
         let reward_2 = Distributable {
             asset: Some(reward_token_2),
             amount: reward_amount_2,
+            remaining: reward_amount_2,
         };
 
         let campaign = Campaign {
@@ -2456,15 +2473,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -2648,6 +2665,7 @@ mod test {
         let reward_1 = Distributable {
             asset: Some(reward_token_1),
             amount: reward_amount_1,
+            remaining: reward_amount_1,
         };
 
         let reward_token_2 = "0x2000000000000000000000000000000000000000"
@@ -2657,6 +2675,7 @@ mod test {
         let reward_2 = Distributable {
             asset: Some(reward_token_2),
             amount: reward_amount_2,
+            remaining: reward_amount_2,
         };
 
         let campaign = Campaign {
@@ -2668,15 +2687,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: Some(0.5),
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -2829,6 +2848,7 @@ mod test {
         let reward_1 = Distributable {
             asset: Some(reward_token_1),
             amount: reward_amount_1,
+            remaining: reward_amount_1,
         };
 
         let reward_token_2 = "0x2000000000000000000000000000000000000000"
@@ -2838,6 +2858,7 @@ mod test {
         let reward_2 = Distributable {
             asset: Some(reward_token_2),
             amount: reward_amount_2,
+            remaining: reward_amount_2,
         };
 
         let campaign = Campaign {
@@ -2849,15 +2870,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: Some(0.5),
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -3047,6 +3068,7 @@ mod test {
         let reward_1 = Distributable {
             asset: Some(reward_token_1),
             amount: reward_amount_1,
+            remaining: reward_amount_1,
         };
 
         let reward_token_2 = "0x2000000000000000000000000000000000000000"
@@ -3056,6 +3078,7 @@ mod test {
         let reward_2 = Distributable {
             asset: Some(reward_token_2),
             amount: reward_amount_2,
+            remaining: reward_amount_2,
         };
 
         let campaign = Campaign {
@@ -3067,15 +3090,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 100.0,
                         upper_usd_target: 200.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -3234,6 +3257,7 @@ mod test {
         let reward_1 = Distributable {
             asset: Some(reward_token_1),
             amount: reward_amount_1,
+            remaining: reward_amount_1,
         };
 
         let reward_token_2 = "0x2000000000000000000000000000000000000000"
@@ -3243,6 +3267,7 @@ mod test {
         let reward_2 = Distributable {
             asset: Some(reward_token_2),
             amount: reward_amount_2,
+            remaining: reward_amount_2,
         };
 
         let campaign = Campaign {
@@ -3254,15 +3279,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 100.0,
                         upper_usd_target: 200.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -3420,6 +3445,7 @@ mod test {
         let reward_1 = Distributable {
             asset: Some(reward_token_1),
             amount: reward_amount_1,
+            remaining: reward_amount_1,
         };
 
         let reward_token_2 = "0x2000000000000000000000000000000000000000"
@@ -3429,6 +3455,7 @@ mod test {
         let reward_2 = Distributable {
             asset: Some(reward_token_2),
             amount: reward_amount_2,
+            remaining: reward_amount_2,
         };
 
         let campaign = Campaign {
@@ -3440,15 +3467,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 100.0,
                         upper_usd_target: 200.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 
@@ -3610,6 +3637,7 @@ mod test {
         let reward_1 = Distributable {
             asset: Some(reward_token_1),
             amount: reward_amount_1,
+            remaining: reward_amount_1,
         };
 
         let reward_token_2 = "0x2000000000000000000000000000000000000000"
@@ -3619,6 +3647,7 @@ mod test {
         let reward_2 = Distributable {
             asset: Some(reward_token_2),
             amount: reward_amount_2,
+            remaining: reward_amount_2,
         };
 
         let campaign = Campaign {
@@ -3630,15 +3659,15 @@ mod test {
             specification: Some(Specification {
                 whitelist: None,
                 blacklist: None,
-                kpi: Some(KpiSpecification {
+                price_range: None,
+                weighting: None,
+                distribution: Some(Distribution::Kpi(KpiDistribution {
                     minimum_payout_percentage: None,
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 100.0,
                         upper_usd_target: 200.0,
                     },
-                }),
-                price_range: None,
-                weighting: None,
+                })),
             }),
         };
 

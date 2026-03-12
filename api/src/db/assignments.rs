@@ -148,9 +148,11 @@ impl Db {
                             asset
                     ), ranked_claims AS (
                         SELECT
+                            c.chain_type,
+                            c.chain_id,
+                            c.campaign_id,
                             c.account,
                             c.asset,
-                            d.id AS distributable_id,
                             c.amount,
                             ROUND((c.amount / tr.amount), 4)::DOUBLE PRECISION AS weight,
                             ROW_NUMBER() OVER (
@@ -158,13 +160,7 @@ impl Db {
                                 ORDER BY c.amount DESC
                             ) AS rank
                         FROM claims c
-                            JOIN distributables d
-                                ON d.chain_type = c.chain_type
-                                AND d.chain_id = c.chain_id
-                                AND d.campaign_id = c.campaign_id
-                                AND d.asset = c.asset
-                            JOIN total_rewards tr
-                                ON c.chain_type = tr.chain_type
+                            JOIN total_rewards tr ON c.chain_type = tr.chain_type
                                 AND c.chain_id = tr.chain_id
                                 AND c.campaign_id = tr.campaign_id
                                 AND c.asset = tr.asset
@@ -182,7 +178,10 @@ impl Db {
                     LEFT JOIN LATERAL (
                         SELECT usd_price
                         FROM distributable_usd_prices dup
-                        WHERE dup.distributable_id = rc.distributable_id
+                        WHERE dup.chain_type = rc.chain_type
+                            AND dup.chain_id = rc.chain_id
+                            AND dup.campaign_id = rc.campaign_id
+                            AND dup.asset = rc.asset
                         ORDER BY dup.inserted_at DESC
                         LIMIT 1
                     ) ldup ON TRUE

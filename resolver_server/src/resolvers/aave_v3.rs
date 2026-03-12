@@ -8,10 +8,9 @@ use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
     unwrap_or_api_error,
+    utils::humanize_u256,
 };
-use metrom_data_sources::{
-    humanize_u256, registry::DataSourcesRegistry, traits::aave_v3::AaaveV3NetPosition,
-};
+use metrom_data_sources::{registry::DataSourcesRegistry, traits::aave_v3::AaaveV3NetPosition};
 use metrom_resolver_commons::{AaveV3Collateral, AaveV3UsdNetSupplySelector};
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
@@ -64,15 +63,15 @@ impl AaveV3Resolver {
         }
 
         let mut unresolved: HashMap<String, HashMap<Address, HashSet<Address>>> = HashMap::new();
-        for (brand, markets) in brands_and_markets.into_iter() {
-            for (market, collaterals) in markets.into_iter() {
+        for (brand, markets) in brands_and_markets {
+            for (market, collaterals) in markets {
                 if collaterals.is_empty() {
                     unresolved
                         .entry(brand.clone())
                         .or_default()
                         .insert(market, collaterals);
                 } else {
-                    for collateral in collaterals.into_iter() {
+                    for collateral in collaterals {
                         if let Some(cached_collateral) = self
                             .collaterals_cache
                             .get(&(brand.clone(), market, collateral))
@@ -141,9 +140,9 @@ impl AaveV3Resolver {
             .resolve(collateral_addresses, coingecko_resolver, defillama_resolver)
             .await?;
 
-        for (brand, markets) in partially_resolved.into_iter() {
-            for (market, partial_collaterals) in markets.into_iter() {
-                for (address, partial_collateral) in partial_collaterals.into_iter() {
+        for (brand, markets) in partially_resolved {
+            for (market, partial_collaterals) in markets {
+                for (address, partial_collateral) in partial_collaterals {
                     let resolved_price = *unwrap_or_api_error!(
                         resolved_prices.get(&address),
                         StatusCode::INTERNAL_SERVER_ERROR,

@@ -12,7 +12,7 @@ use metrom_commons::{
         amm_pool_id::AmmPoolId,
         campaign_target::{AmmPoolLiquidityTarget, CampaignTarget},
         chain_type::ChainType,
-        specification::{KpiGoal, Specification},
+        specification::{Distribution, KpiGoal, Specification},
     },
 };
 
@@ -76,7 +76,10 @@ pub async fn process_kpi(
     distribution_period: DistributionPeriod,
     specification: Option<&Specification>,
 ) -> anyhow::Result<ProcessedKpi> {
-    if let Some(kpi) = specification.and_then(|specification| specification.kpi.as_ref()) {
+    if let Some(specification) = specification
+        && let Some(ref distribution) = specification.distribution
+        && let Distribution::Kpi(kpi) = distribution
+    {
         let goal_reached_percentage = reached_goal_percentage(
             db.clone(),
             &kpi.goal,
@@ -229,13 +232,15 @@ mod test {
                 distributables: if let Some(points) = $points {
                     vec![metrom_commons::types::distributable::Distributable {
                         asset: None,
-                        amount: points
+                        amount: points,
+                        remaining: points,
                     }]
                 } else {
                     vec![
                         $(metrom_commons::types::distributable::Distributable {
                             asset: $reward_token_address,
                             amount: $reward_amount,
+                            remaining: $reward_amount,
                         }),*
                     ]
                 }
@@ -432,13 +437,15 @@ mod test {
                 distributables: if let Some(points) = $points {
                     vec![metrom_commons::types::distributable::Distributable {
                         asset: None,
-                        amount: points
+                        amount: points,
+                        remaining: points,
                     }]
                 } else {
                     vec![
                         $(metrom_commons::types::distributable::Distributable {
                             asset: $reward_token_address,
                             amount: $reward_amount,
+                            remaining: $reward_amount,
                         }),*
                     ]
                 }

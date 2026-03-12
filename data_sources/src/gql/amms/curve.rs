@@ -4,12 +4,15 @@ use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use std::collections::HashMap;
 
-use metrom_commons::types::{
-    address::Address,
-    amm::Amm,
-    amm_pool_id::AmmPoolId,
-    amm_pool_liquidity_type::AmmPoolLiquidityType,
-    serde::{SerdeAddress, SerdeAmmPoolId, SerdeU256},
+use metrom_commons::{
+    types::{
+        address::Address,
+        amm::Amm,
+        amm_pool_id::AmmPoolId,
+        amm_pool_liquidity_type::AmmPoolLiquidityType,
+        serde::{SerdeAddress, SerdeAmmPoolId, SerdeU256},
+    },
+    utils::humanize_u256,
 };
 
 use crate::{
@@ -19,7 +22,6 @@ use crate::{
         DataSource,
         amm::{BaseTokenAmmDataSource, PriceableAmmPool, TokenWithTvl},
     },
-    utils::humanize_u256,
 };
 
 // shared query structs

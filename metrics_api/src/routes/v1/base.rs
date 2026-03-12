@@ -7,8 +7,8 @@ use alloy::transports::http::reqwest::StatusCode;
 use metrom_commons::{
     types::{ByChainTypeAndId, address::Address},
     unwrap_or_api_error,
+    utils::humanize_u256,
 };
-use metrom_data_sources::humanize_u256;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Reply, reject::Rejection};

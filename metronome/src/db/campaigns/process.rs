@@ -41,6 +41,7 @@ impl Db {
                     t.body AS target,
                     d.asset AS distributable_asset,
                     d.amount AS distributable_amount,
+                    d.remaining AS distributable_remaining,
                     s.body AS specification
                 FROM campaigns c
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
@@ -72,6 +73,7 @@ impl Db {
             let distributable = Distributable {
                 amount: row.try_get("distributable_amount")?,
                 asset: row.try_get("distributable_asset")?,
+                remaining: row.try_get("distributable_remaining")?,
             };
 
             let entry = campaigns.entry(id);
@@ -241,10 +243,47 @@ impl Db {
             )
         })?;
 
+        #[derive(Default)]
+        struct UpdateDistributablesParams {
+            pub assets: Vec<Option<Address>>,
+            pub remainings: Vec<U256>,
+        }
+
+        let mut update_distributables_params = UpdateDistributablesParams::default();
+        for distributable in campaign.distributables {
+            update_distributables_params
+                .assets
+                .push(distributable.asset);
+            update_distributables_params
+                .remainings
+                .push(distributable.remaining);
+        }
+
         transaction
             .execute(
-                "UPDATE campaigns SET updated_at = $1 WHERE chain_type = $2 AND chain_id = $3 AND id = $4",
-                &[&campaign.updated_at, &chain_type, &chain_id, &campaign.id],
+                "UPDATE distributables d
+                    SET remaining = u.remaining
+                FROM UNNEST($1::BYTEA[], $2::NUMERIC[])
+                    AS u(asset, remaining)
+                WHERE d.chain_type = $3
+                    AND d.chain_id = $4
+                    AND d.campaign_id = $5
+                    AND d.asset = u.asset",
+                &[
+                    &update_distributables_params.assets,
+                    &update_distributables_params.remainings,
+                    &chain_type,
+                    &chain_id,
+                    &campaign.id,
+                ],
+            )
+            .await
+            .context("Could not update distributables")?;
+
+        transaction
+            .execute(
+                "UPDATE campaigns SET \"to\" = $1, updated_at = $2 WHERE chain_type = $3 AND chain_id = $4 AND id = $5",
+                &[&campaign.to, &campaign.updated_at, &chain_type, &chain_id, &campaign.id],
             )
             .await
             .with_context(|| format!("Could not update campaign with id {}", campaign.id))?;

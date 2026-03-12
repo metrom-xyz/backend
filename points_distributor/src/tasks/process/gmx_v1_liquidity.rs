@@ -3,9 +3,11 @@ use std::sync::Arc;
 use alloy::primitives::{Bytes, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{BlockNumberAndTimestamp, chain_type::ChainType};
+use metrom_commons::{
+    types::{BlockNumberAndTimestamp, chain_type::ChainType},
+    utils::{humanize_i256, humanize_u256},
+};
 use metrom_data_sources::{
-    humanize_i256, humanize_u256,
     registry::DataSourcesRegistry,
     traits::{BaseUpdateEvent, tokenized_vault::TokenizedVaultUpdateEvent},
 };

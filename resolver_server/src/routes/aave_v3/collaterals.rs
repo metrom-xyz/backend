@@ -22,8 +22,8 @@ pub async fn resolve(
     body: ByChainTypeAndId<HashMap<String, HashMap<Address, Vec<Address>>>>,
 ) -> Result<impl Reply, Rejection> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
-    for (chain_type, chains) in body.into_iter() {
-        for (chain_id, brands_and_markets) in chains.into_iter() {
+    for (chain_type, chains) in body {
+        for (chain_id, brands_and_markets) in chains {
             let chain_resolvers = &unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
                 StatusCode::BAD_REQUEST,

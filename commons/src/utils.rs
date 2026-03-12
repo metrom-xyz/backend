@@ -1,11 +1,38 @@
 use std::{collections::HashSet, hash::Hash, str::FromStr};
 
-use alloy::primitives::{U160, U256, aliases::I24, ruint::FromUintError};
+use alloy::primitives::{
+    I256, U160, U256,
+    aliases::I24,
+    ruint::FromUintError,
+    utils::{format_units, parse_units},
+};
 use anyhow::Context;
 use bigdecimal::{BigDecimal, ToPrimitive};
 use chrono::{DateTime, NaiveDateTime};
 use thiserror::Error;
 use uniswap_v3_sdk::utils::{get_amount_0_delta, get_amount_1_delta, get_sqrt_ratio_at_tick};
+
+macro_rules! impl_humanize_amount {
+    ($name:ident, $type:ty) => {
+        pub fn $name(amount: $type, decimals: u8) -> anyhow::Result<f64> {
+            Ok(format_units(amount, decimals)?.parse::<f64>()?)
+        }
+    };
+}
+
+impl_humanize_amount!(humanize_u256, U256);
+impl_humanize_amount!(humanize_i256, I256);
+
+macro_rules! impl_dehumanize_amount {
+    ($name:ident, $type:ty) => {
+        pub fn $name(amount: f64, decimals: u8) -> anyhow::Result<$type> {
+            Ok(parse_units(&amount.to_string(), decimals)?.into())
+        }
+    };
+}
+
+impl_dehumanize_amount!(dehumanize_u256, U256);
+impl_dehumanize_amount!(dehumanize_i256, I256);
 
 #[derive(Error, Debug)]
 pub enum NaiveDateTimeFromU256Error {

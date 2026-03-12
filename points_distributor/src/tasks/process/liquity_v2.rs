@@ -2,9 +2,11 @@ use std::{collections::HashMap, sync::Arc};
 
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{BlockNumberAndTimestamp, address::Address, chain_type::ChainType};
+use metrom_commons::{
+    types::{BlockNumberAndTimestamp, address::Address, chain_type::ChainType},
+    utils::{humanize_i256, humanize_u256},
+};
 use metrom_data_sources::{
-    humanize_i256, humanize_u256,
     registry::DataSourcesRegistry,
     traits::liquity_v2::{LiquityV2DataSource, LiquityV2MintedDebtUpdateEvent},
 };

@@ -14,12 +14,12 @@ use metrom_commons::{
         positions::{BaseWeightedPosition, BaseWeightedPositions},
         serde::{SerdeAddress, SerdeBytes, SerdeU256},
     },
+    utils::humanize_u256,
 };
 
 use crate::{
     GqlClient, GqlClientError,
     gql::{PAGE_SIZE, aave_v3_subgraph_schema as schema, utils::check_subgraph_ready},
-    humanize_u256,
     traits::{
         DataSource, Update,
         aave_v3::{AaaveV3NetPosition, AaveV3Collateral, AaveV3DataSource, AaveV3UpdateEvent},

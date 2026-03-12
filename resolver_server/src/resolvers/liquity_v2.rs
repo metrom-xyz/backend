@@ -8,8 +8,9 @@ use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
     unwrap_or_api_error,
+    utils::humanize_u256,
 };
-use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
+use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_commons::LiquityV2Collateral;
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
@@ -62,11 +63,11 @@ impl LiquityV2Resolver {
         }
 
         let mut unresolved_brands_and_collaterals = HashMap::new();
-        for (brand, collaterals) in brands_and_collaterals.into_iter() {
+        for (brand, collaterals) in brands_and_collaterals {
             if collaterals.is_empty() {
                 unresolved_brands_and_collaterals.insert(brand, collaterals);
             } else {
-                for collateral in collaterals.into_iter() {
+                for collateral in collaterals {
                     if let Some(cached_collateral) =
                         self.cache.get(&(brand.clone(), collateral)).await
                     {
@@ -129,8 +130,8 @@ impl LiquityV2Resolver {
             )
             .await?;
 
-        for (brand, partial_collaterals) in partially_resolved_by_brand.into_iter() {
-            for (address, partial_collateral) in partial_collaterals.into_iter() {
+        for (brand, partial_collaterals) in partially_resolved_by_brand {
+            for (address, partial_collateral) in partial_collaterals {
                 let resolved_price = *unwrap_or_api_error!(
                     resolved_prices.get(&address),
                     StatusCode::INTERNAL_SERVER_ERROR,

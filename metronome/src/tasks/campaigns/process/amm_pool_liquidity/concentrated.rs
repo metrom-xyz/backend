@@ -543,7 +543,9 @@ mod test {
     use metrom_commons::types::{
         amm::Amm,
         positions::{ConcentratedAmmPoolLiquidityPositions, TokenizedVaultPosition},
-        specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
+        specification::{
+            Distribution, KpiDistribution, KpiGoal, PriceRange, Specification, Weighting,
+        },
     };
 
     use crate::{
@@ -968,15 +970,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: None,
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 0.0,
                             upper_usd_target: 100.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -1066,15 +1068,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: None,
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 0.0,
                             upper_usd_target: 100.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -1169,15 +1171,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: Some(0.5),
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 0.0,
                             upper_usd_target: 100.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -1267,15 +1269,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: Some(0.5),
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 0.0,
                             upper_usd_target: 100.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -1371,15 +1373,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: None,
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 100.0,
                             upper_usd_target: 200.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -1465,15 +1467,15 @@ mod test {
                 specification:  Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: None,
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 100.0,
                             upper_usd_target: 200.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -1564,15 +1566,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: None,
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 100.0,
                             upper_usd_target: 200.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -1663,15 +1665,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: None,
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 100.0,
                             upper_usd_target: 200.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -1763,15 +1765,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: None,
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 0.0,
                             upper_usd_target: 200.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -1877,15 +1879,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: None,
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 0.0,
                             upper_usd_target: 100.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -2001,15 +2003,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: Some(0.5),
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 0.0,
                             upper_usd_target: 100.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -2115,15 +2117,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: Some(0.5),
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 0.0,
                             upper_usd_target: 100.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -2239,15 +2241,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: None,
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 100.0,
                             upper_usd_target: 200.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -2345,15 +2347,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: None,
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 100.0,
                             upper_usd_target: 200.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -2451,15 +2453,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: Some(0.5),
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 100.0,
                             upper_usd_target: 200.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -2567,15 +2569,15 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: Some(KpiSpecification {
+                    price_range: None,
+                    weighting: None,
+                    distribution: Some(Distribution::Kpi(KpiDistribution {
                         minimum_payout_percentage: Some(0.5),
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 100.0,
                             upper_usd_target: 200.0,
                         },
-                    }),
-                    price_range: None,
-                    weighting: None
+                    }))
                 }),
 
                 pool: {
@@ -2684,7 +2686,7 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: None,
+                    distribution: None,
                     price_range: Some(PriceRange {
                         from: -1,
                         to: 1
@@ -2773,7 +2775,7 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: None,
+                    distribution: None,
                     price_range: Some(PriceRange {
                         from: 0,
                         to: 100
@@ -2861,7 +2863,7 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: None,
+                    distribution: None,
                     price_range: Some(PriceRange {
                         from: 0,
                         to: 100
@@ -2964,7 +2966,7 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: None,
+                    distribution: None,
                     price_range: Some(PriceRange {
                         from: 0,
                         to: 100
@@ -3047,7 +3049,7 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: None,
+                    distribution: None,
                     price_range: Some(PriceRange {
                         from: 0,
                         to: 100
@@ -3138,7 +3140,7 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: None,
+                    distribution: None,
                     price_range: None,
                     weighting: None
                 }),
@@ -3234,7 +3236,7 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: None,
+                    distribution: None,
                     price_range: Some(PriceRange {
                         from: 0,
                         to: 100
@@ -3309,7 +3311,7 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: None,
+                    distribution: None,
                     price_range: None,
                     weighting: Some(Weighting {
                         token0: 400_000,
@@ -3406,7 +3408,7 @@ mod test {
                 specification: Some(Specification {
                     whitelist: None,
                     blacklist: None,
-                    kpi: None,
+                    distribution: None,
                     price_range: None,
                     weighting: None
                 }),

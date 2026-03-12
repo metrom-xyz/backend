@@ -35,7 +35,8 @@ impl Db {
                     c.updated_at,
                     c.created_at,
                     d.asset AS distributable_asset,
-                    d.amount AS distributable_amount
+                    d.amount AS distributable_amount,
+                    d.remaining AS distributable_remaining
                 FROM campaigns c
                     JOIN distributables d on c.chain_type = d.chain_type
                         AND c.chain_id = d.chain_id
@@ -58,6 +59,7 @@ impl Db {
             let distributable = Distributable {
                 asset: row.try_get("distributable_asset")?,
                 amount: row.try_get("distributable_amount")?,
+                remaining: row.try_get("distributable_remaining")?,
             };
 
             let entry = campaigns.entry(id);
