@@ -92,7 +92,7 @@ impl Db {
 
         let count_query = format!(
             "SELECT
-                COUNT(DISTINCT (c.chain_type, c.chain_id, t.group_key)) as total_items
+                COUNT(*) as total_items
             FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id
@@ -106,7 +106,12 @@ impl Db {
                     ORDER BY inserted_at DESC
                     LIMIT 1
                 ) lad ON TRUE
-            WHERE {where_clause}"
+            WHERE {where_clause}
+            GROUP BY
+                c.chain_type,
+                c.chain_id,
+                t.group_key,
+                lad.usd_tvl"
         );
 
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
