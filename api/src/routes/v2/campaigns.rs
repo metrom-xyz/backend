@@ -298,6 +298,7 @@ pub struct ProcessedCampaign {
     #[serde(skip_serializing_if = "Option::is_none")]
     /// If this represents a campaign group, it tells the amount of items in it
     items_amount: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     /// If this represents a campaign group, it tells whether a KPI is present
     /// in at least one of the grouped campaigns or not
     has_kpi: Option<bool>,

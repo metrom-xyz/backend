@@ -8,7 +8,7 @@ use alloy::{
     primitives::{B256, U256},
 };
 use anyhow::Context;
-use chrono::NaiveDateTime;
+use chrono::{NaiveDateTime, Utc};
 use metrom_commons::types::{
     address::Address,
     amm::Amm,
@@ -718,6 +718,7 @@ impl Db {
 }
 
 pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
+    let now = Utc::now().naive_utc();
     let mut campaigns: Vec<Campaign> = vec![];
 
     for row in rows {
@@ -725,6 +726,8 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
         let chain_id: i32 = row.try_get("chain_id")?;
         let id: B256 = row.try_get("id")?;
         let id = id.encode_hex_with_prefix();
+        let to: NaiveDateTime = row.try_get("to")?;
+        let campaign_ended = now >= to;
 
         let is_new = campaigns
             .last()
@@ -739,7 +742,11 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                     assets: vec![Reward {
                         asset,
                         amount: row.try_get("distributable_amount")?,
-                        remaining: row.try_get("distributable_remaining")?,
+                        remaining: if campaign_ended {
+                            U256::ZERO
+                        } else {
+                            row.try_get("distributable_remaining")?
+                        },
                         usd_price: row.try_get("distributable_usd_price")?,
                     }],
                 }))
@@ -767,7 +774,7 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                 chain_id,
                 id,
                 from: row.try_get("from")?,
-                to: row.try_get("to")?,
+                to,
                 created_at: row.try_get("created_at")?,
                 updated_at: row.try_get("updated_at")?,
                 snapshotted_at: row.try_get("snapshotted_at")?,
@@ -812,7 +819,11 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                 rewards.assets.push(Reward {
                     asset: row.try_get("distributable_asset")?,
                     amount: row.try_get("distributable_amount")?,
-                    remaining: row.try_get("distributable_remaining")?,
+                    remaining: if campaign_ended {
+                        U256::ZERO
+                    } else {
+                        row.try_get("distributable_remaining")?
+                    },
                     usd_price: row.try_get("distributable_usd_price")?,
                 });
             } else {
@@ -827,11 +838,14 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
 pub fn sorted_metronome_item_campaigns_from_rows(
     rows: Vec<Row>,
 ) -> anyhow::Result<Vec<ItemCampaign>> {
+    let now = Utc::now().naive_utc();
     let mut campaigns: Vec<ItemCampaign> = vec![];
 
     for row in rows {
         let id: B256 = row.try_get("id")?;
         let id = id.encode_hex_with_prefix();
+        let to: NaiveDateTime = row.try_get("to")?;
+        let campaign_ended = now >= to;
 
         let is_new = campaigns.last().map(|last| last.id != id).unwrap_or(true);
 
@@ -841,7 +855,11 @@ pub fn sorted_metronome_item_campaigns_from_rows(
                 assets: vec![Reward {
                     asset: row.try_get("distributable_asset")?,
                     amount: row.try_get("distributable_amount")?,
-                    remaining: row.try_get("distributable_remaining")?,
+                    remaining: if campaign_ended {
+                        U256::ZERO
+                    } else {
+                        row.try_get("distributable_remaining")?
+                    },
                     usd_price: row.try_get("distributable_usd_price")?,
                 }],
             }));
@@ -854,7 +872,7 @@ pub fn sorted_metronome_item_campaigns_from_rows(
             campaigns.push(ItemCampaign {
                 id,
                 from: row.try_get("from")?,
-                to: row.try_get("to")?,
+                to,
                 created_at: row.try_get("created_at")?,
                 updated_at: row.try_get("updated_at")?,
                 snapshotted_at: row.try_get("snapshotted_at")?,
@@ -895,7 +913,11 @@ pub fn sorted_metronome_item_campaigns_from_rows(
                 rewards.assets.push(Reward {
                     asset: row.try_get("distributable_asset")?,
                     amount: row.try_get("distributable_amount")?,
-                    remaining: row.try_get("distributable_remaining")?,
+                    remaining: if campaign_ended {
+                        U256::ZERO
+                    } else {
+                        row.try_get("distributable_remaining")?
+                    },
                     usd_price: row.try_get("distributable_usd_price")?,
                 });
             } else {
