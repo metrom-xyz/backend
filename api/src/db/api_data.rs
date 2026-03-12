@@ -90,6 +90,7 @@ impl Db {
             let chain_type: ChainType = row.try_get("chain_type")?;
             let chain_id: i32 = row.try_get("chain_id")?;
             let id = row.try_get("id")?;
+            let asset: Address = row.try_get("distributable_asset")?;
 
             match campaigns.entry((chain_type, chain_id, id)) {
                 Entry::Vacant(entry) => {
@@ -100,7 +101,7 @@ impl Db {
                         from: row.try_get("from")?,
                         to: row.try_get("to")?,
                         target: row.try_get("target")?,
-                        distributables: if let Some(asset) = row.try_get("distributable_asset")? {
+                        distributables: if !asset.is_zero() {
                             MeasurableDistributables::Rewards(vec![MeasurableReward {
                                 asset,
                                 amount: row.try_get("distributable_amount")?,

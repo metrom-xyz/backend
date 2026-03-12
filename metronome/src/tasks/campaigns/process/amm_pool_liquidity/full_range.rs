@@ -465,7 +465,7 @@ mod test {
             positions: [],
             points: None::<U256>,
             rewards: [{
-                token_address: Some(reward_token),
+                token_address: reward_token,
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
@@ -520,7 +520,7 @@ mod test {
             to,
             // 1 point
             distributables: vec![Distributable {
-                asset: None,
+                asset: Address::ZERO_B160,
                 amount: "10000000000000000000".parse().unwrap(),
                 remaining: "10000000000000000000".parse().unwrap(),
             }],
@@ -613,7 +613,7 @@ mod test {
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
         let reward = Distributable {
-            asset: Some(reward_token),
+            asset: reward_token,
             amount: reward_amount,
             remaining: reward_amount,
         };
@@ -748,7 +748,7 @@ mod test {
             to,
             // 1 point
             distributables: vec![Distributable {
-                asset: None,
+                asset: Address::ZERO_B160,
                 amount: "10000000000000000000".parse().unwrap(),
                 remaining: "10000000000000000000".parse().unwrap(),
             }],
@@ -872,7 +872,7 @@ mod test {
             .unwrap();
         let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_1 = Distributable {
-            asset: Some(reward_token_1),
+            asset: reward_token_1,
             amount: reward_amount_1,
             remaining: reward_amount_1,
         };
@@ -882,7 +882,7 @@ mod test {
             .unwrap();
         let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
         let reward_2 = Distributable {
-            asset: Some(reward_token_2),
+            asset: reward_token_2,
             amount: reward_amount_2,
             remaining: reward_amount_2,
         };
@@ -1036,7 +1036,7 @@ mod test {
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
         let reward = Distributable {
-            asset: Some(reward_token),
+            asset: reward_token,
             amount: reward_amount,
             remaining: reward_amount,
         };
@@ -1190,7 +1190,7 @@ mod test {
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
         let reward = Distributable {
-            asset: Some(reward_token),
+            asset: reward_token,
             amount: reward_amount,
             remaining: reward_amount,
         };
@@ -1353,7 +1353,7 @@ mod test {
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
         let reward = Distributable {
-            asset: Some(reward_token),
+            asset: reward_token,
             amount: reward_amount,
             remaining: reward_amount,
         };
@@ -1499,7 +1499,7 @@ mod test {
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
         let reward = Distributable {
-            asset: Some(reward_token),
+            asset: reward_token,
             amount: reward_amount,
             remaining: reward_amount,
         };
@@ -1664,7 +1664,7 @@ mod test {
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
         let reward = Distributable {
-            asset: Some(reward_token),
+            asset: reward_token,
             amount: reward_amount,
             remaining: reward_amount,
         };
@@ -1813,7 +1813,7 @@ mod test {
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
         let reward = Distributable {
-            asset: Some(reward_token),
+            asset: reward_token,
             amount: reward_amount,
             remaining: reward_amount,
         };
@@ -1962,7 +1962,7 @@ mod test {
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
         let reward = Distributable {
-            asset: Some(reward_token),
+            asset: reward_token,
             amount: reward_amount,
             remaining: reward_amount,
         };
@@ -2117,7 +2117,7 @@ mod test {
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
         let reward = Distributable {
-            asset: Some(reward_token),
+            asset: reward_token,
             amount: reward_amount,
             remaining: reward_amount,
         };
@@ -2266,7 +2266,7 @@ mod test {
             .unwrap();
         let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_1 = Distributable {
-            asset: Some(reward_token_1),
+            asset: reward_token_1,
             amount: reward_amount_1,
             remaining: reward_amount_1,
         };
@@ -2276,7 +2276,7 @@ mod test {
             .unwrap();
         let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
         let reward_2 = Distributable {
-            asset: Some(reward_token_2),
+            asset: reward_token_2,
             amount: reward_amount_2,
             remaining: reward_amount_2,
         };
@@ -2449,7 +2449,7 @@ mod test {
             .unwrap();
         let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_1 = Distributable {
-            asset: Some(reward_token_1),
+            asset: reward_token_1,
             amount: reward_amount_1,
             remaining: reward_amount_1,
         };
@@ -2459,7 +2459,7 @@ mod test {
             .unwrap();
         let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
         let reward_2 = Distributable {
-            asset: Some(reward_token_2),
+            asset: reward_token_2,
             amount: reward_amount_2,
             remaining: reward_amount_2,
         };
@@ -2663,7 +2663,7 @@ mod test {
             .unwrap();
         let reward_amount_1 = "10000000000000000000".parse::<U256>().unwrap(); // 1 ether
         let reward_1 = Distributable {
-            asset: Some(reward_token_1),
+            asset: reward_token_1,
             amount: reward_amount_1,
             remaining: reward_amount_1,
         };
@@ -2673,7 +2673,7 @@ mod test {
             .unwrap();
         let reward_amount_2 = "2000000".parse::<U256>().unwrap(); // 1 ether
         let reward_2 = Distributable {
-            asset: Some(reward_token_2),
+            asset: reward_token_2,
             amount: reward_amount_2,
             remaining: reward_amount_2,
         };
@@ -2846,7 +2846,7 @@ mod test {
             .unwrap();
         let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_1 = Distributable {
-            asset: Some(reward_token_1),
+            asset: reward_token_1,
             amount: reward_amount_1,
             remaining: reward_amount_1,
         };
@@ -2856,7 +2856,7 @@ mod test {
             .unwrap();
         let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
         let reward_2 = Distributable {
-            asset: Some(reward_token_2),
+            asset: reward_token_2,
             amount: reward_amount_2,
             remaining: reward_amount_2,
         };
@@ -3066,7 +3066,7 @@ mod test {
             .unwrap();
         let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_1 = Distributable {
-            asset: Some(reward_token_1),
+            asset: reward_token_1,
             amount: reward_amount_1,
             remaining: reward_amount_1,
         };
@@ -3076,7 +3076,7 @@ mod test {
             .unwrap();
         let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
         let reward_2 = Distributable {
-            asset: Some(reward_token_2),
+            asset: reward_token_2,
             amount: reward_amount_2,
             remaining: reward_amount_2,
         };
@@ -3255,7 +3255,7 @@ mod test {
             .unwrap();
         let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_1 = Distributable {
-            asset: Some(reward_token_1),
+            asset: reward_token_1,
             amount: reward_amount_1,
             remaining: reward_amount_1,
         };
@@ -3265,7 +3265,7 @@ mod test {
             .unwrap();
         let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
         let reward_2 = Distributable {
-            asset: Some(reward_token_2),
+            asset: reward_token_2,
             amount: reward_amount_2,
             remaining: reward_amount_2,
         };
@@ -3443,7 +3443,7 @@ mod test {
             .unwrap();
         let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_1 = Distributable {
-            asset: Some(reward_token_1),
+            asset: reward_token_1,
             amount: reward_amount_1,
             remaining: reward_amount_1,
         };
@@ -3453,7 +3453,7 @@ mod test {
             .unwrap();
         let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
         let reward_2 = Distributable {
-            asset: Some(reward_token_2),
+            asset: reward_token_2,
             amount: reward_amount_2,
             remaining: reward_amount_2,
         };
@@ -3635,7 +3635,7 @@ mod test {
             .unwrap();
         let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_1 = Distributable {
-            asset: Some(reward_token_1),
+            asset: reward_token_1,
             amount: reward_amount_1,
             remaining: reward_amount_1,
         };
@@ -3645,7 +3645,7 @@ mod test {
             .unwrap();
         let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
         let reward_2 = Distributable {
-            asset: Some(reward_token_2),
+            asset: reward_token_2,
             amount: reward_amount_2,
             remaining: reward_amount_2,
         };

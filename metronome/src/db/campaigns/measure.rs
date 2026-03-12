@@ -28,13 +28,13 @@ impl Db {
                     JOIN distributables d ON c.chain_type = d.chain_type
                         AND c.chain_id = d.chain_id
                         AND c.id = d.campaign_id
-                        AND d.asset IS NOT NULL
                     JOIN specifications s ON c.chain_type = s.chain_type
                         AND c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
                     AND c.valid = TRUE
+                    AND d.asset != '\\x0000000000000000000000000000000000000000'
                     AND c.from <= $3
                     AND s.body->'distribution'->>'type' = 'kpi'
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)",

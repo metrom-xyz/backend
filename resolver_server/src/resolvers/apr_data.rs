@@ -113,8 +113,8 @@ impl AprDataResolver {
         let mut selectors = ResolverSelectors::default();
         for selector in unresolved_apr_data.values() {
             for distributable in &selector.distributables {
-                if let Some(asset) = distributable.asset {
-                    selectors.priced_tokens.insert(asset);
+                if !distributable.asset.is_zero() {
+                    selectors.priced_tokens.insert(distributable.asset);
                 }
             }
 
@@ -585,7 +585,7 @@ impl AprDataResolver {
             let full_duration_days = full_duration_seconds / F64_SECONDS_IN_DAY;
 
             if let Some(distributable) = selector.distributables.first()
-                && distributable.asset.is_none()
+                && distributable.asset.is_zero()
             {
                 // points campaign
 
@@ -631,7 +631,7 @@ impl AprDataResolver {
 
                 let mut distributable_usd_prices = HashMap::new();
                 for distributable in selector.distributables {
-                    let asset = distributable.asset.unwrap();
+                    let asset = distributable.asset;
                     let resolved_reward = match get_nested!(priced_tokens, asset) {
                         Some(resolved) => resolved,
                         None => {

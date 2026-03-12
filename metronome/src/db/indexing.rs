@@ -93,7 +93,7 @@ impl Db {
         #[derive(Default)]
         struct InsertDistributablesParams {
             pub campaign_ids: Vec<B256>,
-            pub assets: Vec<Option<Address>>,
+            pub assets: Vec<Address>,
             pub amounts: Vec<U256>,
         }
 

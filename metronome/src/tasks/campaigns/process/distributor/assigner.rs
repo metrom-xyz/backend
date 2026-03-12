@@ -59,7 +59,11 @@ impl Assigner {
             }
 
             assignables.push(Assignable {
-                asset: distributable.asset,
+                asset: if distributable.asset.is_zero() {
+                    None
+                } else {
+                    Some(distributable.asset)
+                },
                 amount: distributable_amount,
                 allocated,
             });

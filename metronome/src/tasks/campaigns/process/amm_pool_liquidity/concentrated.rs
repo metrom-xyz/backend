@@ -585,7 +585,7 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(reward_token_address),
+                    token_address: reward_token_address,
                     amount: "10000000000000000000".parse().unwrap()
                 }
             ],
@@ -717,7 +717,7 @@ mod test {
             tokenized_vault_positions: [],
             points: None::<U256>,
             rewards: [{
-                token_address: Some(reward_token),
+                token_address: reward_token,
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
@@ -799,7 +799,7 @@ mod test {
             tokenized_vault_positions: [],
             points: Some("10000000000000000000".parse::<U256>().unwrap()),
             rewards: [{
-                token_address: Some(reward_token),
+                token_address: reward_token,
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
@@ -882,11 +882,11 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(first_reward_token),
+                    token_address: first_reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 },
                 {
-                    token_address: Some(second_reward_token),
+                    token_address: second_reward_token,
                     amount: "2000000".parse().unwrap()
                 }
             ],
@@ -994,7 +994,7 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(reward_token),
+                    token_address: reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 }
             ],
@@ -1092,7 +1092,7 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(reward_token),
+                    token_address: reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 }
             ],
@@ -1195,7 +1195,7 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(reward_token),
+                    token_address: reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 }
             ],
@@ -1293,7 +1293,7 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(reward_token),
+                    token_address: reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 }
             ],
@@ -1397,7 +1397,7 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(reward_token),
+                    token_address: reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 }
             ],
@@ -1491,7 +1491,7 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(reward_token),
+                    token_address: reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 }
             ],
@@ -1590,7 +1590,7 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(reward_token),
+                    token_address: reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 }
             ],
@@ -1689,7 +1689,7 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(reward_token),
+                    token_address: reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 }
             ],
@@ -1789,11 +1789,11 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(first_reward_token),
+                    token_address: first_reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 },
                 {
-                    token_address: Some(second_reward_token),
+                    token_address: second_reward_token,
                     amount: "2000000".parse().unwrap()
                 }
             ],
@@ -1903,11 +1903,11 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(first_reward_token),
+                    token_address: first_reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 },
                 {
-                    token_address: Some(second_reward_token),
+                    token_address: second_reward_token,
                     amount: "2000000".parse().unwrap()
                 }
             ],
@@ -2027,11 +2027,11 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(first_reward_token),
+                    token_address: first_reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 },
                 {
-                    token_address: Some(second_reward_token),
+                    token_address: second_reward_token,
                     amount: "2000000".parse().unwrap()
                 }
             ],
@@ -2141,11 +2141,11 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(first_reward_token),
+                    token_address: first_reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 },
                 {
-                    token_address: Some(second_reward_token),
+                    token_address: second_reward_token,
                     amount: "2000000".parse().unwrap()
                 }
             ],
@@ -2265,11 +2265,11 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(first_reward_token),
+                    token_address: first_reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 },
                 {
-                    token_address: Some(second_reward_token),
+                    token_address: second_reward_token,
                     amount: "2000000".parse().unwrap()
                 }
             ],
@@ -2371,11 +2371,11 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(first_reward_token),
+                    token_address: first_reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 },
                 {
-                    token_address: Some(second_reward_token),
+                    token_address: second_reward_token,
                     amount: "2000000".parse().unwrap()
                 }
             ],
@@ -2477,11 +2477,11 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(first_reward_token),
+                    token_address: first_reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 },
                 {
-                    token_address: Some(second_reward_token),
+                    token_address: second_reward_token,
                     amount: "2000000".parse().unwrap()
                 }
             ],
@@ -2593,11 +2593,11 @@ mod test {
             points: None::<U256>,
             rewards: [
                 {
-                    token_address: Some(first_reward_token),
+                    token_address: first_reward_token,
                     amount: "10000000000000000000".parse().unwrap()
                 },
                 {
-                    token_address: Some(second_reward_token),
+                    token_address: second_reward_token,
                     amount: "2000000".parse().unwrap()
                 }
             ],
@@ -2726,7 +2726,7 @@ mod test {
             tokenized_vault_positions: [],
             points: None::<U256>,
             rewards: [{
-                token_address: Some(reward_token),
+                token_address: reward_token,
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
@@ -2814,7 +2814,7 @@ mod test {
             tokenized_vault_positions: [],
             points: None::<U256>,
             rewards: [{
-                token_address: Some(reward_token),
+                token_address: reward_token,
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
@@ -2902,7 +2902,7 @@ mod test {
             tokenized_vault_positions: [],
             points: None::<U256>,
             rewards: [{
-                token_address: Some(reward_token),
+                token_address: reward_token,
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
@@ -3005,7 +3005,7 @@ mod test {
             tokenized_vault_positions: [],
             points: None::<U256>,
             rewards: [{
-                token_address: Some(reward_token),
+                token_address: reward_token,
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
@@ -3087,7 +3087,7 @@ mod test {
             tokenized_vault_positions: [],
             points: None::<U256>,
             rewards: [{
-                token_address: Some(reward_token),
+                token_address: reward_token,
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
@@ -3185,7 +3185,7 @@ mod test {
             ],
             points: None::<U256>,
             rewards: [{
-                token_address: Some(reward_token),
+                token_address: reward_token,
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
@@ -3264,7 +3264,7 @@ mod test {
             tokenized_vault_positions: [],
             points: None::<U256>,
             rewards: [{
-                token_address: Some(reward_token),
+                token_address: reward_token,
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
@@ -3356,7 +3356,7 @@ mod test {
             tokenized_vault_positions: [],
             points: None::<U256>,
             rewards: [{
-                token_address: Some(reward_token),
+                token_address: reward_token,
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
@@ -3449,7 +3449,7 @@ mod test {
             tokenized_vault_positions: [],
             points: None::<U256>,
             rewards: [{
-                token_address: Some(reward_token),
+                token_address: reward_token,
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,

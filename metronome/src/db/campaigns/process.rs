@@ -71,8 +71,8 @@ impl Db {
             let id = row.try_get("id")?;
 
             let distributable = Distributable {
-                amount: row.try_get("distributable_amount")?,
                 asset: row.try_get("distributable_asset")?,
+                amount: row.try_get("distributable_amount")?,
                 remaining: row.try_get("distributable_remaining")?,
             };
 
@@ -103,9 +103,9 @@ impl Db {
                     // returned from the database (due to the join with the distributables table).
                     // That's why we throw if an address is present in the distributable, as that
                     // indicates a rewards distributable, which we don't expect here.
-                    distributable.asset.with_context(|| {
-                        format!("Multiple rows returned for points campaign with id {id}")
-                    })?;
+                    if distributable.asset.is_zero() {
+                        anyhow::bail!("Multiple rows returned for points campaign with id {id}")
+                    }
                     entry.into_mut().campaign.distributables.push(distributable);
                 }
             };
@@ -245,7 +245,7 @@ impl Db {
 
         #[derive(Default)]
         struct UpdateDistributablesParams {
-            pub assets: Vec<Option<Address>>,
+            pub assets: Vec<Address>,
             pub remainings: Vec<U256>,
         }
 

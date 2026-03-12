@@ -731,7 +731,8 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
             .unwrap_or(true);
 
         if is_new {
-            let distributables = if let Some(asset) = row.try_get("distributable_asset")? {
+            let asset: Address = row.try_get("distributable_asset")?;
+            let distributables = if !asset.is_zero() {
                 Some(Distributables::Rewards(Rewards {
                     daily_usd: row.try_get("daily_usd_rewards")?,
                     assets: vec![Reward {

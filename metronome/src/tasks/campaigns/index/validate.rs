@@ -103,7 +103,7 @@ pub async fn validate(
             points: indexed_campaign
                 .distributables
                 .first()
-                .is_some_and(|distributable| distributable.asset.is_none()),
+                .is_some_and(|distributable| distributable.asset.is_zero()),
         },
         target: Some(target),
         distributables: indexed_campaign.distributables,
@@ -126,7 +126,7 @@ fn mark_indexed_campaign_invalid(campaign: RawIndexedCampaign) -> IndexingBundle
             points: campaign
                 .distributables
                 .first()
-                .is_some_and(|distributable| distributable.asset.is_none()),
+                .is_some_and(|distributable| distributable.asset.is_zero()),
         },
         target: None,
         distributables: campaign.distributables,

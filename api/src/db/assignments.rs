@@ -87,7 +87,7 @@ impl Db {
                 "SELECT
                     c.updated_at,
                     c.snapshotted_at,
-                    BOOL_OR(d.asset IS NULL) AS points
+                    BOOL_OR(d.asset = '\\x0000000000000000000000000000000000000000'::BYTEA) AS points
                 FROM campaigns c
                     JOIN distributables d
                         ON c.chain_type = d.chain_type
@@ -165,7 +165,7 @@ impl Db {
                                 AND c.campaign_id = tr.campaign_id
                                 AND c.asset = tr.asset
                         WHERE c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
-                            AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'
+                            AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                     )
                     SELECT
                         rc.account,
@@ -241,7 +241,7 @@ impl Db {
                         WHERE chain_type = $1
                             AND chain_id = $2
                             AND campaign_id = $3
-                            AND asset IS NULL
+                            AND asset = '\\x0000000000000000000000000000000000000000'::BYTEA
                             AND account != '\\x0000000000000000000000000000000000000000'::BYTEA
                             AND account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                     ),
@@ -255,7 +255,7 @@ impl Db {
                         WHERE a.chain_type = $1
                             AND a.chain_id = $2
                             AND a.campaign_id = $3
-                            AND a.asset IS NULL
+                            AND asset = '\\x0000000000000000000000000000000000000000'::BYTEA
                             AND a.account != '\\x0000000000000000000000000000000000000000'::BYTEA
                             AND a.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                     )

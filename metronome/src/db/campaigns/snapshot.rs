@@ -43,7 +43,7 @@ impl Db {
                         AND c.id = d.campaign_id
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
-                    AND d.asset IS NOT NULL
+                    AND d.asset != '\\x0000000000000000000000000000000000000000'
                     AND (
                            (c.valid = TRUE AND c.updated_at IS NOT NULL AND (c.snapshotted_at IS NULL OR c.snapshotted_at < c.to))
                         OR (c.valid = FALSE AND c.snapshotted_at IS NULL)

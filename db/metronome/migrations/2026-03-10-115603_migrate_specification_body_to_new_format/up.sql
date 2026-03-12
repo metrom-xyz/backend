@@ -1,8 +1,8 @@
-UPDATE your_table
-SET specification = jsonb_set(
-        specification - 'kpi',
+UPDATE specifications
+SET body = jsonb_set(
+        body - 'kpi',
         '{distribution}',
-        jsonb_build_object('type', 'kpi') || (specification->'kpi')
+        jsonb_build_object('type', 'kpi') || (body->'kpi')
     )
-WHERE specification ? 'kpi'
-    AND NOT specification ? 'distribution';
+WHERE body ? 'kpi'
+    AND NOT body ? 'distribution';

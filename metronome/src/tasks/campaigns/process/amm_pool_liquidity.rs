@@ -231,7 +231,7 @@ mod test {
 
                 distributables: if let Some(points) = $points {
                     vec![metrom_commons::types::distributable::Distributable {
-                        asset: None,
+                        asset: Address::ZERO_B160,
                         amount: points,
                         remaining: points,
                     }]
@@ -436,7 +436,7 @@ mod test {
 
                 distributables: if let Some(points) = $points {
                     vec![metrom_commons::types::distributable::Distributable {
-                        asset: None,
+                        asset: Address::ZERO_B160,
                         amount: points,
                         remaining: points,
                     }]
@@ -534,7 +534,7 @@ mod test {
                 $(
                     assert!(
                         finalized.assignments.contains(&$crate::types::campaigns::Assignment {
-                            asset: None,
+                            asset: Address::ZERO_B160,
                             account: $points_assignment_account_assertion,
                             amount: $points_assignment_amount_assertion
                         })

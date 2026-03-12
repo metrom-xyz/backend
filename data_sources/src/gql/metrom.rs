@@ -480,7 +480,7 @@ impl MetromDataSource for MetromSubgraphClient {
                         .rewards
                         .into_iter()
                         .map(|reward| Distributable {
-                            asset: Some(reward.token.id.0),
+                            asset: reward.token.id.0,
                             amount: reward.amount.0,
                             remaining: reward.amount.0,
                         })
@@ -498,7 +498,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     data: new_campaign.data.0,
                     specification_hash: Some(new_campaign.specification_hash.0),
                     distributables: vec![Distributable {
-                        asset: None,
+                        asset: Address::ZERO_B160,
                         amount: new_campaign.points.0,
                         remaining: new_campaign.points.0,
                     }],

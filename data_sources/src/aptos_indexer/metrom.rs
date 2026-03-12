@@ -131,7 +131,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
                         data: data.into(),
                         specification_hash: row.try_get("specification_hash")?,
                         distributables: vec![Distributable {
-                            asset: Some(row.try_get("reward_token_address")?),
+                            asset: row.try_get("reward_token_address")?,
                             amount: row.try_get("reward_amount")?,
                             remaining: row.try_get("reward_amount")?,
                         }],
@@ -142,14 +142,14 @@ impl MetromDataSource for MetromAptosIndexerClient {
                     if campaign
                         .distributables
                         .first()
-                        .is_some_and(|distributable| distributable.asset.is_none())
+                        .is_some_and(|distributable| distributable.asset.is_zero())
                     {
                         anyhow::bail!(
                             "Tried to add a token reward to a points campaign with id {id}"
                         )
                     }
                     campaign.distributables.push(Distributable {
-                        asset: Some(row.try_get("reward_token_address")?),
+                        asset: row.try_get("reward_token_address")?,
                         amount: row.try_get("reward_amount")?,
                         remaining: row.try_get("reward_amount")?,
                     });
@@ -204,7 +204,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 data: data.into(),
                 specification_hash: row.try_get("specification_hash")?,
                 distributables: vec![Distributable {
-                    asset: None,
+                    asset: Address::ZERO_B160,
                     amount: row.try_get("points")?,
                     remaining: row.try_get("points")?,
                 }],

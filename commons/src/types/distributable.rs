@@ -5,7 +5,7 @@ use super::address::Address;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Distributable {
-    pub asset: Option<Address>,
+    pub asset: Address,
     pub amount: U256,
     pub remaining: U256,
 }

@@ -41,14 +41,14 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                     MeasurableDistributables::Rewards(ref rewards) => rewards
                         .iter()
                         .map(|reward| Distributable {
-                            asset: Some(reward.asset),
+                            asset: reward.asset,
                             amount: reward.amount,
                             remaining: reward.remaining,
                         })
                         .collect(),
                     MeasurableDistributables::FixedPoints(ref fixed_points) => {
                         vec![Distributable {
-                            asset: None,
+                            asset: Address::ZERO_B160,
                             amount: fixed_points.amount,
                             remaining: fixed_points.remaining,
                         }]

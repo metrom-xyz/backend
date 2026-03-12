@@ -159,11 +159,18 @@ async fn snapshot_campaign(
 
         let mut reimbursements = vec![];
         for distributable in &campaign.distributables {
+            if distributable.asset.is_zero() {
+                anyhow::bail!(
+                    "Trying to reimburse the owner of points campaign with id {}: this is an inconsistent state",
+                    campaign.id
+                )
+            }
+
             reimbursements.push(RewardAssignment {
-                    asset: distributable.asset.with_context(|| format!("Trying to reimburse the owner of points campaign with id {}: this is an inconsistent state", campaign.id))?,
-                    account: chain_type.zero_address(),
-                    amount: distributable.amount,
-                });
+                asset: distributable.asset,
+                account: chain_type.zero_address(),
+                amount: distributable.amount,
+            });
         }
 
         (campaign.created_at, reimbursements)
