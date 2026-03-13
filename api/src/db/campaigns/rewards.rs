@@ -124,35 +124,35 @@ impl Db {
             }
             RewardCampaignsOrderBy::Base(BaseCampaignsOrderBy::UsdTvl) => format!(
                 "CASE
-                    WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
-                    WHEN \"from\" > NOW() THEN 2
+                    WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN 1
+                    WHEN MIN(c.\"from\") > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                usd_tvl {order_direction} NULLS LAST,
-                \"from\" ASC NULLS LAST,
-                \"to\" DESC NULLS LAST,
+                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN lad_tvl.apr END {order_direction} NULLS LAST,
+                CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
+                CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
                 id DESC"
             ),
             RewardCampaignsOrderBy::Apr => format!(
                 "CASE
-                    WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
-                    WHEN \"from\" > NOW() THEN 2
+                    WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN 1
+                    WHEN MIN(c.\"from\") > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                apr {order_direction} NULLS LAST,
-                \"from\" ASC NULLS LAST,
-                \"to\" DESC NULLS LAST,
+                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN lad_rewards.apr) END {order_direction} NULLS LAST,
+                CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
+                CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
                 id DESC"
             ),
             RewardCampaignsOrderBy::DailyUsdRewards => format!(
                 "CASE
-                    WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
-                    WHEN \"from\" > NOW() THEN 2
+                    WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN 1
+                    WHEN MIN(c.\"from\") > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                daily_usd_rewards {order_direction} NULLS LAST,
-                \"from\" ASC NULLS LAST,
-                \"to\" DESC NULLS LAST,
+                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN lad_rewards.daily_usd_rewards END {order_direction} NULLS LAST,
+                CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
+                CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
                 id DESC"
             ),
         };
