@@ -481,7 +481,6 @@ impl Db {
                         SELECT
                             d.chain_type,
                             d.chain_id,
-                            d.campaign_id,
                             d.asset,
                             SUM(d.amount) AS amount,
                             SUM(d.remaining) AS remaining
