@@ -155,8 +155,7 @@ impl Db {
             ),
         };
 
-        let limit = page_size;
-        let offset = page_index * page_size;
+        let limit = page_size * (page_index + 1);
 
         let data_query = format!(
             "WITH campaigns_page AS (
@@ -208,7 +207,6 @@ impl Db {
                     lad_tvl.usd_tvl
                 ORDER BY {order_clause}
                 LIMIT {limit}
-                OFFSET {offset}
             )
             SELECT
                 c.chain_type,

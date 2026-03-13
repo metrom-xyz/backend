@@ -438,7 +438,6 @@ impl Db {
                             WHERE ad.chain_type = c.chain_type
                                 AND ad.chain_id = c.chain_id
                                 AND ad.campaign_id = c.id
-                                AND c.\"to\" < NOW()
                             ORDER BY ad.inserted_at DESC
                             LIMIT 1
                         ) lad_rewards ON TRUE
