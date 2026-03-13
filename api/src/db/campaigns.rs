@@ -609,10 +609,10 @@ impl Db {
                         WHEN c.\"from\" > NOW() THEN 2
                         ELSE 3
                     END ASC,
-                    CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN SUM(lad.apr) END DESC NULLS LAST,
+                    CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.apr END DESC NULLS LAST,
                     CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
                     CASE WHEN c.\"to\" < NOW() THEN c.\"to\" END DESC NULLS LAST,
-                    id DESC",
+                    c.id DESC",
                 &params,
             )
         )?;

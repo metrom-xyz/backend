@@ -172,8 +172,8 @@ impl Db {
                     MIN(c.created_at) AS created_at,
                     MIN(c.updated_at) AS updated_at,
                     MIN(c.snapshotted_at) AS snapshotted_at,
-                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.apr) END AS apr,
-                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.daily_usd_rewards) END AS daily_usd_rewards,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.apr) FILTER (WHERE c.\"to\" >= NOW()) END AS apr,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.daily_usd_rewards) FILTER (WHERE c.\"to\" >= NOW()) END AS daily_usd_rewards,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lad_tvl.usd_tvl END AS usd_tvl,
                     COUNT(DISTINCT c.id) AS items_amount,
                     BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
@@ -190,7 +190,6 @@ impl Db {
                         WHERE ad.chain_type = c.chain_type
                             AND ad.chain_id = c.chain_id
                             AND ad.campaign_id = c.id
-                            AND c.\"to\" < NOW()
                         ORDER BY ad.inserted_at DESC
                         LIMIT 1
                     ) lad_rewards ON TRUE
