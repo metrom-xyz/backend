@@ -433,12 +433,13 @@ impl Db {
                             AND c.id = t.campaign_id
                         JOIN group_key_of_campaign gkoc ON t.group_key = gkoc.group_key
                         LEFT JOIN LATERAL (
-                            SELECT apr, usd_tvl, daily_usd_rewards
-                            FROM api_data
-                            WHERE chain_type = c.chain_type
-                                AND chain_id = c.chain_id
-                                AND campaign_id = c.id
-                            ORDER BY inserted_at DESC
+                            SELECT ad.apr, ad.usd_tvl, ad.daily_usd_rewards
+                            FROM api_data ad
+                                JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
+                                    AND ad.chain_id = ct.chain_id
+                                    AND ad.campaign_id = ct.campaign_id
+                            WHERE ct.group_key = t.group_key
+                            ORDER BY ad.inserted_at DESC
                             LIMIT 1
                         ) lad ON TRUE
                         LEFT JOIN specifications s ON s.chain_type = c.chain_type
@@ -549,12 +550,13 @@ impl Db {
                         AND c.chain_id = d.chain_id
                         AND c.id = d.campaign_id
                     LEFT JOIN LATERAL (
-                        SELECT apr, usd_tvl, daily_usd_rewards
-                        FROM api_data
-                        WHERE chain_type = c.chain_type
-                            AND chain_id = c.chain_id
-                            AND campaign_id = c.id
-                        ORDER BY inserted_at DESC
+                        SELECT ad.apr, ad.usd_tvl, ad.daily_usd_rewards
+                        FROM api_data ad
+                            JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
+                                AND ad.chain_id = ct.chain_id
+                                AND ad.campaign_id = ct.campaign_id
+                        WHERE ct.group_key = t.group_key
+                        ORDER BY ad.inserted_at DESC
                         LIMIT 1
                     ) lad ON TRUE
                     LEFT JOIN LATERAL (

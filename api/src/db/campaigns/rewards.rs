@@ -99,20 +99,20 @@ impl Db {
                         AND c.chain_id = t.chain_id
                         AND c.id = t.campaign_id
                     LEFT JOIN LATERAL (
-                        SELECT apr, usd_tvl, daily_usd_rewards
-                        FROM api_data
-                        WHERE chain_type = c.chain_type
-                            AND chain_id = c.chain_id
-                            AND campaign_id = c.id
-                        ORDER BY inserted_at DESC
+                        SELECT ad.apr, ad.usd_tvl, ad.daily_usd_rewards
+                        FROM api_data ad
+                            JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
+                                AND ad.chain_id = ct.chain_id
+                                AND ad.campaign_id = ct.campaign_id
+                        WHERE ct.group_key = t.group_key
+                        ORDER BY ad.inserted_at DESC
                         LIMIT 1
                     ) lad ON TRUE
                 WHERE {where_clause}
                 GROUP BY
                     c.chain_type,
                     c.chain_id,
-                    t.group_key,
-                    lad.usd_tvl
+                    t.group_key
             ) g"
         );
 
@@ -184,20 +184,20 @@ impl Db {
                         AND c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
                     LEFT JOIN LATERAL (
-                        SELECT apr, usd_tvl, daily_usd_rewards
-                        FROM api_data
-                        WHERE chain_type = c.chain_type
-                            AND chain_id = c.chain_id
-                            AND campaign_id = c.id
-                        ORDER BY inserted_at DESC
+                        SELECT ad.apr, ad.usd_tvl, ad.daily_usd_rewards
+                        FROM api_data ad
+                            JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
+                                AND ad.chain_id = ct.chain_id
+                                AND ad.campaign_id = ct.campaign_id
+                        WHERE ct.group_key = t.group_key
+                        ORDER BY ad.inserted_at DESC
                         LIMIT 1
                     ) lad ON TRUE
                 WHERE {where_clause}
                 GROUP BY
                     c.chain_type,
                     c.chain_id,
-                    t.group_key,
-                    lad.usd_tvl
+                    t.group_key
                 ORDER BY {order_clause}
                 LIMIT {limit}
                 OFFSET {offset}
