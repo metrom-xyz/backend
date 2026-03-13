@@ -99,15 +99,14 @@ impl Db {
                         AND c.chain_id = t.chain_id
                         AND c.id = t.campaign_id
                     LEFT JOIN LATERAL (
-                        SELECT ad.apr, ad.usd_tvl, ad.daily_usd_rewards
-                        FROM api_data ad
-                            JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
+                        SELECT ad.usd_tvl
+                            FROM api_data ad JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
                                 AND ad.chain_id = ct.chain_id
                                 AND ad.campaign_id = ct.campaign_id
                         WHERE ct.group_key = t.group_key
                         ORDER BY ad.inserted_at DESC
                         LIMIT 1
-                    ) lad ON TRUE
+                    ) lad_tvl ON TRUE
                 WHERE {where_clause}
                 GROUP BY
                     c.chain_type,
