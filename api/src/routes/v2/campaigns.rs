@@ -297,7 +297,7 @@ pub struct ProcessedCampaign {
     specification: Option<AugmentedSpecification>,
     #[serde(skip_serializing_if = "Option::is_none")]
     /// If this represents a campaign group, it tells the amount of items in it
-    items_amount: Option<i64>,
+    opportunities_amount: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     /// If this represents a campaign group, it tells whether a KPI is present
     /// in at least one of the grouped campaigns or not
@@ -547,7 +547,7 @@ pub async fn process_campaigns(
             snapshotted_at: snapshotted_at.map(|time| time.and_utc()),
             target: process_target(chain_type, chain_id, campaign.target, &tokens, &amm_pools)?,
             specification: campaign.specification,
-            items_amount: campaign.items_amount,
+            opportunities_amount: campaign.opportunities_amount,
             has_kpi: campaign.has_kpi,
             distributables,
             apr: campaign.apr,

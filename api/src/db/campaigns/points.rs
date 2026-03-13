@@ -193,7 +193,7 @@ impl Db {
                 NULL::DOUBLE PRECISION AS apr,
                 NULL::DOUBLE PRECISION AS kpi_measurement,
                 NULL::INT AS distinct_accounts_with_claims,
-                NULL::INTEGER AS items_amount,
+                NULL::INTEGER AS opportunities_amount,
                 NULL::BOOL AS has_kpi
             FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type

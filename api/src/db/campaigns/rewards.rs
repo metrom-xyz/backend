@@ -173,7 +173,7 @@ impl Db {
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.apr) FILTER (WHERE c.\"to\" >= NOW()) END AS apr,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.daily_usd_rewards) FILTER (WHERE c.\"to\" >= NOW()) END AS daily_usd_rewards,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lad_tvl.usd_tvl END AS usd_tvl,
-                    COUNT(DISTINCT c.id) AS items_amount,
+                    COUNT(DISTINCT c.id) FILTER (WHERE c.\"to\" >= NOW()) AS opportunities_amount,
                     BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
                 FROM campaigns c
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
@@ -227,7 +227,7 @@ impl Db {
                 c.apr,
                 c.usd_tvl,
                 c.daily_usd_rewards,
-                c.items_amount,
+                c.opportunities_amount,
                 c.has_kpi,
                 NULL::DOUBLE PRECISION AS daily_points_per_1k,
                 NULL::DOUBLE PRECISION AS kpi_measurement,

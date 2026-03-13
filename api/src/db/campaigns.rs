@@ -215,7 +215,7 @@ pub struct Campaign {
     pub usd_tvl: Option<f64>,
     pub accounts_incentivized: Option<i32>,
     pub specification: Option<AugmentedSpecification>,
-    pub items_amount: Option<i64>,
+    pub opportunities_amount: Option<i64>,
     pub has_kpi: Option<bool>,
     pub items: Option<Vec<ItemCampaign>>,
 }
@@ -425,7 +425,7 @@ impl Db {
                         CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.apr) FILTER (WHERE c.\"to\" >= NOW()) END AS apr,
                         CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.daily_usd_rewards) FILTER (WHERE c.\"to\" >= NOW()) END AS daily_usd_rewards,
                         CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lad_tvl.usd_tvl END AS usd_tvl,
-                        COUNT(DISTINCT c.id) AS items_amount,
+                        COUNT(DISTINCT c.id) FILTER (WHERE c.\"to\" >= NOW()) AS opportunities_amount,
                         BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
                     FROM campaigns c
                         JOIN campaign_targets t ON c.chain_type = t.chain_type
@@ -480,7 +480,7 @@ impl Db {
                     c.apr,
                     c.usd_tvl,
                     c.daily_usd_rewards,
-                    c.items_amount,
+                    c.opportunities_amount,
                     c.has_kpi,
                     NULL::DOUBLE PRECISION AS daily_points_per_1k,
                     NULL::DOUBLE PRECISION AS kpi_measurement,
@@ -823,7 +823,7 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                     ),
                 }),
                 accounts_incentivized: row.try_get("distinct_accounts_with_claims")?,
-                items_amount: row.try_get("items_amount")?,
+                opportunities_amount: row.try_get("opportunities_amount")?,
                 has_kpi: row.try_get("has_kpi")?,
                 items: None,
             });
@@ -1095,7 +1095,7 @@ pub fn sorted_points_distributor_campaigns_from_rows(
                     }),
             }),
             accounts_incentivized: None,
-            items_amount: None,
+            opportunities_amount: None,
             has_kpi: None,
             items: None,
         });
