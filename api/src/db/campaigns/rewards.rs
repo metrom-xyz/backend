@@ -112,7 +112,8 @@ impl Db {
                 GROUP BY
                     c.chain_type,
                     c.chain_id,
-                    t.group_key
+                    t.group_key,
+                    lad.usd_tvl
             ) g"
         );
 
@@ -197,7 +198,8 @@ impl Db {
                 GROUP BY
                     c.chain_type,
                     c.chain_id,
-                    t.group_key
+                    t.group_key,
+                    lad.usd_tvl
                 ORDER BY {order_clause}
                 LIMIT {limit}
                 OFFSET {offset}
