@@ -112,8 +112,7 @@ impl Db {
                 GROUP BY
                     c.chain_type,
                     c.chain_id,
-                    t.group_key,
-                    lad.usd_tvl
+                    t.group_key
             ) g"
         );
 
