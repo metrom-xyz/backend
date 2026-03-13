@@ -139,7 +139,7 @@ impl Db {
                     WHEN MIN(c.\"from\") > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN lad_rewards.apr) END {order_direction} NULLS LAST,
+                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN SUM(lad_rewards.apr) END {order_direction} NULLS LAST,
                 CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
                 CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
                 id DESC"
@@ -150,7 +150,7 @@ impl Db {
                     WHEN MIN(c.\"from\") > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN lad_rewards.daily_usd_rewards END {order_direction} NULLS LAST,
+                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN SUM(lad_rewards.daily_usd_rewards) END {order_direction} NULLS LAST,
                 CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
                 CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
                 id DESC"
