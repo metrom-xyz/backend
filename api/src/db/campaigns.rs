@@ -486,22 +486,23 @@ impl Db {
                             SUM(d.amount) AS amount,
                             SUM(d.remaining) AS remaining
                         FROM distributables d
-                        JOIN campaign_targets ct ON d.chain_type = ct.chain_type
-                            AND d.chain_id = ct.chain_id
-                            AND d.campaign_id = ct.campaign_id
+                            JOIN campaign_targets ct ON d.chain_type = ct.chain_type
+                                AND d.chain_id = ct.chain_id
+                                AND d.campaign_id = ct.campaign_id
                         WHERE ct.group_key = c.group_key
                         GROUP BY
                             d.chain_type,
                             d.chain_id,
-                            d.campaign_id,
                             d.asset
                     ) d ON TRUE
                     LEFT JOIN LATERAL (
                         SELECT usd_price
                         FROM distributable_usd_prices dup
-                        WHERE dup.chain_type = d.chain_type
-                            AND dup.chain_id = d.chain_id
-                            AND dup.campaign_id = d.campaign_id
+                        JOIN campaign_targets ct
+                            ON dup.chain_type = ct.chain_type
+                            AND dup.chain_id = ct.chain_id
+                            AND dup.campaign_id = ct.campaign_id
+                        WHERE ct.group_key = c.group_key
                             AND dup.asset = d.asset
                         ORDER BY inserted_at DESC
                         LIMIT 1
