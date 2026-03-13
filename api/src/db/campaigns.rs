@@ -432,12 +432,13 @@ impl Db {
                             AND c.chain_id = t.chain_id
                             AND c.id = t.campaign_id
                         JOIN group_key_of_campaign gkoc ON t.group_key = gkoc.group_key
-                            LEFT JOIN LATERAL (
+                        LEFT JOIN LATERAL (
                             SELECT ad.apr, ad.daily_usd_rewards
                                 FROM api_data ad
                             WHERE ad.chain_type = c.chain_type
                                 AND ad.chain_id = c.chain_id
                                 AND ad.campaign_id = c.id
+                                AND c.\"to\" < NOW()
                             ORDER BY ad.inserted_at DESC
                             LIMIT 1
                         ) lad_rewards ON TRUE
@@ -601,7 +602,17 @@ impl Db {
                             AND c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
                             AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                         GROUP BY c.campaign_id
-                    ) dawc ON dawc.campaign_id = c.id",
+                    ) dawc ON dawc.campaign_id = c.id
+                ORDER BY
+                    CASE
+                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
+                        WHEN c.\"from\" > NOW() THEN 2
+                        ELSE 3
+                    END ASC,
+                    CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN SUM(lad.apr) END DESC NULLS LAST,
+                    CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
+                    CASE WHEN c.\"to\" < NOW() THEN c.\"to\" END DESC NULLS LAST,
+                    id DESC",
                 &params,
             )
         )?;

@@ -128,7 +128,7 @@ impl Db {
                     WHEN MIN(c.\"from\") > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN lad_tvl.apr END {order_direction} NULLS LAST,
+                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN lad_tvl.tvl END {order_direction} NULLS LAST,
                 CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
                 CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
                 id DESC"
@@ -190,6 +190,7 @@ impl Db {
                         WHERE ad.chain_type = c.chain_type
                             AND ad.chain_id = c.chain_id
                             AND ad.campaign_id = c.id
+                            AND c.\"to\" < NOW()
                         ORDER BY ad.inserted_at DESC
                         LIMIT 1
                     ) lad_rewards ON TRUE
