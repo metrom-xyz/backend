@@ -374,17 +374,32 @@ impl TurtleApiClient {
             return Ok(None);
         }
 
+        let to = if opportunity.deposit_disabled {
+            opportunity.created_at.naive_utc()
+        } else {
+            DateTime::from_timestamp(i32::MAX as i64, 0)
+                .unwrap()
+                .naive_utc()
+        };
+
+        let now = Utc::now().naive_local();
         let mut apr = None;
         let mut incentives = Vec::with_capacity(opportunity.incentives.len());
         for raw_incentive in opportunity.incentives {
-            if let Some(opp_apr) = raw_incentive.r#yield {
+            if to >= now
+                && let Some(opp_apr) = raw_incentive.r#yield
+            {
                 apr = Some(apr.unwrap_or(0.0) + opp_apr);
             }
             incentives.push(ProcessedTurtleIncentive {
                 id: raw_incentive.id,
                 name: raw_incentive.name,
                 icon_url: raw_incentive.icon_url,
-                apr: raw_incentive.r#yield,
+                apr: if to >= now {
+                    raw_incentive.r#yield
+                } else {
+                    None
+                },
             });
         }
 
@@ -393,13 +408,7 @@ impl TurtleApiClient {
             chain_id,
             id: format!("turtle-{}-{}", product_name, opportunity.id),
             from: opportunity.created_at.naive_utc(),
-            to: if opportunity.deposit_disabled {
-                opportunity.created_at.naive_utc()
-            } else {
-                DateTime::from_timestamp(i32::MAX as i64, 0)
-                    .unwrap()
-                    .naive_utc()
-            },
+            to,
             created_at: opportunity.created_at.naive_utc(),
             updated_at: Some(opportunity.updated_at.naive_utc()),
             snapshotted_at: None,
