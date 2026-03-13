@@ -422,26 +422,34 @@ impl Db {
                         MIN(c.created_at) AS created_at,
                         MIN(c.updated_at) AS updated_at,
                         MIN(c.snapshotted_at) AS snapshotted_at,
-                        CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.apr) END AS apr,
-                        CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.daily_usd_rewards) END AS daily_usd_rewards,
-                        CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
-                        COUNT(*) AS items_amount,
+                        CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.apr) END AS apr,
+                        CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.daily_usd_rewards) END AS daily_usd_rewards,
+                        CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lad_tvl.usd_tvl END AS usd_tvl,
+                        COUNT(DISTINCT c.id) AS items_amount,
                         BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
                     FROM campaigns c
                         JOIN campaign_targets t ON c.chain_type = t.chain_type
                             AND c.chain_id = t.chain_id
                             AND c.id = t.campaign_id
                         JOIN group_key_of_campaign gkoc ON t.group_key = gkoc.group_key
+                            LEFT JOIN LATERAL (
+                            SELECT ad.apr, ad.daily_usd_rewards
+                                FROM api_data ad
+                            WHERE ad.chain_type = c.chain_type
+                                AND ad.chain_id = c.chain_id
+                                AND ad.campaign_id = c.id
+                            ORDER BY ad.inserted_at DESC
+                            LIMIT 1
+                        ) lad_rewards ON TRUE
                         LEFT JOIN LATERAL (
-                            SELECT ad.apr, ad.usd_tvl, ad.daily_usd_rewards
-                            FROM api_data ad
-                                JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
+                            SELECT ad.usd_tvl
+                                FROM api_data ad JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
                                     AND ad.chain_id = ct.chain_id
                                     AND ad.campaign_id = ct.campaign_id
                             WHERE ct.group_key = t.group_key
                             ORDER BY ad.inserted_at DESC
                             LIMIT 1
-                        ) lad ON TRUE
+                        ) lad_tvl ON TRUE
                         LEFT JOIN specifications s ON s.chain_type = c.chain_type
                             AND s.chain_id = c.chain_id
                             AND s.campaign_id = c.id
@@ -452,7 +460,7 @@ impl Db {
                         c.chain_type,
                         c.chain_id,
                         t.group_key,
-                        lad.usd_tvl
+                        lad_tvl.usd_tvl
                 )
                 SELECT
                     c.chain_type,
@@ -550,12 +558,12 @@ impl Db {
                         AND c.chain_id = d.chain_id
                         AND c.id = d.campaign_id
                     LEFT JOIN LATERAL (
-                        SELECT ad.apr, ad.usd_tvl, ad.daily_usd_rewards
+                        SELECT ad.apr, ad.daily_usd_rewards
                         FROM api_data ad
                             JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
                                 AND ad.chain_id = ct.chain_id
                                 AND ad.campaign_id = ct.campaign_id
-                        WHERE ct.group_key = t.group_key
+                        WHERE ct.group_key = c.\"target\"
                         ORDER BY ad.inserted_at DESC
                         LIMIT 1
                     ) lad ON TRUE

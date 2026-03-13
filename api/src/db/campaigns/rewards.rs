@@ -81,7 +81,7 @@ impl Db {
         if let Some(ref tvl_range) = filters.tvl_range {
             write!(
                 where_clause,
-                " AND lad.usd_tvl BETWEEN ${} AND ${}",
+                " AND lad_tvl.usd_tvl BETWEEN ${} AND ${}",
                 params.len() + 1,
                 params.len() + 2
             )
@@ -124,35 +124,35 @@ impl Db {
             }
             RewardCampaignsOrderBy::Base(BaseCampaignsOrderBy::UsdTvl) => format!(
                 "CASE
-                    WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN 1
-                    WHEN MIN(c.\"from\") > NOW() THEN 2
+                    WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
+                    WHEN \"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN usd_tvl END {order_direction} NULLS LAST,
-                CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
-                CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
+                usd_tvl {order_direction} NULLS LAST,
+                \"from\" ASC NULLS LAST,
+                \"to\" DESC NULLS LAST,
                 id DESC"
             ),
             RewardCampaignsOrderBy::Apr => format!(
                 "CASE
-                    WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN 1
-                    WHEN MIN(c.\"from\") > NOW() THEN 2
+                    WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
+                    WHEN \"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN SUM(lad.apr) END {order_direction} NULLS LAST,
-                CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
-                CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
+                apr {order_direction} NULLS LAST,
+                \"from\" ASC NULLS LAST,
+                \"to\" DESC NULLS LAST,
                 id DESC"
             ),
             RewardCampaignsOrderBy::DailyUsdRewards => format!(
                 "CASE
-                    WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN 1
-                    WHEN MIN(c.\"from\") > NOW() THEN 2
+                    WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
+                    WHEN \"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN daily_usd_rewards END {order_direction} NULLS LAST,
-                CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
-                CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
+                daily_usd_rewards {order_direction} NULLS LAST,
+                \"from\" ASC NULLS LAST,
+                \"to\" DESC NULLS LAST,
                 id DESC"
             ),
         };
@@ -172,10 +172,10 @@ impl Db {
                     MIN(c.created_at) AS created_at,
                     MIN(c.updated_at) AS updated_at,
                     MIN(c.snapshotted_at) AS snapshotted_at,
-                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.apr) END AS apr,
-                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.daily_usd_rewards) END AS daily_usd_rewards,
-                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
-                    COUNT(*) AS items_amount,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.apr) END AS apr,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.daily_usd_rewards) END AS daily_usd_rewards,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lad_tvl.usd_tvl END AS usd_tvl,
+                    COUNT(DISTINCT c.id) AS items_amount,
                     BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
                 FROM campaigns c
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
@@ -185,21 +185,29 @@ impl Db {
                         AND c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
                     LEFT JOIN LATERAL (
-                        SELECT ad.apr, ad.usd_tvl, ad.daily_usd_rewards
-                        FROM api_data ad
-                            JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
+                        SELECT ad.apr, ad.daily_usd_rewards
+                            FROM api_data ad
+                        WHERE ad.chain_type = c.chain_type
+                            AND ad.chain_id = c.chain_id
+                            AND ad.campaign_id = c.id
+                        ORDER BY ad.inserted_at DESC
+                        LIMIT 1
+                    ) lad_rewards ON TRUE
+                    LEFT JOIN LATERAL (
+                        SELECT ad.usd_tvl
+                            FROM api_data ad JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
                                 AND ad.chain_id = ct.chain_id
                                 AND ad.campaign_id = ct.campaign_id
                         WHERE ct.group_key = t.group_key
                         ORDER BY ad.inserted_at DESC
                         LIMIT 1
-                    ) lad ON TRUE
+                    ) lad_tvl ON TRUE
                 WHERE {where_clause}
                 GROUP BY
                     c.chain_type,
                     c.chain_id,
                     t.group_key,
-                    lad.usd_tvl
+                    lad_tvl.usd_tvl
                 ORDER BY {order_clause}
                 LIMIT {limit}
                 OFFSET {offset}
