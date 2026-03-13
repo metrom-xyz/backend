@@ -95,6 +95,7 @@ impl Db {
             pub campaign_ids: Vec<B256>,
             pub assets: Vec<Address>,
             pub amounts: Vec<U256>,
+            pub remainings: Vec<U256>,
         }
 
         #[derive(Default)]
@@ -133,6 +134,10 @@ impl Db {
                 params.distributables.campaign_ids.push(bundle.campaign.id);
                 params.distributables.assets.push(distributable.asset);
                 params.distributables.amounts.push(distributable.amount);
+                params
+                    .distributables
+                    .remainings
+                    .push(distributable.remaining);
             }
 
             if let Some(specification) = bundle.specification {
@@ -246,10 +251,10 @@ impl Db {
 
             transaction
                 .execute(
-                    "INSERT INTO distributables(chain_type, chain_id, campaign_id, asset, amount)
-                    SELECT $1, $2, campaign_id, asset, amount
-                    FROM UNNEST($3::BYTEA[], $4::BYTEA[], $5::NUMERIC[])
-                    AS t(campaign_id, asset, amount)
+                    "INSERT INTO distributables(chain_type, chain_id, campaign_id, asset, amount, remaining)
+                    SELECT $1, $2, campaign_id, asset, amount, remaining
+                    FROM UNNEST($3::BYTEA[], $4::BYTEA[], $5::NUMERIC[], $6::NUMERIC[])
+                    AS t(campaign_id, asset, amount, remaining)
                     ON CONFLICT (chain_type, chain_id, campaign_id, asset) DO NOTHING",
                     &[
                         &chain_type,
@@ -257,6 +262,7 @@ impl Db {
                         &params.distributables.campaign_ids,
                         &params.distributables.assets,
                         &params.distributables.amounts,
+                        &params.distributables.remainings,
                     ],
                 )
                 .await
