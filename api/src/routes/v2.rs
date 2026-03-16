@@ -67,7 +67,7 @@ pub fn get_routes(
 
     let get_reward_campaign_items = v2_filter
         .clone()
-        .and(warp::query::<campaigns::rewards::BaseGetRewardCampaignsQuery>())
+        .and(warp::query::<campaigns::rewards::GetRewardCampaignItemsQuery>())
         .and(warp::path!(
             "campaigns" / "rewards" / ChainType / i32 / B256 / "items"
         ))

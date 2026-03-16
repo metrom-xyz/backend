@@ -45,10 +45,10 @@ macro_rules! parse_vector_query {
     };
 }
 
-#[derive(Deserialize, ToSchema, IntoParams)]
+#[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
 #[into_params(parameter_in = Query)]
-pub struct BaseGetRewardCampaignsQuery {
+pub struct GetRewardCampaignsQuery {
     /// The page to fetch (this is not 0 based).
     pub page: i32,
     /// The size of the page to fetch.
@@ -59,15 +59,6 @@ pub struct BaseGetRewardCampaignsQuery {
     pub asc: Option<bool>,
     /// Optionally filters the campaigns by their status.
     pub statuses: Option<String>,
-}
-
-#[derive(Deserialize, IntoParams)]
-#[serde(rename_all = "camelCase")]
-#[into_params(parameter_in = Query)]
-pub struct GetRewardCampaignsQuery {
-    #[serde(flatten)]
-    /// Base filtering params.
-    pub base: BaseGetRewardCampaignsQuery,
     /// Optionally filters the campaigns by the chain type where they live in.
     pub chain_types: Option<String>,
     /// Optionally filters the campaigns by the chain where they live in.
@@ -98,22 +89,21 @@ pub async fn get_reward_campaigns(
     call_context: Arc<CallContext>,
     query: GetRewardCampaignsQuery,
 ) -> Result<impl Reply, Rejection> {
-    if query.base.page <= 0 {
+    if query.page <= 0 {
         api_error!(StatusCode::BAD_REQUEST, "Negative page size given");
     }
-    let page_index = query.base.page - 1;
+    let page_index = query.page - 1;
 
-    if query.base.page_size > MAX_PAGE_SIZE {
+    if query.page_size > MAX_PAGE_SIZE {
         api_error!(
             StatusCode::BAD_REQUEST,
             "Invalid page size {} given: can't be more than {}",
-            query.base.page_size,
+            query.page_size,
             MAX_PAGE_SIZE
         );
     };
 
     let order_by = query
-        .base
         .order_by
         .unwrap_or(RewardCampaignsOrderBy::DailyUsdRewards);
 
@@ -162,7 +152,7 @@ pub async fn get_reward_campaigns(
     let protocols: Option<Vec<String>> =
         parse_vector_query!(query.protocols, "Invalid protocols filter");
     let statuses: Option<Vec<CampaignStatus>> =
-        parse_vector_query!(query.base.statuses, "Invalid statuses filter");
+        parse_vector_query!(query.statuses, "Invalid statuses filter");
 
     let tvl_range = if let Some(range) = query.tvl_range {
         if range.tvl_from < 0.0 || range.tvl_from >= range.tvl_to || range.tvl_to > MAX_APR {
@@ -183,9 +173,9 @@ pub async fn get_reward_campaigns(
             .db
             .get_reward_campaigns(
                 page_index,
-                query.base.page_size,
-                query.base.order_by.unwrap_or(RewardCampaignsOrderBy::Apr),
-                query.base.asc.unwrap_or_default(),
+                query.page_size,
+                query.order_by.unwrap_or(RewardCampaignsOrderBy::Apr),
+                query.asc.unwrap_or_default(),
                 CampaignFilters {
                     ids: campaign_ids.clone(),
                     chain_types: chain_types.clone(),
@@ -246,9 +236,9 @@ pub async fn get_reward_campaigns(
     let paginated_campaigns = merge_reward_campaigns(
         campaigns,
         page_index,
-        query.base.page_size,
+        query.page_size,
         order_by,
-        query.base.asc.unwrap_or_default(),
+        query.asc.unwrap_or_default(),
     );
 
     let processed_campaigns = unwrap_or_api_error!(
@@ -261,6 +251,22 @@ pub async fn get_reward_campaigns(
         campaigns: processed_campaigns,
         total_items: paginated_campaigns.total_items,
     }))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct GetRewardCampaignItemsQuery {
+    /// The page to fetch (this is not 0 based).
+    pub page: i32,
+    /// The size of the page to fetch.
+    pub page_size: i32,
+    /// Optionally sorts the results by this parameter.
+    pub order_by: Option<RewardCampaignsOrderBy>,
+    /// Whether the sorting must be performed in ascending order or not.
+    pub asc: Option<bool>,
+    /// Optionally filters the campaigns by their status.
+    pub statuses: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -280,14 +286,14 @@ pub struct CampaignItemsResponse {
     operation_id = "get-reward-campaign-items-v2",
     path = "/campaigns/rewards/{chainType}/{chainId}/{id}/items",
     tag = "Campaigns",
-    params(BaseGetRewardCampaignsQuery),
+    params(GetRewardCampaignItemsQuery),
     responses(
         (status = 200, description = "A list of reward campaign items respecting the given filtering rules.", body = CampaignsResponse)
     )
 )]
 pub async fn get_reward_campaign_items(
     call_context: Arc<CallContext>,
-    query: BaseGetRewardCampaignsQuery,
+    query: GetRewardCampaignItemsQuery,
     chain_type: ChainType,
     chain_id: i32,
     id: B256,
