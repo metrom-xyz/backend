@@ -189,7 +189,7 @@ impl Db {
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_points_per_1k END AS daily_points_per_1k,
                 s.body AS specification,
-                NULL::BYTEA AS distributable_asset,
+                '\\x0000000000000000000000000000000000000000'::BYTEA AS distributable_asset,
                 NULL::DOUBLE PRECISION AS apr,
                 NULL::DOUBLE PRECISION AS kpi_measurement,
                 NULL::INT AS distinct_accounts_with_claims,
