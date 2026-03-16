@@ -12,8 +12,8 @@ use warp::{reject::Rejection, reply::Reply};
 
 use crate::{
     db::campaigns::{
-        BaseCampaignsOrderBy, CampaignFilters, CampaignStatus, Distributables, PaginatedCampaigns,
-        PointCampaignsOrderBy,
+        BaseCampaignsOrderBy, Campaign, CampaignFilters, CampaignStatus, Distributables,
+        PaginatedData, PointCampaignsOrderBy,
     },
     routes::v2::campaigns::{CampaignsResponse, MAX_PAGE_SIZE, TvlRangeQuery, process_campaigns},
     types::call_context::CallContext,
@@ -163,12 +163,12 @@ pub async fn get_point_campaigns(
 }
 
 fn merge_point_campaigns(
-    paginated_campaigns: Vec<PaginatedCampaigns>,
+    paginated_campaigns: Vec<PaginatedData<Campaign>>,
     page_index: i32,
     page_size: i32,
     order_by: PointCampaignsOrderBy,
     order_direction_asc: bool,
-) -> PaginatedCampaigns {
+) -> PaginatedData<Campaign> {
     let now = Utc::now().naive_utc();
 
     let mut active = vec![];
@@ -230,7 +230,7 @@ fn merge_point_campaigns(
     campaigns.extend(upcoming);
     campaigns.extend(ended);
 
-    PaginatedCampaigns {
+    PaginatedData {
         total_items,
         campaigns: campaigns
             .into_iter()

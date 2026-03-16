@@ -27,7 +27,7 @@ use warp::{Rejection, Reply};
 use crate::{
     db::campaigns::{
         AugmentedSpecification, Boosting, Campaign, Distributables, ExtendedCampaignTarget,
-        TurtleIncentive,
+        ItemCampaign, TurtleIncentive,
     },
     types::{call_context::CallContext, utoipa::AmmPoolWithId},
 };
@@ -262,7 +262,6 @@ pub struct ProcessedItemCampaign {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(flatten)]
     distributables: Option<ProcessedCampaignDistributables>,
-    target: ProcessedCampaignTarget,
     #[serde(skip_serializing_if = "Option::is_none")]
     /// The campaign's APR
     apr: Option<f64>,
@@ -315,9 +314,6 @@ pub struct ProcessedCampaign {
     #[serde(skip_serializing_if = "Option::is_none")]
     /// Total unique addresses that received rewards in the campaign
     accounts_incentivized: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    /// If this represents a campaigns group, the items making up the group
-    items: Option<Vec<ProcessedItemCampaign>>,
 }
 
 #[derive(Deserialize, IntoParams, ToSchema)]
@@ -349,9 +345,11 @@ pub struct CampaignResponse {
 /// Gets a single Metrom campaign by chain type, chain id and id.
 ///
 /// Gets the Metrom campaign that lives on the given chain and has the given id, if any.
+/// In case the campaign has shared targets with others, this will return the aggregate
+/// for all campaigns sharing that target.
 #[utoipa::path(
     get,
-    operation_id = "get-campaign-v3",
+    operation_id = "get-campaign-v2",
     path = "/campaigns/{chainType}/{chainId}/{id}",
     tag = "Campaigns",
     params(
@@ -467,13 +465,57 @@ pub async fn process_campaigns(
             | None => {}
         };
 
-        campaign_target_into_selectors(chain_type, chain_id, &campaign.target, &mut selectors);
-
-        if let Some(ref items) = campaign.items {
-            for item in items {
-                campaign_target_into_selectors(chain_type, chain_id, &item.target, &mut selectors);
+        match &campaign.target {
+            ExtendedCampaignTarget::Base(target) => match target {
+                CampaignTarget::AmmPoolLiquidity(target)
+                | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
+                    nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id)
+                        .insert(target.pool);
+                }
+                CampaignTarget::LiquityV2Debt(target)
+                | CampaignTarget::LiquityV2StabilityPool(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.collateral);
+                }
+                CampaignTarget::GmxV1Liquidity(_) | CampaignTarget::Empty(_) => {
+                    // do nothing
+                }
+                CampaignTarget::AaveV3Supply(target) | CampaignTarget::AaveV3Borrow(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.collateral);
+                }
+                CampaignTarget::AaveV3NetSupply(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.collateral);
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .extend(target.blacklisted_cross_borrow_collaterals.iter().copied());
+                }
+                CampaignTarget::AaveV3BridgeAndSupply(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.aave_v3_collateral);
+                }
+                CampaignTarget::HoldFungibleAsset(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.asset);
+                }
+                CampaignTarget::Odyssey(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.asset);
+                }
+            },
+            ExtendedCampaignTarget::AmmPoolNetSwapVolume {
+                pool_id,
+                token_address,
+            } => {
+                nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id)
+                    .insert(*pool_id);
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .insert(*token_address);
             }
-        }
+            ExtendedCampaignTarget::ChateauNetMint { .. } => {}
+            ExtendedCampaignTarget::Turtle { .. } => {}
+            ExtendedCampaignTarget::YieldSeeker => {}
+        };
     }
 
     let (tokens, amm_pools) = try_join!(
@@ -491,42 +533,6 @@ pub async fn process_campaigns(
     for campaign in campaigns {
         let chain_type = campaign.chain_type;
         let chain_id = campaign.chain_id;
-
-        let items = if let Some(ref items) = campaign.items {
-            let mut processed_items = vec![];
-            for child in items {
-                let (distributables, snapshotted_at) = process_distributables(
-                    &tokens,
-                    chain_type,
-                    chain_id,
-                    child.updated_at,
-                    child.snapshotted_at,
-                    child.distributables.as_ref(),
-                )?;
-
-                processed_items.push(ProcessedItemCampaign {
-                    id: child.id.clone(),
-                    from: child.from.and_utc(),
-                    to: child.to.and_utc(),
-                    created_at: child.created_at.and_utc(),
-                    snapshotted_at: snapshotted_at.map(|time| time.and_utc()),
-                    specification: child.specification.clone(),
-                    distributables,
-                    target: process_target(
-                        chain_type,
-                        chain_id,
-                        child.target.clone(),
-                        &tokens,
-                        &amm_pools,
-                    )?,
-                    apr: child.apr,
-                    accounts_incentivized: child.accounts_incentivized,
-                });
-            }
-            Some(processed_items)
-        } else {
-            None
-        };
 
         let (distributables, snapshotted_at) = process_distributables(
             &tokens,
@@ -553,68 +559,64 @@ pub async fn process_campaigns(
             apr: campaign.apr,
             usd_tvl: campaign.usd_tvl,
             accounts_incentivized: campaign.accounts_incentivized,
-            items,
         });
     }
 
     Ok(processed_campaigns)
 }
 
-fn campaign_target_into_selectors(
+pub async fn process_campaign_items(
     chain_type: ChainType,
     chain_id: i32,
-    target: &ExtendedCampaignTarget,
-    selectors: &mut ResolverSelectors,
-) {
-    match target {
-        ExtendedCampaignTarget::Base(target) => match target {
-            CampaignTarget::AmmPoolLiquidity(target)
-            | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
-                nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id)
-                    .insert(target.pool);
+    call_context: Arc<CallContext>,
+    campaigns: Vec<ItemCampaign>,
+) -> anyhow::Result<Vec<ProcessedItemCampaign>> {
+    let mut selectors = ResolverSelectors::default();
+    for campaign in &campaigns {
+        match campaign.distributables {
+            Some(Distributables::Rewards(ref rewards)) => {
+                for reward in &rewards.assets {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(reward.asset);
+                }
             }
-            CampaignTarget::LiquityV2Debt(target)
-            | CampaignTarget::LiquityV2StabilityPool(target) => {
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .insert(target.collateral);
-            }
-            CampaignTarget::GmxV1Liquidity(_) | CampaignTarget::Empty(_) => {
-                // do nothing
-            }
-            CampaignTarget::AaveV3Supply(target) | CampaignTarget::AaveV3Borrow(target) => {
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .insert(target.collateral);
-            }
-            CampaignTarget::AaveV3NetSupply(target) => {
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .insert(target.collateral);
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .extend(target.blacklisted_cross_borrow_collaterals.iter().copied());
-            }
-            CampaignTarget::AaveV3BridgeAndSupply(target) => {
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .insert(target.aave_v3_collateral);
-            }
-            CampaignTarget::HoldFungibleAsset(target) => {
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .insert(target.asset);
-            }
-            CampaignTarget::Odyssey(target) => {
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .insert(target.asset);
-            }
-        },
-        ExtendedCampaignTarget::AmmPoolNetSwapVolume {
-            pool_id,
-            token_address,
-        } => {
-            nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id).insert(*pool_id);
-            nested_entry_or_default!(selectors.tokens, chain_type, chain_id).insert(*token_address);
-        }
-        ExtendedCampaignTarget::ChateauNetMint { .. } => {}
-        ExtendedCampaignTarget::Turtle { .. } => {}
-        ExtendedCampaignTarget::YieldSeeker => {}
-    };
+            Some(Distributables::FixedPoints(_))
+            | Some(Distributables::DynamicPoints(_))
+            | None => {}
+        };
+    }
+
+    let tokens = call_context
+        .resolver
+        .resolve_unpriced_tokens(selectors.tokens)
+        .await
+        .context("Could not resolve tokens")?;
+
+    let mut processed_campaigns = vec![];
+    for campaign in campaigns {
+        let (distributables, snapshotted_at) = process_distributables(
+            &tokens,
+            chain_type,
+            chain_id,
+            campaign.updated_at,
+            campaign.snapshotted_at,
+            campaign.distributables.as_ref(),
+        )?;
+
+        processed_campaigns.push(ProcessedItemCampaign {
+            id: campaign.id,
+            from: campaign.from.and_utc(),
+            to: campaign.to.and_utc(),
+            created_at: campaign.created_at.and_utc(),
+            snapshotted_at: snapshotted_at.map(|time| time.and_utc()),
+            specification: campaign.specification,
+            distributables,
+            apr: campaign.apr,
+            accounts_incentivized: campaign.accounts_incentivized,
+        });
+    }
+
+    Ok(processed_campaigns)
 }
 
 // TODO: when implementing cross-chain campaigns this should come

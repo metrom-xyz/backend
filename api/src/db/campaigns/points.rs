@@ -9,7 +9,7 @@ use utoipa::ToSchema;
 use crate::db::{
     Db,
     campaigns::{
-        BaseCampaignsOrderBy, CampaignFilters, CampaignStatus, PaginatedCampaigns,
+        BaseCampaignsOrderBy, Campaign, CampaignFilters, CampaignStatus, PaginatedData,
         sorted_metronome_campaigns_from_rows, sorted_points_distributor_campaigns_from_rows,
     },
 };
@@ -29,7 +29,7 @@ impl Db {
         order_by: PointCampaignsOrderBy,
         order_direction_asc: bool,
         filters: CampaignFilters,
-    ) -> anyhow::Result<Vec<PaginatedCampaigns>> {
+    ) -> anyhow::Result<Vec<PaginatedData<Campaign>>> {
         let metronome_campaigns = self
             .get_metronome_points_campaigns(
                 page_index,
@@ -62,7 +62,7 @@ impl Db {
         order_by: PointCampaignsOrderBy,
         order_direction_asc: bool,
         filters: CampaignFilters,
-    ) -> anyhow::Result<PaginatedCampaigns> {
+    ) -> anyhow::Result<PaginatedData<Campaign>> {
         let mut where_clause: String = "c.valid = TRUE AND c.points IS TRUE".into();
 
         let mut count_params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
@@ -232,7 +232,7 @@ impl Db {
             .first()
             .map_or(0, |r| r.try_get("total_items").unwrap_or(0));
 
-        Ok(PaginatedCampaigns {
+        Ok(PaginatedData {
             total_items,
             campaigns: sorted_metronome_campaigns_from_rows(data_rows)?,
         })
@@ -245,7 +245,7 @@ impl Db {
         order_by: PointCampaignsOrderBy,
         order_direction_asc: bool,
         filters: CampaignFilters,
-    ) -> anyhow::Result<PaginatedCampaigns> {
+    ) -> anyhow::Result<PaginatedData<Campaign>> {
         let mut where_clause: String = "TRUE".into();
 
         let mut count_params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
@@ -445,7 +445,7 @@ impl Db {
             .first()
             .map_or(0, |r| r.try_get("total_items").unwrap_or(0));
 
-        Ok(PaginatedCampaigns {
+        Ok(PaginatedData {
             total_items,
             campaigns: sorted_points_distributor_campaigns_from_rows(data_rows)?,
         })

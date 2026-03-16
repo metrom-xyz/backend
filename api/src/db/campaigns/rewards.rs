@@ -1,6 +1,8 @@
 use std::fmt::Write;
 
+use alloy::primitives::B256;
 use anyhow::Context;
+use metrom_commons::types::chain_type::ChainType;
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
 use tokio_postgres::types::{ToSql, Type};
@@ -9,8 +11,9 @@ use utoipa::ToSchema;
 use crate::db::{
     Db,
     campaigns::{
-        BaseCampaignsOrderBy, CampaignFilters, CampaignStatus, PaginatedCampaigns,
-        sorted_metronome_campaigns_from_rows,
+        BaseCampaignsOrderBy, Campaign, CampaignFilters, CampaignStatus, ItemCampaign,
+        PaginatedData, sorted_metronome_campaigns_from_rows,
+        sorted_metronome_item_campaigns_from_rows,
     },
 };
 
@@ -30,7 +33,7 @@ impl Db {
         order_by: RewardCampaignsOrderBy,
         order_direction_asc: bool,
         filters: CampaignFilters,
-    ) -> anyhow::Result<PaginatedCampaigns> {
+    ) -> anyhow::Result<PaginatedData<Campaign>> {
         let mut where_clause: String = "c.valid = TRUE AND c.points = FALSE".into();
 
         let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
@@ -277,9 +280,196 @@ impl Db {
             .first()
             .map_or(0, |r| r.try_get("total_items").unwrap_or(0));
 
-        Ok(PaginatedCampaigns {
+        Ok(PaginatedData {
             total_items,
             campaigns: sorted_metronome_campaigns_from_rows(data_rows)?,
+        })
+    }
+
+    pub async fn get_reward_campaign_items(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        id: B256,
+        page_index: i32,
+        page_size: i32,
+        order_by: RewardCampaignsOrderBy,
+        order_direction_asc: bool,
+        statuses: Option<Vec<CampaignStatus>>,
+    ) -> anyhow::Result<PaginatedData<ItemCampaign>> {
+        let mut where_clause: String = "c.valid = TRUE AND c.points = FALSE".into();
+
+        let params: Vec<(&(dyn ToSql + Sync), Type)> = vec![
+            (&chain_type, Type::VARCHAR),
+            (&chain_id, Type::INT4),
+            (&id, Type::BYTEA),
+        ];
+
+        if let Some(ref statuses) = statuses {
+            let mut or_chain = vec![];
+            for status in statuses {
+                match status {
+                    CampaignStatus::Upcoming => or_chain.push("\"from\" > NOW()"),
+                    CampaignStatus::Active => {
+                        or_chain.push("\"from\" <= NOW() AND \"to\" >= NOW()")
+                    }
+                    CampaignStatus::Expired => or_chain.push("\"to\" < NOW()"),
+                }
+            }
+            write!(where_clause, " AND ({})", or_chain.join(" OR ")).unwrap();
+        }
+
+        let count_query = format!(
+            "WITH group_key_of_campaign AS (
+                SELECT group_key
+                FROM campaign_targets
+                WHERE chain_type = $1
+                    AND chain_id = $2
+                    AND campaign_id = $3
+            )
+            SELECT COUNT(*) AS total_items
+            FROM campaigns c
+                JOIN campaign_targets t ON c.chain_type = t.chain_type
+                    AND c.chain_id = t.chain_id
+                    AND c.id = t.campaign_id
+                JOIN group_key_of_campaign gk ON gk.group_key = t.group_key
+            WHERE {where_clause}"
+        );
+
+        let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
+        let order_clause = match order_by {
+            RewardCampaignsOrderBy::Base(BaseCampaignsOrderBy::From) => {
+                format!("c.\"from\" {order_direction}")
+            }
+            RewardCampaignsOrderBy::Base(BaseCampaignsOrderBy::UsdTvl) | RewardCampaignsOrderBy::Apr => format!(
+                "CASE
+                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
+                    WHEN c.\"from\" > NOW() THEN 2
+                    ELSE 3
+                END ASC,
+                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.apr END {order_direction} NULLS LAST,
+                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
+                CASE WHEN c.\"to\" < NOW() THEN c.\"to\" END DESC NULLS LAST,
+                c.id DESC"
+            ),
+            RewardCampaignsOrderBy::DailyUsdRewards => format!(
+                "CASE
+                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
+                    WHEN c.\"from\" > NOW() THEN 2
+                    ELSE 3
+                END ASC,
+                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.daily_usd_rewards END {order_direction} NULLS LAST,
+                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
+                CASE WHEN c.\"to\" < NOW() THEN c.\"to\" END DESC NULLS LAST,
+                c.id DESC"
+            ),
+        };
+
+        let limit = page_size * (page_index + 1);
+
+        let data_query = format!(
+            "WITH group_key_of_campaign AS (
+                SELECT group_key
+                FROM campaign_targets
+                WHERE chain_type = $1
+                    AND chain_id = $2
+                    AND campaign_id = $3
+            ),
+            campaigns_group AS (
+                SELECT c.*, t.body AS \"target\"
+                FROM campaigns c
+                    JOIN campaign_targets t ON c.chain_type = t.chain_type
+                        AND c.chain_id = t.chain_id
+                        AND c.id = t.campaign_id
+                    JOIN group_key_of_campaign gkoc ON t.group_key = gkoc.group_key
+                WHERE c.chain_type = $1
+                    AND c.chain_id = $2
+                    AND c.valid = TRUE
+            )
+            SELECT
+                c.id,
+                c.\"from\",
+                c.\"to\",
+                c.created_at,
+                c.updated_at,
+                c.snapshotted_at,
+                c.\"target\",
+                d.asset AS distributable_asset,
+                d.amount AS distributable_amount,
+                d.remaining AS distributable_remaining,
+                ldup.usd_price AS distributable_usd_price,
+                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
+                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
+                s.body AS specification,
+                kpi.percentage AS kpi_measurement,
+                dawc.count AS distinct_accounts_with_claims
+            FROM campaigns_group c
+                JOIN distributables d ON c.chain_type = d.chain_type
+                    AND c.chain_id = d.chain_id
+                    AND c.id = d.campaign_id
+                LEFT JOIN LATERAL (
+                    SELECT ad.apr, ad.daily_usd_rewards
+                    FROM api_data ad
+                    WHERE ad.chain_type = c.chain_type
+                        AND ad.chain_id = c.chain_id
+                        AND ad.campaign_id = c.id
+                    ORDER BY ad.inserted_at DESC
+                    LIMIT 1
+                ) lad ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT usd_price
+                    FROM distributable_usd_prices dup
+                    WHERE dup.chain_type = d.chain_type
+                        AND dup.chain_id = d.chain_id
+                        AND dup.campaign_id = d.campaign_id
+                        AND dup.asset = d.asset
+                    ORDER BY inserted_at DESC
+                    LIMIT 1
+                ) ldup ON TRUE
+                LEFT JOIN specifications s ON s.chain_type = c.chain_type
+                    AND s.chain_id = c.chain_id
+                    AND s.campaign_id = c.id
+                LEFT JOIN (
+                    SELECT
+                        km.campaign_id,
+                        AVG(LEAST(km.percentage, 1)) AS percentage
+                    FROM kpi_measurements km
+                        JOIN campaigns_group cg ON cg.id = km.campaign_id
+                    WHERE km.chain_type = $1
+                        AND km.chain_id = $2
+                    GROUP BY km.campaign_id
+                ) kpi ON kpi.campaign_id = c.id
+                LEFT JOIN (
+                    SELECT
+                        c.campaign_id,
+                        COUNT(DISTINCT c.account)::INT AS count
+                    FROM claims c
+                        JOIN campaigns_group cg ON cg.id = c.campaign_id
+                    WHERE c.chain_type = $1
+                        AND c.chain_id = $2
+                        AND c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
+                        AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
+                    GROUP BY c.campaign_id
+                ) dawc ON dawc.campaign_id = c.id
+            ORDER BY {order_clause}
+            LIMIT {limit}"
+        );
+
+        let connection = self.metronome.get().await?;
+
+        let (count_rows, data_rows) = try_join!(
+            connection.query_typed(&count_query, &params),
+            connection.query_typed(&data_query, &params)
+        )
+        .context("Could not fetch count/data for Metronome reward item campaigns")?;
+
+        let total_items: i64 = count_rows
+            .first()
+            .map_or(0, |r| r.try_get("total_items").unwrap_or(0));
+
+        Ok(PaginatedData {
+            total_items,
+            campaigns: sorted_metronome_item_campaigns_from_rows(data_rows)?,
         })
     }
 }

@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 use crate::{
     db::campaigns::{
-        Campaign, CampaignStatus, ExtendedCampaignTarget, PaginatedCampaigns,
+        Campaign, CampaignStatus, ExtendedCampaignTarget, PaginatedData,
         TurtleIncentive as ProcessedTurtleIncentive,
     },
     routes::v2::projects::Project,
@@ -181,7 +181,7 @@ impl TurtleApiClient {
         chain_ids: Option<Vec<i32>>,
         statuses: Option<Vec<CampaignStatus>>,
         tvl_range: Option<(f64, f64)>,
-    ) -> anyhow::Result<PaginatedCampaigns> {
+    ) -> anyhow::Result<PaginatedData<Campaign>> {
         if let Some(campaigns) = self.all_campaigns_cache.get(&1).await {
             let mut filtered_campaigns = vec![];
 
@@ -197,7 +197,7 @@ impl TurtleApiClient {
                 }
             }
 
-            return Ok(PaginatedCampaigns {
+            return Ok(PaginatedData {
                 total_items: filtered_campaigns.len() as i64,
                 campaigns: filtered_campaigns,
             });
@@ -236,7 +236,7 @@ impl TurtleApiClient {
             }
         }
 
-        let campaigns = PaginatedCampaigns {
+        let campaigns = PaginatedData {
             total_items: filtered_campaigns.len() as i64,
             campaigns: filtered_campaigns,
         };
@@ -435,7 +435,6 @@ impl TurtleApiClient {
             accounts_incentivized: None,
             opportunities_amount: None,
             has_kpi: None,
-            items: None,
         }))
     }
 

@@ -20,7 +20,6 @@ use metrom_commons::types::{
     specification::{Distribution, FixedDistribution, KpiGoal, PriceRange, Weighting},
 };
 use serde::{Deserialize, Serialize};
-use tokio::try_join;
 use tokio_postgres::{
     Row,
     types::{ToSql, Type},
@@ -193,7 +192,6 @@ pub struct ItemCampaign {
     pub updated_at: Option<NaiveDateTime>,
     pub snapshotted_at: Option<NaiveDateTime>,
     pub distributables: Option<Distributables>,
-    pub target: ExtendedCampaignTarget,
     pub apr: Option<f64>,
     pub accounts_incentivized: Option<i32>,
     pub specification: Option<AugmentedSpecification>,
@@ -217,13 +215,12 @@ pub struct Campaign {
     pub specification: Option<AugmentedSpecification>,
     pub opportunities_amount: Option<i64>,
     pub has_kpi: Option<bool>,
-    pub items: Option<Vec<ItemCampaign>>,
 }
 
 #[derive(Debug, Clone)]
-pub struct PaginatedCampaigns {
+pub struct PaginatedData<C> {
     pub total_items: i64,
-    pub campaigns: Vec<Campaign>,
+    pub campaigns: Vec<C>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema, Default)]
@@ -402,239 +399,134 @@ impl Db {
             (&id, Type::BYTEA),
         ];
 
-        let (grouped_campaign_rows, single_campaigns_rows) = try_join!(
-            connection.query_typed(
-                "WITH group_key_of_campaign AS (
-                    SELECT group_key
-                    FROM campaign_targets
-                    WHERE chain_type = $1
-                        AND chain_id = $2
-                        AND campaign_id = $3
-                ),
-                latest_group_tvl AS (
-                    SELECT ad.usd_tvl
-                    FROM campaign_targets ct
-                        JOIN api_data ad ON ad.chain_type = ct.chain_type
-                            AND ad.chain_id = ct.chain_id
-                            AND ad.campaign_id = ct.campaign_id
-                        JOIN group_key_of_campaign gkoc ON ct.group_key = gkoc.group_key
-                    ORDER BY ad.inserted_at DESC
-                    LIMIT 1
-                ),
-                grouped_campaign AS (
-                    SELECT
-                        c.chain_type,
-                        c.chain_id,
-                        t.group_key,
-                        MIN(c.id) AS id,
-                        MIN(c.\"from\") AS \"from\",
-                        MAX(c.\"to\") AS \"to\",
-                        MIN(c.created_at) AS created_at,
-                        MIN(c.updated_at) AS updated_at,
-                        MIN(c.snapshotted_at) AS snapshotted_at,
-                        CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.apr) FILTER (WHERE c.\"to\" >= NOW()) END AS apr,
-                        CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.daily_usd_rewards) FILTER (WHERE c.\"to\" >= NOW()) END AS daily_usd_rewards,
-                        CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lgt.usd_tvl END AS usd_tvl,
-                        COUNT(DISTINCT c.id) FILTER (WHERE c.\"to\" >= NOW()) AS opportunities_amount,
-                        BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
-                    FROM campaigns c
-                        JOIN campaign_targets t ON c.chain_type = t.chain_type
-                            AND c.chain_id = t.chain_id
-                            AND c.id = t.campaign_id
-                        JOIN group_key_of_campaign gkoc ON t.group_key = gkoc.group_key
-                        JOIN latest_group_tvl lgt ON TRUE
-                        LEFT JOIN LATERAL (
-                            SELECT ad.apr, ad.daily_usd_rewards
-                                FROM api_data ad
-                            WHERE ad.chain_type = c.chain_type
-                                AND ad.chain_id = c.chain_id
-                                AND ad.campaign_id = c.id
-                            ORDER BY ad.inserted_at DESC
-                            LIMIT 1
-                        ) lad_rewards ON TRUE
-                        LEFT JOIN specifications s ON s.chain_type = c.chain_type
-                            AND s.chain_id = c.chain_id
-                            AND s.campaign_id = c.id
-                    WHERE c.chain_type = $1
-                        AND c.chain_id = $2
-                        AND c.valid = TRUE
-                    GROUP BY
-                        c.chain_type,
-                        c.chain_id,
-                        t.group_key,
-                        lgt.usd_tvl
-                )
+        let rows = connection.query_typed(
+            "WITH group_key_of_campaign AS (
+                SELECT group_key
+                FROM campaign_targets
+                WHERE chain_type = $1
+                    AND chain_id = $2
+                    AND campaign_id = $3
+            ),
+            latest_group_tvl AS (
+                SELECT ad.usd_tvl
+                FROM campaign_targets ct
+                    JOIN api_data ad ON ad.chain_type = ct.chain_type
+                        AND ad.chain_id = ct.chain_id
+                        AND ad.campaign_id = ct.campaign_id
+                    JOIN group_key_of_campaign gkoc ON ct.group_key = gkoc.group_key
+                ORDER BY ad.inserted_at DESC
+                LIMIT 1
+            ),
+            grouped_campaign AS (
                 SELECT
                     c.chain_type,
                     c.chain_id,
-                    c.id,
-                    c.\"from\",
-                    c.\"to\",
-                    c.created_at,
-                    c.updated_at,
-                    c.snapshotted_at,
-                    c.group_key AS \"target\",
-                    d.asset AS distributable_asset,
-                    d.amount AS distributable_amount,
-                    d.remaining AS distributable_remaining,
-                    ldup.usd_price AS distributable_usd_price,
-                    c.apr,
-                    c.usd_tvl,
-                    c.daily_usd_rewards,
-                    c.opportunities_amount,
-                    c.has_kpi,
-                    NULL::DOUBLE PRECISION AS daily_points_per_1k,
-                    NULL::DOUBLE PRECISION AS kpi_measurement,
-                    NULL::INT AS distinct_accounts_with_claims,
-                    NULL::JSONB AS specification
-                FROM grouped_campaign c
-                    LEFT JOIN LATERAL (
-                        SELECT
-                            d.chain_type,
-                            d.chain_id,
-                            d.asset,
-                            SUM(d.amount) AS amount,
-                            SUM(d.remaining) AS remaining
-                        FROM distributables d
-                            JOIN campaign_targets ct ON d.chain_type = ct.chain_type
-                                AND d.chain_id = ct.chain_id
-                                AND d.campaign_id = ct.campaign_id
-                        WHERE ct.group_key = c.group_key
-                        GROUP BY
-                            d.chain_type,
-                            d.chain_id,
-                            d.asset
-                    ) d ON TRUE
-                    LEFT JOIN LATERAL (
-                        SELECT usd_price
-                        FROM distributable_usd_prices dup
-                        JOIN campaign_targets ct
-                            ON dup.chain_type = ct.chain_type
-                            AND dup.chain_id = ct.chain_id
-                            AND dup.campaign_id = ct.campaign_id
-                        WHERE ct.group_key = c.group_key
-                            AND dup.asset = d.asset
-                        ORDER BY inserted_at DESC
-                        LIMIT 1
-                    ) ldup ON TRUE",
-                &params,
-            ),
-            connection.query_typed(
-                "WITH group_key_of_campaign AS (
-                    SELECT group_key
-                    FROM campaign_targets
-                    WHERE chain_type = $1
-                        AND chain_id = $2
-                        AND campaign_id = $3
-                ),
-                campaigns_group AS (
-                    SELECT c.*, t.body AS \"target\"
-                    FROM campaigns c
-                        JOIN campaign_targets t ON c.chain_type = t.chain_type
-                            AND c.chain_id = t.chain_id
-                            AND c.id = t.campaign_id
-                        JOIN group_key_of_campaign gkoc ON t.group_key = gkoc.group_key
-                    WHERE c.chain_type = $1
-                        AND c.chain_id = $2
-                        AND c.valid = TRUE
-                )
-                SELECT
-                    c.id,
-                    c.\"from\",
-                    c.\"to\",
-                    c.created_at,
-                    c.updated_at,
-                    c.snapshotted_at,
-                    c.\"target\",
-                    d.asset AS distributable_asset,
-                    d.amount AS distributable_amount,
-                    d.remaining AS distributable_remaining,
-                    ldup.usd_price AS distributable_usd_price,
-                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
-                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
-                    s.body AS specification,
-                    kpi.percentage AS kpi_measurement,
-                    dawc.count AS distinct_accounts_with_claims
-                FROM campaigns_group c
-                    JOIN distributables d ON c.chain_type = d.chain_type
-                        AND c.chain_id = d.chain_id
-                        AND c.id = d.campaign_id
+                    t.group_key,
+                    MIN(c.id) AS id,
+                    MIN(c.\"from\") AS \"from\",
+                    MAX(c.\"to\") AS \"to\",
+                    MIN(c.created_at) AS created_at,
+                    MIN(c.updated_at) AS updated_at,
+                    MIN(c.snapshotted_at) AS snapshotted_at,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.apr) FILTER (WHERE c.\"to\" >= NOW()) END AS apr,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.daily_usd_rewards) FILTER (WHERE c.\"to\" >= NOW()) END AS daily_usd_rewards,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lgt.usd_tvl END AS usd_tvl,
+                    COUNT(DISTINCT c.id) FILTER (WHERE c.\"to\" >= NOW()) AS opportunities_amount,
+                    BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
+                FROM campaigns c
+                    JOIN campaign_targets t ON c.chain_type = t.chain_type
+                        AND c.chain_id = t.chain_id
+                        AND c.id = t.campaign_id
+                    JOIN group_key_of_campaign gkoc ON t.group_key = gkoc.group_key
+                    JOIN latest_group_tvl lgt ON TRUE
                     LEFT JOIN LATERAL (
                         SELECT ad.apr, ad.daily_usd_rewards
-                        FROM api_data ad
-                            JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
-                                AND ad.chain_id = ct.chain_id
-                                AND ad.campaign_id = ct.campaign_id
-                        WHERE ct.group_key = c.\"target\"
+                            FROM api_data ad
+                        WHERE ad.chain_type = c.chain_type
+                            AND ad.chain_id = c.chain_id
+                            AND ad.campaign_id = c.id
                         ORDER BY ad.inserted_at DESC
                         LIMIT 1
-                    ) lad ON TRUE
-                    LEFT JOIN LATERAL (
-                        SELECT usd_price
-                        FROM distributable_usd_prices dup
-                        WHERE dup.chain_type = d.chain_type
-                            AND dup.chain_id = d.chain_id
-                            AND dup.campaign_id = d.campaign_id
-                            AND dup.asset = d.asset
-                        ORDER BY inserted_at DESC
-                        LIMIT 1
-                    ) ldup ON TRUE
+                    ) lad_rewards ON TRUE
                     LEFT JOIN specifications s ON s.chain_type = c.chain_type
                         AND s.chain_id = c.chain_id
                         AND s.campaign_id = c.id
-                    LEFT JOIN (
-                        SELECT
-                            km.campaign_id,
-                            AVG(LEAST(km.percentage, 1)) AS percentage
-                        FROM kpi_measurements km
-                            JOIN campaigns_group cg ON cg.id = km.campaign_id
-                        WHERE km.chain_type = $1
-                            AND km.chain_id = $2
-                        GROUP BY km.campaign_id
-                    ) kpi ON kpi.campaign_id = c.id
-                    LEFT JOIN (
-                        SELECT
-                            c.campaign_id,
-                            COUNT(DISTINCT c.account)::INT AS count
-                        FROM claims c
-                            JOIN campaigns_group cg ON cg.id = c.campaign_id
-                        WHERE c.chain_type = $1
-                            AND c.chain_id = $2
-                            AND c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
-                            AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
-                        GROUP BY c.campaign_id
-                    ) dawc ON dawc.campaign_id = c.id
-                ORDER BY
-                    CASE
-                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
-                        WHEN c.\"from\" > NOW() THEN 2
-                        ELSE 3
-                    END ASC,
-                    CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.apr END DESC NULLS LAST,
-                    CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
-                    CASE WHEN c.\"to\" < NOW() THEN c.\"to\" END DESC NULLS LAST,
-                    c.id DESC",
-                &params,
+                WHERE c.chain_type = $1
+                    AND c.chain_id = $2
+                    AND c.valid = TRUE
+                GROUP BY
+                    c.chain_type,
+                    c.chain_id,
+                    t.group_key,
+                    lgt.usd_tvl
             )
-        )?;
+            SELECT
+                c.chain_type,
+                c.chain_id,
+                c.id,
+                c.\"from\",
+                c.\"to\",
+                c.created_at,
+                c.updated_at,
+                c.snapshotted_at,
+                c.group_key AS \"target\",
+                d.asset AS distributable_asset,
+                d.amount AS distributable_amount,
+                d.remaining AS distributable_remaining,
+                ldup.usd_price AS distributable_usd_price,
+                c.apr,
+                c.usd_tvl,
+                c.daily_usd_rewards,
+                c.opportunities_amount,
+                c.has_kpi,
+                NULL::DOUBLE PRECISION AS daily_points_per_1k,
+                NULL::DOUBLE PRECISION AS kpi_measurement,
+                NULL::INT AS distinct_accounts_with_claims,
+                NULL::JSONB AS specification
+            FROM grouped_campaign c
+                LEFT JOIN LATERAL (
+                    SELECT
+                        d.chain_type,
+                        d.chain_id,
+                        d.asset,
+                        SUM(d.amount) AS amount,
+                        SUM(d.remaining) AS remaining
+                    FROM distributables d
+                        JOIN campaign_targets ct ON d.chain_type = ct.chain_type
+                            AND d.chain_id = ct.chain_id
+                            AND d.campaign_id = ct.campaign_id
+                    WHERE ct.group_key = c.group_key
+                    GROUP BY
+                        d.chain_type,
+                        d.chain_id,
+                        d.asset
+                ) d ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT usd_price
+                    FROM distributable_usd_prices dup
+                    JOIN campaign_targets ct
+                        ON dup.chain_type = ct.chain_type
+                        AND dup.chain_id = ct.chain_id
+                        AND dup.campaign_id = ct.campaign_id
+                    WHERE ct.group_key = c.group_key
+                        AND dup.asset = d.asset
+                    ORDER BY inserted_at DESC
+                    LIMIT 1
+                ) ldup ON TRUE",
+            &params,
+        )
+        .await?;
 
-        if grouped_campaign_rows.is_empty() {
+        if rows.is_empty() {
             return Ok(None);
         }
 
-        let mut grouped_campaign = sorted_metronome_campaigns_from_rows(grouped_campaign_rows)?
-            .into_iter()
-            .next()
-            .unwrap();
-        let single_campaigns = sorted_metronome_item_campaigns_from_rows(single_campaigns_rows)?;
-
-        if single_campaigns.len() == 1 {
-            return Ok(Some(grouped_campaign));
-        }
-
-        grouped_campaign.items = Some(single_campaigns);
-
-        Ok(Some(grouped_campaign))
+        Ok(Some(
+            sorted_metronome_campaigns_from_rows(rows)?
+                .into_iter()
+                .next()
+                .unwrap(),
+        ))
     }
 
     async fn get_points_distributor_campaign_by_id(
@@ -826,7 +718,6 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                 accounts_incentivized: row.try_get("distinct_accounts_with_claims")?,
                 opportunities_amount: row.try_get("opportunities_amount")?,
                 has_kpi: row.try_get("has_kpi")?,
-                items: None,
             });
         } else {
             // The points table is in a 1:1 relationship with the campaigns table,
@@ -899,7 +790,6 @@ pub fn sorted_metronome_item_campaigns_from_rows(
                 updated_at: row.try_get("updated_at")?,
                 snapshotted_at: row.try_get("snapshotted_at")?,
                 distributables,
-                target: ExtendedCampaignTarget::Base(row.try_get("target")?),
                 apr: row.try_get("apr")?,
                 specification: specification.map(|specification| AugmentedSpecification {
                     blacklist: specification.blacklist,
@@ -1098,7 +988,6 @@ pub fn sorted_points_distributor_campaigns_from_rows(
             accounts_incentivized: None,
             opportunities_amount: None,
             has_kpi: None,
-            items: None,
         });
     }
 

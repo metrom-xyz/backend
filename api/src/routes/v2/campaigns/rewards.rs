@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use alloy::primitives::B256;
 use chrono::Utc;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
@@ -10,23 +11,44 @@ use metrom_commons::{
     utils::decode_vector_query,
 };
 use reqwest_middleware::reqwest::StatusCode;
-use serde::Deserialize;
-use utoipa::IntoParams;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 use warp::{reject::Rejection, reply::Reply};
 
 use crate::{
     db::campaigns::{
-        BaseCampaignsOrderBy, CampaignFilters, CampaignStatus, Distributables, PaginatedCampaigns,
-        RewardCampaignsOrderBy,
+        BaseCampaignsOrderBy, Campaign, CampaignFilters, CampaignStatus, Distributables,
+        PaginatedData, RewardCampaignsOrderBy,
     },
-    routes::v2::campaigns::{CampaignsResponse, MAX_PAGE_SIZE, TvlRangeQuery, process_campaigns},
+    routes::v2::campaigns::{
+        CampaignsResponse, MAX_PAGE_SIZE, ProcessedItemCampaign, TvlRangeQuery,
+        process_campaign_items, process_campaigns,
+    },
     types::call_context::CallContext,
 };
 
-#[derive(Deserialize, IntoParams)]
+macro_rules! parse_vector_query {
+    ($query:expr, $error_log:expr) => {
+        if let Some(query) = $query {
+            Some(
+                unwrap_or_api_error!(
+                    decode_vector_query(query),
+                    StatusCode::BAD_REQUEST,
+                    $error_log
+                )
+                .into_iter()
+                .collect(),
+            )
+        } else {
+            None
+        }
+    };
+}
+
+#[derive(Deserialize, ToSchema, IntoParams)]
 #[serde(rename_all = "camelCase")]
 #[into_params(parameter_in = Query)]
-pub struct GetRewardCampaignsQuery {
+pub struct BaseGetRewardCampaignsQuery {
     /// The page to fetch (this is not 0 based).
     pub page: i32,
     /// The size of the page to fetch.
@@ -35,14 +57,23 @@ pub struct GetRewardCampaignsQuery {
     pub order_by: Option<RewardCampaignsOrderBy>,
     /// Whether the sorting must be performed in ascending order or not.
     pub asc: Option<bool>,
+    /// Optionally filters the campaigns by their status.
+    pub statuses: Option<String>,
+}
+
+#[derive(Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct GetRewardCampaignsQuery {
+    #[serde(flatten)]
+    /// Base filtering params.
+    pub base: BaseGetRewardCampaignsQuery,
     /// Optionally filters the campaigns by the chain type where they live in.
     pub chain_types: Option<String>,
     /// Optionally filters the campaigns by the chain where they live in.
     pub chain_ids: Option<String>,
     /// Optionally filters the campaigns by their targeted protocol.
     pub protocols: Option<String>,
-    /// Optionally filters the campaigns by their status.
-    pub statuses: Option<String>,
     /// Optionally filters the campaigns by their underlying target's TVL.
     #[serde(flatten)]
     pub tvl_range: Option<TvlRangeQuery>,
@@ -67,41 +98,24 @@ pub async fn get_reward_campaigns(
     call_context: Arc<CallContext>,
     query: GetRewardCampaignsQuery,
 ) -> Result<impl Reply, Rejection> {
-    if query.page <= 0 {
+    if query.base.page <= 0 {
         api_error!(StatusCode::BAD_REQUEST, "Negative page size given");
     }
-    let page_index = query.page - 1;
+    let page_index = query.base.page - 1;
 
-    if query.page_size > MAX_PAGE_SIZE {
+    if query.base.page_size > MAX_PAGE_SIZE {
         api_error!(
             StatusCode::BAD_REQUEST,
             "Invalid page size {} given: can't be more than {}",
-            query.page_size,
+            query.base.page_size,
             MAX_PAGE_SIZE
         );
     };
 
     let order_by = query
+        .base
         .order_by
         .unwrap_or(RewardCampaignsOrderBy::DailyUsdRewards);
-
-    macro_rules! parse_vector_query {
-        ($query:expr, $error_log:expr) => {
-            if let Some(query) = $query {
-                Some(
-                    unwrap_or_api_error!(
-                        decode_vector_query(query),
-                        StatusCode::BAD_REQUEST,
-                        $error_log
-                    )
-                    .into_iter()
-                    .collect(),
-                )
-            } else {
-                None
-            }
-        };
-    }
 
     let owners: Option<Vec<Address>> = parse_vector_query!(query.owners, "Invalid owners filter");
     let campaign_ids = if let Some(owners) = owners {
@@ -148,7 +162,7 @@ pub async fn get_reward_campaigns(
     let protocols: Option<Vec<String>> =
         parse_vector_query!(query.protocols, "Invalid protocols filter");
     let statuses: Option<Vec<CampaignStatus>> =
-        parse_vector_query!(query.statuses, "Invalid statuses filter");
+        parse_vector_query!(query.base.statuses, "Invalid statuses filter");
 
     let tvl_range = if let Some(range) = query.tvl_range {
         if range.tvl_from < 0.0 || range.tvl_from >= range.tvl_to || range.tvl_to > MAX_APR {
@@ -169,9 +183,9 @@ pub async fn get_reward_campaigns(
             .db
             .get_reward_campaigns(
                 page_index,
-                query.page_size,
-                query.order_by.unwrap_or(RewardCampaignsOrderBy::Apr),
-                query.asc.unwrap_or_default(),
+                query.base.page_size,
+                query.base.order_by.unwrap_or(RewardCampaignsOrderBy::Apr),
+                query.base.asc.unwrap_or_default(),
                 CampaignFilters {
                     ids: campaign_ids.clone(),
                     chain_types: chain_types.clone(),
@@ -232,15 +246,15 @@ pub async fn get_reward_campaigns(
     let paginated_campaigns = merge_reward_campaigns(
         campaigns,
         page_index,
-        query.page_size,
+        query.base.page_size,
         order_by,
-        query.asc.unwrap_or_default(),
+        query.base.asc.unwrap_or_default(),
     );
 
     let processed_campaigns = unwrap_or_api_error!(
         process_campaigns(call_context, paginated_campaigns.campaigns).await,
         StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not process point campaigns"
+        "Could not process reward campaigns"
     );
 
     Ok(warp::reply::json(&CampaignsResponse {
@@ -249,13 +263,107 @@ pub async fn get_reward_campaigns(
     }))
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignItemsResponse {
+    /// The campaigns
+    pub campaigns: Vec<ProcessedItemCampaign>,
+    /// The total amount of items
+    pub total_items: i64,
+}
+
+/// Gets reward campaign items.
+///
+/// Gets all the valid paginated reward campaign items for a certain campaigns aggregate. Supports optional filtering.
+#[utoipa::path(
+    get,
+    operation_id = "get-reward-campaign-items-v2",
+    path = "/campaigns/rewards/{chainType}/{chainId}/{id}/items",
+    tag = "Campaigns",
+    params(BaseGetRewardCampaignsQuery),
+    responses(
+        (status = 200, description = "A list of reward campaign items respecting the given filtering rules.", body = CampaignsResponse)
+    )
+)]
+pub async fn get_reward_campaign_items(
+    call_context: Arc<CallContext>,
+    query: BaseGetRewardCampaignsQuery,
+    chain_type: ChainType,
+    chain_id: i32,
+    id: B256,
+) -> Result<impl Reply, Rejection> {
+    if query.page <= 0 {
+        api_error!(StatusCode::BAD_REQUEST, "Negative page size given");
+    }
+    let page_index = query.page - 1;
+
+    if query.page_size > MAX_PAGE_SIZE {
+        api_error!(
+            StatusCode::BAD_REQUEST,
+            "Invalid page size {} given: can't be more than {}",
+            query.page_size,
+            MAX_PAGE_SIZE
+        );
+    };
+
+    let statuses: Option<Vec<CampaignStatus>> =
+        parse_vector_query!(query.statuses, "Invalid statuses filter");
+
+    let campaigns = unwrap_or_api_error!(
+        call_context
+            .db
+            .get_reward_campaign_items(
+                chain_type,
+                chain_id,
+                id,
+                page_index,
+                query.page_size,
+                query
+                    .order_by
+                    .unwrap_or(RewardCampaignsOrderBy::DailyUsdRewards),
+                query.asc.unwrap_or_default(),
+                statuses,
+            )
+            .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Could not read reward campaign items from the database"
+    );
+
+    let paginated_campaigns = PaginatedData {
+        total_items: campaigns.total_items,
+        campaigns: campaigns
+            .campaigns
+            .into_iter()
+            .skip((page_index * query.page_size) as usize)
+            .take(query.page_size as usize)
+            .collect(),
+    };
+
+    let processed_campaign_items = unwrap_or_api_error!(
+        process_campaign_items(
+            chain_type,
+            chain_id,
+            call_context,
+            paginated_campaigns.campaigns
+        )
+        .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Could not process reward campaign items"
+    );
+
+    Ok(warp::reply::json(&CampaignItemsResponse {
+        campaigns: processed_campaign_items,
+        total_items: paginated_campaigns.total_items,
+    }))
+}
+
 fn merge_reward_campaigns(
-    paginated_campaigns: Vec<PaginatedCampaigns>,
+    paginated_campaigns: Vec<PaginatedData<Campaign>>,
     page_index: i32,
     page_size: i32,
     order_by: RewardCampaignsOrderBy,
     order_direction_asc: bool,
-) -> PaginatedCampaigns {
+) -> PaginatedData<Campaign> {
     let now = Utc::now().naive_utc();
 
     let mut active = vec![];
@@ -320,7 +428,7 @@ fn merge_reward_campaigns(
     campaigns.extend(upcoming);
     campaigns.extend(ended);
 
-    PaginatedCampaigns {
+    PaginatedData {
         total_items,
         campaigns: campaigns
             .into_iter()

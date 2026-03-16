@@ -10,7 +10,7 @@ use moka::future::Cache;
 use serde::Deserialize;
 
 use crate::{
-    db::campaigns::{Campaign, CampaignStatus, ExtendedCampaignTarget, PaginatedCampaigns},
+    db::campaigns::{Campaign, CampaignStatus, ExtendedCampaignTarget, PaginatedData},
     routes::v2::projects::Project,
 };
 
@@ -69,7 +69,6 @@ impl YieldSeekerApiClient {
             accounts_incentivized: None,
             opportunities_amount: None,
             has_kpi: None,
-            items: None,
         })
     }
 
@@ -79,7 +78,7 @@ impl YieldSeekerApiClient {
         chain_ids: Option<Vec<i32>>,
         statuses: Option<Vec<CampaignStatus>>,
         tvl_range: Option<(f64, f64)>,
-    ) -> anyhow::Result<PaginatedCampaigns> {
+    ) -> anyhow::Result<PaginatedData<Campaign>> {
         if let Some(campaign) = self.cache.get(&CACHE_KEY).await {
             let mut filtered_campaigns = vec![];
 
@@ -93,7 +92,7 @@ impl YieldSeekerApiClient {
                 filtered_campaigns.push(campaign);
             }
 
-            return Ok(PaginatedCampaigns {
+            return Ok(PaginatedData {
                 total_items: filtered_campaigns.len() as i64,
                 campaigns: filtered_campaigns,
             });
@@ -117,7 +116,7 @@ impl YieldSeekerApiClient {
             filtered_campaigns.push(campaign);
         }
 
-        let campaigns = PaginatedCampaigns {
+        let campaigns = PaginatedData {
             total_items: filtered_campaigns.len() as i64,
             campaigns: filtered_campaigns,
         };

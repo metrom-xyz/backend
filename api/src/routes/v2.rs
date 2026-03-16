@@ -29,6 +29,7 @@ use crate::types::call_context::CallContext;
     campaigns::rewards::get_reward_campaigns,
     campaigns::points::get_point_campaigns,
     campaigns::get_campaign,
+    campaigns::rewards::get_reward_campaign_items,
     amm_pools::get_amm_pools,
     amm_pools::get_amm_pool,
     amm_pools::get_amm_pool_liquidities_by_addresses,
@@ -62,6 +63,14 @@ pub fn get_routes(
         .and(warp::query::<campaigns::rewards::GetRewardCampaignsQuery>())
         .and(warp::path!("campaigns" / "rewards"))
         .and_then(campaigns::rewards::get_reward_campaigns);
+
+    let get_reward_campaign_items = v2_filter
+        .clone()
+        .and(warp::query::<campaigns::rewards::BaseGetRewardCampaignsQuery>())
+        .and(warp::path!(
+            "campaigns" / "rewards" / ChainType / i32 / B256 / "items"
+        ))
+        .and_then(campaigns::rewards::get_reward_campaign_items);
 
     let get_point_campaigns = v2_filter
         .clone()
@@ -214,6 +223,7 @@ pub fn get_routes(
 
     get_reward_campaigns
         .or(get_point_campaigns)
+        .or(get_reward_campaign_items)
         .or(get_campaign)
         .or(get_amm_pools)
         .or(get_amm_pool)
