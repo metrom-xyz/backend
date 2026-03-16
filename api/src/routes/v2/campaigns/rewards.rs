@@ -286,7 +286,12 @@ pub struct CampaignItemsResponse {
     operation_id = "get-reward-campaign-items-v2",
     path = "/campaigns/rewards/{chainType}/{chainId}/{id}/items",
     tag = "Campaigns",
-    params(GetRewardCampaignItemsQuery),
+    params(
+        ("chainType" = ChainType, Path, description = "The type of the chain where the items live on."),
+        ("chainId" = i32, Path, description = "The id of the chain where the items live on."),
+        ("id" = String, Path, description = "The id of one of the campaigns in the aggregate."),
+        GetRewardCampaignItemsQuery
+    ),
     responses(
         (status = 200, description = "A list of reward campaign items respecting the given filtering rules.", body = CampaignsResponse)
     )
