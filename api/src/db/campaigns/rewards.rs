@@ -81,7 +81,7 @@ impl Db {
         if let Some(ref tvl_range) = filters.tvl_range {
             write!(
                 where_clause,
-                " AND lad_tvl.usd_tvl BETWEEN ${} AND ${}",
+                " AND lgt.usd_tvl BETWEEN ${} AND ${}",
                 params.len() + 1,
                 params.len() + 2
             )
@@ -106,7 +106,7 @@ impl Db {
                         WHERE ct.group_key = t.group_key
                         ORDER BY ad.inserted_at DESC
                         LIMIT 1
-                    ) lad_tvl ON TRUE
+                    ) lgt ON TRUE
                 WHERE {where_clause}
                 GROUP BY
                     c.chain_type,
@@ -126,7 +126,7 @@ impl Db {
                     WHEN MIN(c.\"from\") > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN lad_tvl.tvl END {order_direction} NULLS LAST,
+                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN lgt.usd_tvl END {order_direction} NULLS LAST,
                 CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
                 CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
                 id DESC"
@@ -158,7 +158,17 @@ impl Db {
         let limit = page_size * (page_index + 1);
 
         let data_query = format!(
-            "WITH campaigns_page AS (
+            "WITH latest_group_tvl AS (
+                SELECT DISTINCT ON (ct.group_key)
+                    ct.group_key,
+                    ad.usd_tvl
+                FROM campaign_targets ct
+                    JOIN api_data ad ON ad.chain_type = ct.chain_type
+                        AND ad.chain_id = ct.chain_id
+                        AND ad.campaign_id = ct.campaign_id
+                ORDER BY ct.group_key, ad.inserted_at DESC
+            ),
+            campaigns_page AS (
                 SELECT
                     c.chain_type,
                     c.chain_id,
@@ -171,7 +181,7 @@ impl Db {
                     MIN(c.snapshotted_at) AS snapshotted_at,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.apr) FILTER (WHERE c.\"to\" >= NOW()) END AS apr,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.daily_usd_rewards) FILTER (WHERE c.\"to\" >= NOW()) END AS daily_usd_rewards,
-                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lad_tvl.usd_tvl END AS usd_tvl,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lgt.usd_tvl END AS usd_tvl,
                     COUNT(DISTINCT c.id) FILTER (WHERE c.\"to\" >= NOW()) AS opportunities_amount,
                     BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
                 FROM campaigns c
@@ -190,21 +200,13 @@ impl Db {
                         ORDER BY ad.inserted_at DESC
                         LIMIT 1
                     ) lad_rewards ON TRUE
-                    LEFT JOIN LATERAL (
-                        SELECT ad.usd_tvl
-                            FROM api_data ad JOIN campaign_targets ct ON ad.chain_type = ct.chain_type
-                                AND ad.chain_id = ct.chain_id
-                                AND ad.campaign_id = ct.campaign_id
-                        WHERE ct.group_key = t.group_key
-                        ORDER BY ad.inserted_at DESC
-                        LIMIT 1
-                    ) lad_tvl ON TRUE
+                    LEFT JOIN latest_group_tvl lgt ON t.group_key = lgt.group_key
                 WHERE {where_clause}
                 GROUP BY
                     c.chain_type,
                     c.chain_id,
                     t.group_key,
-                    lad_tvl.usd_tvl
+                    lgt.usd_tvl
                 ORDER BY {order_clause}
                 LIMIT {limit}
             )
