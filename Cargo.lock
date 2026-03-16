@@ -5267,7 +5267,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-api"
-version = "2.68.21"
+version = "2.69.0"
 dependencies = [
  "alloy",
  "anyhow",
