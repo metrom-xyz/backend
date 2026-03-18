@@ -388,8 +388,56 @@ impl Db {
                     AND c.valid = TRUE
             ),
             paginated_campaigns AS (
-                SELECT *
+                SELECT
+                    c.chain_type,
+                    c.chain_id,
+                    c.id,
+                    c.\"from\",
+                    c.\"to\",
+                    c.created_at,
+                    c.updated_at,
+                    c.snapshotted_at,
+                    c.\"target\",
+                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
+                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
+                    s.body AS specification,
+                    kpi.percentage AS kpi_measurement,
+                    dawc.count AS distinct_accounts_with_claims
                 FROM campaigns_group c
+                    LEFT JOIN LATERAL (
+                        SELECT ad.apr, ad.daily_usd_rewards
+                        FROM api_data ad
+                        WHERE ad.chain_type = c.chain_type
+                            AND ad.chain_id = c.chain_id
+                            AND ad.campaign_id = c.id
+                        ORDER BY ad.inserted_at DESC
+                        LIMIT 1
+                    ) lad ON TRUE
+                    LEFT JOIN specifications s ON s.chain_type = c.chain_type
+                        AND s.chain_id = c.chain_id
+                        AND s.campaign_id = c.id
+                    LEFT JOIN (
+                        SELECT
+                            km.campaign_id,
+                            AVG(LEAST(km.percentage, 1)) AS percentage
+                        FROM kpi_measurements km
+                            JOIN campaigns_group cg ON cg.id = km.campaign_id
+                        WHERE km.chain_type = $1
+                            AND km.chain_id = $2
+                        GROUP BY km.campaign_id
+                    ) kpi ON kpi.campaign_id = c.id
+                    LEFT JOIN (
+                        SELECT
+                            c.campaign_id,
+                            COUNT(DISTINCT c.account)::INT AS count
+                        FROM claims c
+                            JOIN campaigns_group cg ON cg.id = c.campaign_id
+                        WHERE c.chain_type = $1
+                            AND c.chain_id = $2
+                            AND c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
+                            AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
+                        GROUP BY c.campaign_id
+                    ) dawc ON dawc.campaign_id = c.id
                 WHERE {where_clause}
                 ORDER BY {order_clause}
                 LIMIT {limit}
@@ -406,24 +454,15 @@ impl Db {
                 d.amount AS distributable_amount,
                 d.remaining AS distributable_remaining,
                 ldup.usd_price AS distributable_usd_price,
-                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
-                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
-                s.body AS specification,
-                kpi.percentage AS kpi_measurement,
-                dawc.count AS distinct_accounts_with_claims
+                c.apr,
+                c.daily_usd_rewards,
+                c.specification,
+                c.kpi_measurement,
+                c.distinct_accounts_with_claims
             FROM paginated_campaigns c
                 JOIN distributables d ON c.chain_type = d.chain_type
                     AND c.chain_id = d.chain_id
                     AND c.id = d.campaign_id
-                LEFT JOIN LATERAL (
-                    SELECT ad.apr, ad.daily_usd_rewards
-                    FROM api_data ad
-                    WHERE ad.chain_type = c.chain_type
-                        AND ad.chain_id = c.chain_id
-                        AND ad.campaign_id = c.id
-                    ORDER BY ad.inserted_at DESC
-                    LIMIT 1
-                ) lad ON TRUE
                 LEFT JOIN LATERAL (
                     SELECT usd_price
                     FROM distributable_usd_prices dup
@@ -433,32 +472,7 @@ impl Db {
                         AND dup.asset = d.asset
                     ORDER BY inserted_at DESC
                     LIMIT 1
-                ) ldup ON TRUE
-                LEFT JOIN specifications s ON s.chain_type = c.chain_type
-                    AND s.chain_id = c.chain_id
-                    AND s.campaign_id = c.id
-                LEFT JOIN (
-                    SELECT
-                        km.campaign_id,
-                        AVG(LEAST(km.percentage, 1)) AS percentage
-                    FROM kpi_measurements km
-                        JOIN campaigns_group cg ON cg.id = km.campaign_id
-                    WHERE km.chain_type = $1
-                        AND km.chain_id = $2
-                    GROUP BY km.campaign_id
-                ) kpi ON kpi.campaign_id = c.id
-                LEFT JOIN (
-                    SELECT
-                        c.campaign_id,
-                        COUNT(DISTINCT c.account)::INT AS count
-                    FROM claims c
-                        JOIN campaigns_group cg ON cg.id = c.campaign_id
-                    WHERE c.chain_type = $1
-                        AND c.chain_id = $2
-                        AND c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
-                        AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
-                    GROUP BY c.campaign_id
-                ) dawc ON dawc.campaign_id = c.id"
+                ) ldup ON TRUE"
         );
 
         let connection = self.metronome.get().await?;
