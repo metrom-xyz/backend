@@ -439,7 +439,7 @@ impl Db {
                         AND c.chain_id = t.chain_id
                         AND c.id = t.campaign_id
                     JOIN group_key_of_campaign gkoc ON t.group_key = gkoc.group_key
-                    JOIN latest_group_tvl lgt ON TRUE
+                    LEFT JOIN latest_group_tvl lgt ON TRUE
                     LEFT JOIN LATERAL (
                         SELECT ad.apr, ad.daily_usd_rewards
                             FROM api_data ad
