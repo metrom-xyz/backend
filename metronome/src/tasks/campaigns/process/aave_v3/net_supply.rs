@@ -14,22 +14,19 @@ use metrom_commons::{
         campaign_target::{AaveV3NetSupplyTarget, CampaignTarget},
         chain_type::ChainType,
         positions::{BaseWeightedPosition, BaseWeightedPositions},
-        specification::{Distribution, KpiGoal, Specification},
     },
     utils::dehumanize_i256,
 };
 
 use crate::{
     tasks::campaigns::process::{
-        ProcessedWhitelistAndBlacklist,
-        distributor::{Distributor, ProcessedKpi},
-        enforce_data_source_ready, process_whitelist_and_blacklist,
+        ProcessedWhitelistAndBlacklist, distributor::Distributor, enforce_data_source_ready,
+        process_whitelist_and_blacklist,
     },
     types::campaigns::{
-        Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod, KpiMeasurement,
-        ProcessCampaignContext, ProcessedBundle, StoreableCampaignTarget,
+        Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod,
+        ProcessCampaignContext, ProcessableCampaignTarget, ProcessedBundle,
     },
-    utils::f64_to_ppm,
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -46,19 +43,37 @@ impl DistributablePosition<AaveV3NetSupplyTarget, 1> for BaseWeightedPosition {
     }
 }
 
-impl StoreableCampaignTarget for AaveV3NetSupplyTarget {
+#[async_trait::async_trait]
+impl ProcessableCampaignTarget for AaveV3NetSupplyTarget {
     fn wrap_for_update(self) -> Option<CampaignTarget> {
         None
+    }
+
+    async fn kpi_measurement(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        db: Arc<Db>,
+        distribution_period: &DistributionPeriod,
+    ) -> anyhow::Result<Option<f64>> {
+        Ok(db
+            .get_average_aave_v3_usd_net_supply_measurement_in_range(
+                chain_type,
+                chain_id,
+                self.brand.clone(),
+                self.market,
+                self.collateral,
+                self.blacklisted_cross_borrow_collaterals.clone(),
+                distribution_period.from,
+                distribution_period.to,
+            )
+            .await?)
     }
 }
 
 #[async_trait::async_trait]
-impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
-    async fn process(
-        self,
-        _: (),
-        context: ProcessCampaignContext,
-    ) -> anyhow::Result<ProcessedBundle> {
+impl CampaignProcessor for AaveV3NetSupplyTarget {
+    async fn process(self, context: ProcessCampaignContext) -> anyhow::Result<ProcessedBundle> {
         let ProcessCampaignContext {
             chain_type,
             chain_id,
@@ -67,6 +82,7 @@ impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
             mut campaign,
             db,
             resolver_client,
+            fixed_apr_data,
             additional_whitelist,
             additional_blacklist,
         } = context;
@@ -152,22 +168,6 @@ impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
         }
         let positions: BaseWeightedPositions = positions.into();
 
-        let market_address = self.market;
-        let collateral_address = self.collateral;
-
-        let processed_kpi = process_kpi(
-            db.clone(),
-            chain_type,
-            chain_id,
-            self.brand.clone(),
-            market_address,
-            collateral_address,
-            self.blacklisted_cross_borrow_collaterals.clone(),
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await?;
-
         let ProcessedWhitelistAndBlacklist {
             whitelist,
             blacklist,
@@ -179,115 +179,19 @@ impl CampaignProcessor<()> for AaveV3NetSupplyTarget {
 
         Distributor::new(
             chain_type,
+            chain_id,
+            db,
             campaign,
             self,
             distribution_period,
             // just one partition, i.e. no partitioning supported for this campaign type
             [U256_1_000_000],
             positions,
-            Some(processed_kpi),
+            fixed_apr_data,
             whitelist,
             blacklist,
         )
         .await?
         .finalize()
     }
-}
-
-// TODO: part of this function is the same as the one used for AMM pool liquidity and Liquity v2.
-// Consider extracting the common logic in a third function.
-#[allow(clippy::too_many_arguments)]
-pub async fn process_kpi(
-    db: Arc<Db>,
-    chain_type: ChainType,
-    chain_id: i32,
-    brand: String,
-    market: Address,
-    collateral: Address,
-    blacklisted_cross_borrow_collaterals: Vec<Address>,
-    distribution_period: DistributionPeriod,
-    specification: Option<&Specification>,
-) -> anyhow::Result<ProcessedKpi> {
-    if let Some(specification) = specification
-        && let Some(ref distribution) = specification.distribution
-        && let Distribution::Kpi(kpi) = distribution
-    {
-        let goal_reached_percentage = reached_goal_percentage(
-            db.clone(),
-            &kpi.goal,
-            chain_type,
-            chain_id,
-            brand,
-            market,
-            collateral,
-            blacklisted_cross_borrow_collaterals,
-            distribution_period,
-        )
-        .await?;
-
-        let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
-        let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
-        let kpi_reached_percentage = kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
-        let distributable_percentage =
-            f64_to_ppm(minimum_payout_percentage + kpi_reached_percentage);
-
-        Ok(ProcessedKpi {
-            measurement: Some(KpiMeasurement {
-                from: distribution_period.from,
-                to: distribution_period.to,
-                percentage: goal_reached_percentage,
-            }),
-            distributable_percentage,
-        })
-    } else {
-        Ok(ProcessedKpi {
-            measurement: None,
-            distributable_percentage: U256_1_000_000,
-        })
-    }
-}
-
-// TODO: part of this function is the same as the one used for AMM pool liquidity.
-// Consider extracting the common logic in a third function.
-#[allow(clippy::too_many_arguments)]
-async fn reached_goal_percentage(
-    db: Arc<Db>,
-    goal: &KpiGoal,
-    chain_type: ChainType,
-    chain_id: i32,
-    brand: String,
-    market: Address,
-    collateral: Address,
-    blacklisted_cross_borrow_collaterals: Vec<Address>,
-    distribution_period: DistributionPeriod,
-) -> anyhow::Result<f64> {
-    Ok(match goal {
-        KpiGoal::RangePoolTvl {
-            lower_usd_target,
-            upper_usd_target,
-        } => {
-            let average_measurements = db
-                .get_average_aave_v3_usd_net_supply_measurement_in_range(
-                    chain_type,
-                    chain_id,
-                    brand,
-                    market,
-                    collateral,
-                    blacklisted_cross_borrow_collaterals,
-                    distribution_period.from,
-                    distribution_period.to,
-                )
-                .await?;
-
-            if let Some(average_usd_net_supply) = average_measurements {
-                let total_range = upper_usd_target - lower_usd_target;
-                let reached_range = average_usd_net_supply - lower_usd_target;
-                reached_range / total_range
-            } else {
-                // Something went wrong here, as there is no average measurement... we
-                // just distribute everything to LPs as a fallback
-                1.0
-            }
-        }
-    })
 }

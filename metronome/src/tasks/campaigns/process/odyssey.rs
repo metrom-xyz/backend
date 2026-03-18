@@ -5,25 +5,21 @@ use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
-        address::Address,
         campaign_target::{CampaignTarget, OdysseyTarget},
         chain_type::ChainType,
         positions::{BaseWeightedPosition, Positions},
-        specification::{Distribution, KpiGoal, Specification},
     },
 };
 
 use crate::{
     constants::DURATION_7_MINUTES_AND_A_HALF_SECONDS,
     tasks::campaigns::process::{
-        ProcessedWhitelistAndBlacklist, distributor::ProcessedKpi, enforce_data_source_ready,
-        process_whitelist_and_blacklist,
+        ProcessedWhitelistAndBlacklist, enforce_data_source_ready, process_whitelist_and_blacklist,
     },
     types::campaigns::{
-        Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod, KpiMeasurement,
-        ProcessCampaignContext, ProcessedBundle, StoreableCampaignTarget,
+        Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod,
+        ProcessCampaignContext, ProcessableCampaignTarget, ProcessedBundle,
     },
-    utils::f64_to_ppm,
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -37,19 +33,37 @@ impl DistributablePosition<OdysseyTarget, 1> for BaseWeightedPosition {
     }
 }
 
-impl StoreableCampaignTarget for OdysseyTarget {
+#[async_trait::async_trait]
+impl ProcessableCampaignTarget for OdysseyTarget {
     fn wrap_for_update(self) -> Option<CampaignTarget> {
         None
+    }
+
+    async fn kpi_measurement(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        db: Arc<Db>,
+        distribution_period: &DistributionPeriod,
+    ) -> anyhow::Result<Option<f64>> {
+        Ok(db
+            .get_average_odyssey_strategy_asset_measurement_in_range(
+                chain_type,
+                chain_id,
+                self.brand.clone(),
+                self.strategy_id,
+                self.asset,
+                distribution_period.from,
+                distribution_period.to,
+            )
+            .await?
+            .map(|measurement| measurement.usd_total_deposited))
     }
 }
 
 #[async_trait::async_trait]
-impl CampaignProcessor<()> for OdysseyTarget {
-    async fn process(
-        self,
-        _: (),
-        context: ProcessCampaignContext,
-    ) -> anyhow::Result<ProcessedBundle> {
+impl CampaignProcessor for OdysseyTarget {
+    async fn process(self, context: ProcessCampaignContext) -> anyhow::Result<ProcessedBundle> {
         let ProcessCampaignContext {
             chain_type,
             chain_id,
@@ -58,6 +72,7 @@ impl CampaignProcessor<()> for OdysseyTarget {
             mut campaign,
             db,
             resolver_client,
+            fixed_apr_data,
             additional_whitelist,
             additional_blacklist,
         } = context;
@@ -99,19 +114,6 @@ impl CampaignProcessor<()> for OdysseyTarget {
                 positions
             };
 
-        let processed_kpi = process_kpi(
-            db.clone(),
-            chain_type,
-            chain_id,
-            self.brand.clone(),
-            self.strategy_id,
-            self.asset,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .context("Could not process KPI")?;
-
         let ProcessedWhitelistAndBlacklist {
             whitelist,
             blacklist,
@@ -127,13 +129,15 @@ impl CampaignProcessor<()> for OdysseyTarget {
 
         let mut distributor = Distributor::new(
             chain_type,
+            chain_id,
+            db,
             campaign,
             self,
             distribution_period,
             // just one partition, i.e. no partitioning supported for this campaign type
             [U256_1_000_000],
             positions,
-            Some(processed_kpi),
+            fixed_apr_data,
             whitelist,
             blacklist,
         )
@@ -176,94 +180,4 @@ impl CampaignProcessor<()> for OdysseyTarget {
 
         distributor.finalize()
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub async fn process_kpi(
-    db: Arc<Db>,
-    chain_type: ChainType,
-    chain_id: i32,
-    brand: String,
-    strategy_id: i32,
-    asset: Address,
-    distribution_period: DistributionPeriod,
-    specification: Option<&Specification>,
-) -> anyhow::Result<ProcessedKpi> {
-    if let Some(specification) = specification
-        && let Some(ref distribution) = specification.distribution
-        && let Distribution::Kpi(kpi) = distribution
-    {
-        let goal_reached_percentage = reached_goal_percentage(
-            db.clone(),
-            &kpi.goal,
-            chain_type,
-            chain_id,
-            brand,
-            strategy_id,
-            asset,
-            distribution_period,
-        )
-        .await?;
-
-        let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
-        let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
-        let kpi_reached_percentage = kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
-        let distributable_percentage =
-            f64_to_ppm(minimum_payout_percentage + kpi_reached_percentage);
-
-        Ok(ProcessedKpi {
-            measurement: Some(KpiMeasurement {
-                from: distribution_period.from,
-                to: distribution_period.to,
-                percentage: goal_reached_percentage,
-            }),
-            distributable_percentage,
-        })
-    } else {
-        Ok(ProcessedKpi {
-            measurement: None,
-            distributable_percentage: U256_1_000_000,
-        })
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn reached_goal_percentage(
-    db: Arc<Db>,
-    goal: &KpiGoal,
-    chain_type: ChainType,
-    chain_id: i32,
-    brand: String,
-    strategy_id: i32,
-    asset: Address,
-    distribution_period: DistributionPeriod,
-) -> anyhow::Result<f64> {
-    Ok(match goal {
-        KpiGoal::RangePoolTvl {
-            lower_usd_target,
-            upper_usd_target,
-        } => {
-            let average_measurement = db
-                .get_average_odyssey_strategy_asset_measurement_in_range(
-                    chain_type,
-                    chain_id,
-                    brand,
-                    strategy_id,
-                    asset,
-                    distribution_period.from,
-                    distribution_period.to,
-                )
-                .await?;
-
-            if let Some(average_measurement) = average_measurement {
-                let total_range = upper_usd_target - lower_usd_target;
-                let reached_range = average_measurement.usd_total_deposited - lower_usd_target;
-                reached_range / total_range
-            } else {
-                // Something went wrong here, as there is no average measurement... we
-                // just distribute everything to LPs as a fallback
-                1.0
-            }
-        }
-    })
 }

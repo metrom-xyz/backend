@@ -18,20 +18,17 @@ use metrom_resolver_client::ResolverClient;
 use crate::{
     constants::DURATION_7_MINUTES_AND_A_HALF_SECONDS,
     tasks::campaigns::process::{
-        DistributionPeriod, ProcessedWhitelistAndBlacklist,
-        distributor::{Distributor, ProcessedKpi},
+        DistributionPeriod, ProcessedWhitelistAndBlacklist, distributor::Distributor,
         enforce_data_source_ready, process_whitelist_and_blacklist,
     },
     types::campaigns::{
-        Campaign, CampaignProcessor, DistributablePosition, ProcessCampaignContext,
-        ProcessedBundle, UpdatesProcessor,
+        Campaign, DistributablePosition, FixedAprData, ProcessCampaignContext, ProcessedBundle,
+        UpdatesProcessor,
     },
 };
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
-
-use super::process_kpi;
 
 impl DistributablePosition<AmmPoolLiquidityTarget, 1> for BaseWeightedPosition {
     fn weights(
@@ -134,62 +131,58 @@ impl UpdatesProcessor<AmmPoolLiquidityTarget, 1, BaseWeightedPosition, BaseUpdat
     }
 }
 
-pub struct FullRangeAmmPoolLiquidityMarker;
+pub async fn process_full_range_amm_pool_liquidity_target(
+    target: AmmPoolLiquidityTarget,
+    context: ProcessCampaignContext,
+) -> anyhow::Result<ProcessedBundle> {
+    let ProcessCampaignContext {
+        chain_type,
+        chain_id,
+        db,
+        distribution_period,
+        mut campaign,
+        resolver_client,
+        data_sources_registry,
+        fixed_apr_data,
+        additional_whitelist,
+        additional_blacklist,
+    } = context;
 
-#[async_trait::async_trait]
-impl CampaignProcessor<FullRangeAmmPoolLiquidityMarker> for AmmPoolLiquidityTarget {
-    async fn process(
-        self,
-        _: FullRangeAmmPoolLiquidityMarker,
-        context: ProcessCampaignContext,
-    ) -> anyhow::Result<ProcessedBundle> {
-        let ProcessCampaignContext {
-            chain_type,
-            chain_id,
-            db,
-            distribution_period,
-            mut campaign,
-            resolver_client,
-            data_sources_registry,
-            additional_whitelist,
-            additional_blacklist,
-        } = context;
-
-        let data_source = data_sources_registry
-            .try_get_full_range_liquidity_processable_dex(chain_type, chain_id, &self.dex)
+    let data_source = data_sources_registry
+            .try_get_full_range_liquidity_processable_dex(chain_type, chain_id, &target.dex)
             .with_context(|| format!(
                 "Could not find full range liquidity data source for dex {} in chain with type {} and id {}",
-                &self.dex,
+                &target.dex,
                 chain_type,
                 chain_id
             ))?;
 
-        enforce_data_source_ready(
-            data_source,
-            distribution_period.to,
-            "Full range liquidity AMM",
-            &self.dex,
-        )
-        .await?;
+    enforce_data_source_ready(
+        data_source,
+        distribution_period.to,
+        "Full range liquidity AMM",
+        &target.dex,
+    )
+    .await?;
 
-        if distribution_period.needs_initialization {
-            campaign.updated_at = Some(campaign.from);
-        };
+    if distribution_period.needs_initialization {
+        campaign.updated_at = Some(campaign.from);
+    };
 
-        process_initialized_full_range_amm_pool_liquidity_campaign(
-            chain_type,
-            chain_id,
-            db,
-            resolver_client,
-            campaign,
-            self,
-            distribution_period,
-            data_source,
-            additional_whitelist,
-            additional_blacklist,
-        )
-        .await
-    }
+    process_initialized_full_range_amm_pool_liquidity_campaign(
+        chain_type,
+        chain_id,
+        db,
+        resolver_client,
+        campaign,
+        target,
+        distribution_period,
+        data_source,
+        fixed_apr_data,
+        additional_whitelist,
+        additional_blacklist,
+    )
+    .await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -202,19 +195,10 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     target: AmmPoolLiquidityTarget,
     distribution_period: DistributionPeriod,
     data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
+    fixed_apr_data: Option<FixedAprData>,
     additional_whitelist: Option<Vec<Address>>,
     additional_blacklist: Option<Vec<Address>>,
 ) -> anyhow::Result<ProcessedBundle> {
-    let processed_kpi = process_kpi(
-        db.clone(),
-        chain_type,
-        chain_id,
-        target.pool,
-        distribution_period,
-        campaign.specification.as_ref(),
-    )
-    .await?;
-
     let ProcessedWhitelistAndBlacklist {
         whitelist,
         blacklist,
@@ -230,13 +214,13 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
         process_events_campaign(
             chain_type,
             chain_id,
-            data_source,
             db,
+            data_source,
             resolver_client,
             distribution_period,
             target,
             campaign,
-            processed_kpi,
+            fixed_apr_data,
             whitelist,
             blacklist,
         )
@@ -248,12 +232,13 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
         process_no_events_campaign(
             chain_type,
             chain_id,
+            db,
             data_source,
             resolver_client,
             distribution_period,
             target,
             campaign,
-            processed_kpi,
+            fixed_apr_data,
             whitelist,
             blacklist,
         )
@@ -266,13 +251,13 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
 async fn process_events_campaign(
     chain_type: ChainType,
     chain_id: i32,
-    data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
     db: Arc<Db>,
+    data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
     resolver_client: Arc<ResolverClient>,
     distribution_period: DistributionPeriod,
     target: AmmPoolLiquidityTarget,
     campaign: Campaign,
-    processed_kpi: ProcessedKpi,
+    fixed_apr_data: Option<FixedAprData>,
     whitelist: Option<Vec<Address>>,
     blacklist: Option<Vec<Address>>,
 ) -> anyhow::Result<ProcessedBundle> {
@@ -294,12 +279,14 @@ async fn process_events_campaign(
 
     let mut distributor = Distributor::new(
         chain_type,
+        chain_id,
+        db,
         campaign,
         target,
         distribution_period,
         [U256_1_000_000],
         positions,
-        Some(processed_kpi),
+        fixed_apr_data,
         whitelist,
         blacklist,
     )
@@ -332,12 +319,13 @@ async fn process_events_campaign(
 async fn process_no_events_campaign(
     chain_type: ChainType,
     chain_id: i32,
+    db: Arc<Db>,
     data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
     resolver_client: Arc<ResolverClient>,
     distribution_period: DistributionPeriod,
     target: AmmPoolLiquidityTarget,
     campaign: Campaign,
-    processed_kpi: ProcessedKpi,
+    fixed_apr_data: Option<FixedAprData>,
     whitelist: Option<Vec<Address>>,
     blacklist: Option<Vec<Address>>,
 ) -> anyhow::Result<ProcessedBundle> {
@@ -350,12 +338,14 @@ async fn process_no_events_campaign(
 
     let mut distributor = Distributor::new(
         chain_type,
+        chain_id,
+        db,
         campaign,
         target,
         distribution_period,
         [U256_1_000_000],
         vec![].into(), // this will be set later on
-        Some(processed_kpi),
+        fixed_apr_data,
         whitelist,
         blacklist,
     )
@@ -412,7 +402,7 @@ mod test {
     #[mockall_double::double]
     use crate::db::Db;
     use crate::{
-        tasks::campaigns::process::{amm_pool_liquidity::process_kpi, process_distribution_period},
+        tasks::campaigns::process::process_distribution_period,
         test_full_range_updates_processor_scenario,
     };
 
@@ -542,25 +532,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -607,7 +589,6 @@ mod test {
         let db = Db::default();
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
@@ -642,25 +623,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            chain_id,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -739,7 +712,6 @@ mod test {
         let db = Db::default();
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let campaign = Campaign {
@@ -771,25 +743,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            chain_id,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -864,7 +828,6 @@ mod test {
         let db = Db::default();
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
@@ -911,25 +874,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            chain_id,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -1079,25 +1034,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -1242,25 +1189,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -1347,7 +1286,6 @@ mod test {
         let mut db = Db::default();
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
@@ -1387,7 +1325,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -1396,25 +1334,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -1493,7 +1423,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
@@ -1533,16 +1462,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(
-            &mut db,
-            ChainType::Evm,
-            chain_id,
-            pool_id,
-            from,
-            to,
-            Some(50.0),
-        )
-        .await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, Some(50.0)).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -1551,25 +1471,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -1658,7 +1570,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
@@ -1698,16 +1609,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(
-            &mut db,
-            ChainType::Evm,
-            chain_id,
-            pool_id,
-            from,
-            to,
-            Some(50.0),
-        )
-        .await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, Some(50.0)).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -1716,25 +1618,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -1807,7 +1701,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
@@ -1847,16 +1740,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(
-            &mut db,
-            ChainType::Evm,
-            chain_id,
-            pool_id,
-            from,
-            to,
-            Some(100.0),
-        )
-        .await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, Some(100.0)).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -1865,25 +1749,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -1956,7 +1832,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
@@ -1996,16 +1871,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(
-            &mut db,
-            ChainType::Evm,
-            chain_id,
-            pool_id,
-            from,
-            to,
-            Some(200.0),
-        )
-        .await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, Some(200.0)).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -2014,25 +1880,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -2111,7 +1969,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
@@ -2151,16 +2008,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(
-            &mut db,
-            ChainType::Evm,
-            chain_id,
-            pool_id,
-            from,
-            to,
-            Some(250.0),
-        )
-        .await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, Some(250.0)).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -2169,25 +2017,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -2258,7 +2098,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
@@ -2310,7 +2149,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -2319,25 +2158,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -2441,7 +2272,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
@@ -2493,16 +2323,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(
-            &mut db,
-            ChainType::Evm,
-            chain_id,
-            pool_id,
-            from,
-            to,
-            Some(50.0),
-        )
-        .await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, Some(50.0)).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -2511,25 +2332,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -2655,7 +2468,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
@@ -2707,7 +2519,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -2716,25 +2528,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -2838,7 +2642,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
@@ -2890,16 +2693,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(
-            &mut db,
-            ChainType::Evm,
-            chain_id,
-            pool_id,
-            from,
-            to,
-            Some(50.0),
-        )
-        .await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, Some(50.0)).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -2908,25 +2702,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -3058,7 +2844,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
@@ -3110,16 +2895,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(
-            &mut db,
-            ChainType::Evm,
-            chain_id,
-            pool_id,
-            from,
-            to,
-            Some(50.0),
-        )
-        .await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, Some(50.0)).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -3128,25 +2904,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -3247,7 +3015,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
@@ -3299,16 +3066,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(
-            &mut db,
-            ChainType::Evm,
-            chain_id,
-            pool_id,
-            from,
-            to,
-            Some(100.0),
-        )
-        .await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, Some(100.0)).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -3317,25 +3075,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -3435,7 +3185,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
@@ -3487,16 +3236,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(
-            &mut db,
-            ChainType::Evm,
-            chain_id,
-            pool_id,
-            from,
-            to,
-            Some(200.0),
-        )
-        .await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, Some(200.0)).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -3505,25 +3245,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )
@@ -3627,7 +3359,6 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
         let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
@@ -3679,16 +3410,7 @@ mod test {
             sqrt_price_x96: Some(U256::ZERO),
         };
 
-        mock_average_tvl(
-            &mut db,
-            ChainType::Evm,
-            chain_id,
-            pool_id,
-            from,
-            to,
-            Some(250.0),
-        )
-        .await;
+        mock_average_tvl(&mut db, ChainType::Evm, 1, pool_id, from, to, Some(250.0)).await;
 
         let distribution_period = process_distribution_period(
             campaign.from,
@@ -3697,25 +3419,17 @@ mod test {
             campaign.to,
         )
         .unwrap();
-        let processed_kpi = process_kpi(
-            Arc::new(db),
-            ChainType::Evm,
-            1,
-            target.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await
-        .unwrap();
 
         let mut distributor = Distributor::new(
             ChainType::Evm,
+            1,
+            Arc::new(db),
             campaign,
             target,
             distribution_period,
             [U256_1_000_000],
             BaseWeightedPositions::default(),
-            Some(processed_kpi),
+            None,
             None,
             None,
         )

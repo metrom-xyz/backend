@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 
 use alloy::{hex::ToHexExt, primitives::U256};
 use anyhow::Context;
@@ -7,6 +7,7 @@ use metrom_commons::{
     types::{
         address::Address,
         campaign_target::{CampaignTarget, HoldFungibleAssetTarget},
+        chain_type::ChainType,
         positions::{BaseWeightedPosition, BaseWeightedPositions},
     },
 };
@@ -16,10 +17,13 @@ use crate::{
         ProcessedWhitelistAndBlacklist, enforce_data_source_ready, process_whitelist_and_blacklist,
     },
     types::campaigns::{
-        Campaign, CampaignProcessor, DistributablePosition, ProcessCampaignContext,
-        ProcessedBundle, StoreableCampaignTarget,
+        Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod,
+        ProcessCampaignContext, ProcessableCampaignTarget, ProcessedBundle,
     },
 };
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
 
 use super::distributor::Distributor;
 
@@ -36,26 +40,36 @@ impl DistributablePosition<HoldFungibleAssetTarget, 1> for BaseWeightedPosition 
     }
 }
 
-impl StoreableCampaignTarget for HoldFungibleAssetTarget {
+#[async_trait::async_trait]
+impl ProcessableCampaignTarget for HoldFungibleAssetTarget {
     fn wrap_for_update(self) -> Option<CampaignTarget> {
         None
+    }
+
+    async fn kpi_measurement(
+        &self,
+        _: ChainType,
+        _: i32,
+        _: Arc<Db>,
+        _: &DistributionPeriod,
+    ) -> anyhow::Result<Option<f64>> {
+        // KPI measurements are not supported
+        Ok(None)
     }
 }
 
 #[async_trait::async_trait]
-impl CampaignProcessor<()> for HoldFungibleAssetTarget {
-    async fn process(
-        self,
-        _: (),
-        context: ProcessCampaignContext,
-    ) -> anyhow::Result<ProcessedBundle> {
+impl CampaignProcessor for HoldFungibleAssetTarget {
+    async fn process(self, context: ProcessCampaignContext) -> anyhow::Result<ProcessedBundle> {
         let ProcessCampaignContext {
             chain_type,
             chain_id,
+            db,
             distribution_period,
             data_sources_registry,
             mut campaign,
             resolver_client,
+            fixed_apr_data,
             ..
         } = context;
 
@@ -127,13 +141,15 @@ impl CampaignProcessor<()> for HoldFungibleAssetTarget {
 
         Distributor::new(
             chain_type,
+            chain_id,
+            db.clone(),
             campaign,
             self,
             distribution_period,
             // just one partition, i.e. no partitioning supported for this campaign type
             [U256_1_000_000],
             positions,
-            None,
+            fixed_apr_data,
             whitelist,
             blacklist,
         )

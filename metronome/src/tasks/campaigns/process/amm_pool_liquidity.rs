@@ -5,50 +5,56 @@ mod mixed;
 
 use std::sync::Arc;
 
-use metrom_commons::{
-    constants::U256_1_000_000,
-    types::{
-        amm::Amm,
-        amm_pool_id::AmmPoolId,
-        campaign_target::{AmmPoolLiquidityTarget, CampaignTarget},
-        chain_type::ChainType,
-        specification::{Distribution, KpiGoal, Specification},
-    },
+use metrom_commons::types::{
+    amm::Amm,
+    campaign_target::{AmmPoolLiquidityTarget, CampaignTarget},
+    chain_type::ChainType,
 };
 
 use crate::{
-    tasks::campaigns::process::{
-        DistributionPeriod,
-        amm_pool_liquidity::{
-            carbon::CarbonAmmPoolLiquidityMarker, concentrated::ConcentratedAmmPoolLiquidityMarker,
-            full_range::FullRangeAmmPoolLiquidityMarker, mixed::MixedAmmPoolLiquidityMarker,
-        },
+    tasks::campaigns::process::amm_pool_liquidity::{
+        carbon::process_carbon_amm_pool_liquidity_target,
+        concentrated::process_concentrated_amm_pool_liquidity_target,
+        full_range::process_full_range_amm_pool_liquidity_target,
+        mixed::process_mixed_amm_pool_liquidity_target,
     },
     types::campaigns::{
-        CampaignProcessor, KpiMeasurement, ProcessCampaignContext, ProcessedBundle,
-        StoreableCampaignTarget,
+        CampaignProcessor, DistributionPeriod, ProcessCampaignContext, ProcessableCampaignTarget,
+        ProcessedBundle,
     },
-    utils::f64_to_ppm,
 };
-
-use super::distributor::ProcessedKpi;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-impl StoreableCampaignTarget for AmmPoolLiquidityTarget {
+#[async_trait::async_trait]
+impl ProcessableCampaignTarget for AmmPoolLiquidityTarget {
     fn wrap_for_update(self) -> Option<CampaignTarget> {
         Some(CampaignTarget::AmmPoolLiquidity(self))
+    }
+
+    async fn kpi_measurement(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        db: Arc<Db>,
+        distribution_period: &DistributionPeriod,
+    ) -> anyhow::Result<Option<f64>> {
+        Ok(db
+            .get_average_amm_pool_tvl_in_range(
+                chain_type,
+                chain_id,
+                self.pool,
+                distribution_period.from,
+                distribution_period.to,
+            )
+            .await?)
     }
 }
 
 #[async_trait::async_trait]
-impl CampaignProcessor<()> for AmmPoolLiquidityTarget {
-    async fn process(
-        self,
-        _: (),
-        context: ProcessCampaignContext,
-    ) -> anyhow::Result<ProcessedBundle> {
+impl CampaignProcessor for AmmPoolLiquidityTarget {
+    async fn process(self, context: ProcessCampaignContext) -> anyhow::Result<ProcessedBundle> {
         match self.amm {
             Amm::UniswapV3
             | Amm::AlgebraIntegral
@@ -56,96 +62,17 @@ impl CampaignProcessor<()> for AmmPoolLiquidityTarget {
             | Amm::PancakeV3
             | Amm::Izumi
             | Amm::Hyperion
-            | Amm::Thala => self.process(ConcentratedAmmPoolLiquidityMarker, context),
-            Amm::Carbon => self.process(CarbonAmmPoolLiquidityMarker, context),
-            Amm::Nuri | Amm::Velodrome => self.process(MixedAmmPoolLiquidityMarker, context),
+            | Amm::Thala => process_concentrated_amm_pool_liquidity_target(self, context).await,
+            Amm::Carbon => process_carbon_amm_pool_liquidity_target(self, context).await,
+            Amm::Nuri | Amm::Velodrome => {
+                process_mixed_amm_pool_liquidity_target(self, context).await
+            }
             Amm::BalancerV3 | Amm::Lithos | Amm::Stabull => {
-                self.process(FullRangeAmmPoolLiquidityMarker, context)
+                process_full_range_amm_pool_liquidity_target(self, context).await
             }
             Amm::Curve => anyhow::bail!("AMM Curve not supported"),
         }
-        .await
     }
-}
-
-pub async fn process_kpi(
-    db: Arc<Db>,
-    chain_type: ChainType,
-    chain_id: i32,
-    pool_id: AmmPoolId,
-    distribution_period: DistributionPeriod,
-    specification: Option<&Specification>,
-) -> anyhow::Result<ProcessedKpi> {
-    if let Some(specification) = specification
-        && let Some(ref distribution) = specification.distribution
-        && let Distribution::Kpi(kpi) = distribution
-    {
-        let goal_reached_percentage = reached_goal_percentage(
-            db.clone(),
-            &kpi.goal,
-            chain_type,
-            chain_id,
-            pool_id,
-            distribution_period,
-        )
-        .await?;
-
-        let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
-        let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
-        let kpi_reached_percentage = kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
-        let distributable_percentage =
-            f64_to_ppm(minimum_payout_percentage + kpi_reached_percentage);
-
-        Ok(ProcessedKpi {
-            measurement: Some(KpiMeasurement {
-                from: distribution_period.from,
-                to: distribution_period.to,
-                percentage: goal_reached_percentage,
-            }),
-            distributable_percentage,
-        })
-    } else {
-        Ok(ProcessedKpi {
-            measurement: None,
-            distributable_percentage: U256_1_000_000,
-        })
-    }
-}
-
-async fn reached_goal_percentage(
-    db: Arc<Db>,
-    goal: &KpiGoal,
-    chain_type: ChainType,
-    chain_id: i32,
-    pool_id: AmmPoolId,
-    distribution_period: DistributionPeriod,
-) -> anyhow::Result<f64> {
-    Ok(match goal {
-        KpiGoal::RangePoolTvl {
-            lower_usd_target,
-            upper_usd_target,
-        } => {
-            let average_tvl = db
-                .get_average_amm_pool_tvl_in_range(
-                    chain_type,
-                    chain_id,
-                    pool_id,
-                    distribution_period.from,
-                    distribution_period.to,
-                )
-                .await?;
-
-            if let Some(average_tvl) = average_tvl {
-                let total_range = upper_usd_target - lower_usd_target;
-                let reached_range = average_tvl - lower_usd_target;
-                reached_range / total_range
-            } else {
-                // Something went wrong here, as there is no average measurement... we
-                // just distribute everything to LPs as a fallback
-                1.0
-            }
-        }
-    })
 }
 
 #[cfg(test)]
@@ -177,10 +104,12 @@ mod test {
                 }),*
             ],
             mocked_average_tvl: $mocked_average_tvl:expr,
+            fixed_apr_data: $fixed_apr_data:expr,
             updates: [
                 $($update:expr),*
             ],
             assertions: {
+                campaign_to: $campaign_to_assertion:expr,
                 kpi_measurement_percentage: $kpi_measurement_percentage_assertion:expr,
                 rewards_distributions: {
                     length: $rewards_assignment_length_assertion:expr,
@@ -274,16 +203,7 @@ mod test {
                 campaign.updated_at,
                 $campaign_to
             ).unwrap();
-            let processed_kpi = process_kpi(
-                Arc::new(db),
-                chain_type,
-                chain_id,
-                target.pool,
-                distribution_period,
-                campaign.specification.as_ref(),
-            )
-            .await
-            .unwrap();
+
             #[allow(clippy::crate_in_macro_def)]
             let processed_whitelist_and_blacklist = $crate::tasks::campaigns::process::process_whitelist_and_blacklist(
                 campaign.specification.as_ref(),
@@ -308,12 +228,14 @@ mod test {
             #[allow(unused_mut)]
             let mut updater = $crate::tasks::campaigns::process::distributor::Distributor::new(
                 chain_type,
+                chain_id,
+                Arc::new(db),
                 campaign,
                 target,
                 distribution_period,
                 partition_weights,
                 positions,
-                Some(processed_kpi),
+                $fixed_apr_data,
                 processed_whitelist_and_blacklist.whitelist,
                 processed_whitelist_and_blacklist.blacklist,
             )
@@ -323,6 +245,10 @@ mod test {
             $(updater.process($update).unwrap();)*
 
             let finalized = updater.finalize().unwrap();
+
+            if let Some(campaign_to_assertion) = $campaign_to_assertion {
+                assert_eq!(finalized.campaign.to, campaign_to_assertion);
+            }
 
             if let Some(kpi_measurement_percentage) = $kpi_measurement_percentage_assertion {
                 assert_eq!(finalized.kpi_measurement.unwrap().percentage, kpi_measurement_percentage);
@@ -477,16 +403,7 @@ mod test {
                 campaign.updated_at,
                 $campaign_to
             ).unwrap();
-            let processed_kpi = process_kpi(
-                Arc::new(db),
-                chain_type,
-                chain_id,
-                target.pool,
-                distribution_period,
-                campaign.specification.as_ref(),
-            )
-            .await
-            .unwrap();
+
             #[allow(clippy::crate_in_macro_def)]
             let processed_whitelist_and_blacklist = $crate::tasks::campaigns::process::process_whitelist_and_blacklist(
                 campaign.specification.as_ref(),
@@ -497,12 +414,14 @@ mod test {
             #[allow(unused_mut)]
             let mut processor = $crate::tasks::campaigns::process::distributor::Distributor::new(
                 chain_type,
+                chain_id,
+                Arc::new(db),
                 campaign,
                 target,
                 distribution_period,
                 [metrom_commons::constants::U256_1_000_000],
                 positions,
-                Some(processed_kpi),
+                None,
                 processed_whitelist_and_blacklist.whitelist,
                 processed_whitelist_and_blacklist.blacklist,
             )

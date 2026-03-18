@@ -16,12 +16,8 @@ use crate::{
         ProcessedWhitelistAndBlacklist, distributor::Distributor, enforce_data_source_ready,
         process_whitelist_and_blacklist,
     },
-    types::campaigns::{
-        CampaignProcessor, ProcessCampaignContext, ProcessedBundle, UpdatesProcessor,
-    },
+    types::campaigns::{ProcessCampaignContext, ProcessedBundle, UpdatesProcessor},
 };
-
-use super::process_kpi;
 
 impl
     UpdatesProcessor<
@@ -137,108 +133,96 @@ impl
     }
 }
 
-pub struct CarbonAmmPoolLiquidityMarker;
+pub async fn process_carbon_amm_pool_liquidity_target(
+    mut target: AmmPoolLiquidityTarget,
+    context: ProcessCampaignContext,
+) -> anyhow::Result<ProcessedBundle> {
+    let ProcessCampaignContext {
+        chain_type,
+        chain_id,
+        db,
+        distribution_period,
+        mut campaign,
+        resolver_client,
+        data_sources_registry,
+        fixed_apr_data,
+        additional_whitelist,
+        additional_blacklist,
+    } = context;
 
-#[async_trait::async_trait]
-impl CampaignProcessor<CarbonAmmPoolLiquidityMarker> for AmmPoolLiquidityTarget {
-    async fn process(
-        mut self,
-        _: CarbonAmmPoolLiquidityMarker,
-        context: ProcessCampaignContext,
-    ) -> anyhow::Result<ProcessedBundle> {
-        let ProcessCampaignContext {
-            chain_type,
-            chain_id,
-            db,
-            distribution_period,
-            mut campaign,
-            resolver_client,
-            data_sources_registry,
-            additional_whitelist,
-            additional_blacklist,
-        } = context;
+    let data_source = data_sources_registry.try_get_carbon_liquidity_processable_dex(chain_type, chain_id, &target.dex).with_context(|| format!("Could not find Carbon liquidity data source for dex {} in chain with type {} and id {}", &target.dex, chain_type, chain_id))?;
 
-        let data_source = data_sources_registry.try_get_carbon_liquidity_processable_dex(chain_type, chain_id, &self.dex).with_context(|| format!("Could not find Carbon liquidity data source for dex {} in chain with type {} and id {}", &self.dex, chain_type, chain_id))?;
+    enforce_data_source_ready(
+        data_source,
+        distribution_period.to,
+        "Carbon AMM",
+        &target.dex,
+    )
+    .await?;
 
-        enforce_data_source_ready(data_source, distribution_period.to, "Carbon AMM", &self.dex)
-            .await?;
-
-        let positions = if !distribution_period.needs_initialization {
-            db.get_campaign_concentrated_amm_pool_liquidity_positions(
-                chain_type,
-                chain_id,
-                campaign.id,
-            )
+    let positions = if !distribution_period.needs_initialization {
+        db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_type, chain_id, campaign.id)
             .await?
-        } else {
-            tracing::info!("Activating campaign with id {}", campaign.id);
+    } else {
+        tracing::info!("Activating campaign with id {}", campaign.id);
 
-            let campaign_activation_block = resolver_client
-                .resolve_block_at(chain_type, chain_id, campaign.from)
-                .await?;
-
-            let pool_state = data_source
-                .fetch_pool_state_at_block(campaign_activation_block.number, self.pool)
-                .await?;
-            self.tick = Some(pool_state.tick);
-            self.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
-
-            let positions = data_source
-                .fetch_carbon_positions_at_block(campaign_activation_block.number, self.pool)
-                .await?;
-
-            campaign.updated_at = Some(campaign.from);
-
-            positions
-        };
-
-        let campaign_pool_id = self.pool;
-
-        let processed_kpi = process_kpi(
-            db.clone(),
-            chain_type,
-            chain_id,
-            self.pool,
-            distribution_period,
-            campaign.specification.as_ref(),
-        )
-        .await?;
-
-        let ProcessedWhitelistAndBlacklist {
-            whitelist,
-            blacklist,
-        } = process_whitelist_and_blacklist(
-            campaign.specification.as_ref(),
-            additional_whitelist.clone(),
-            additional_blacklist.clone(),
-        );
-
-        let mut distributor = Distributor::new(
-            chain_type,
-            campaign,
-            self,
-            distribution_period,
-            // Carbon only supports liquidity weighting
-            [U256::ZERO, U256::ZERO, U256_1_000_000],
-            positions,
-            Some(processed_kpi),
-            whitelist,
-            blacklist,
-        )
-        .await?;
-
-        let updates = data_source
-            .fetch_carbon_updates_in_range(
-                campaign_pool_id,
-                distribution_period.from,
-                distribution_period.to,
-            )
+        let campaign_activation_block = resolver_client
+            .resolve_block_at(chain_type, chain_id, campaign.from)
             .await?;
 
-        for update in updates.into_iter() {
-            distributor.process(update)?;
-        }
+        let pool_state = data_source
+            .fetch_pool_state_at_block(campaign_activation_block.number, target.pool)
+            .await?;
+        target.tick = Some(pool_state.tick);
+        target.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
 
-        distributor.finalize()
+        let positions = data_source
+            .fetch_carbon_positions_at_block(campaign_activation_block.number, target.pool)
+            .await?;
+
+        campaign.updated_at = Some(campaign.from);
+
+        positions
+    };
+
+    let campaign_pool_id = target.pool;
+
+    let ProcessedWhitelistAndBlacklist {
+        whitelist,
+        blacklist,
+    } = process_whitelist_and_blacklist(
+        campaign.specification.as_ref(),
+        additional_whitelist.clone(),
+        additional_blacklist.clone(),
+    );
+
+    let mut distributor = Distributor::new(
+        chain_type,
+        chain_id,
+        db,
+        campaign,
+        target,
+        distribution_period,
+        // Carbon only supports liquidity weighting
+        [U256::ZERO, U256::ZERO, U256_1_000_000],
+        positions,
+        fixed_apr_data,
+        whitelist,
+        blacklist,
+    )
+    .await?;
+
+    let updates = data_source
+        .fetch_carbon_updates_in_range(
+            campaign_pool_id,
+            distribution_period.from,
+            distribution_period.to,
+        )
+        .await?;
+
+    for update in updates.into_iter() {
+        distributor.process(update)?;
     }
+
+    distributor.finalize()
 }

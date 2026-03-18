@@ -13,8 +13,6 @@ pub enum CampaignKind {
     AaveV3Supply = 6,
     AaveV3Borrow = 7,
     AaveV3NetSupply = 8,
-    AaveV3BridgeAndSupply = 9,
-    JumperWhitelistedAmmPoolLiquidity = 10,
     HoldFungibleAsset = 11,
     Odyssey = 12,
 }

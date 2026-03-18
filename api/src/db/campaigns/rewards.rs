@@ -286,6 +286,7 @@ impl Db {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn get_reward_campaign_items(
         &self,
         chain_type: ChainType,

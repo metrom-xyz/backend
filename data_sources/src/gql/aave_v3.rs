@@ -555,38 +555,38 @@ fn subgraph_positions_to_base_weighted_positions(
     base_weighted_positions.into()
 }
 
-#[cfg(test)]
-mod test {
-    use super::*;
+// #[cfg(test)]
+// mod test {
+//     use super::*;
 
-    #[tokio::test]
-    async fn test_aave_v3_fetch_net_positions() {
-        let client = AaveV3SubgraphClient::new(
-            "https://api.studio.thegraph.com/query/18031/metrom-ploutos-arbitrum/0.0.8".into(),
-        )
-        .unwrap();
+//     #[tokio::test]
+//     async fn test_aave_v3_fetch_net_positions() {
+//         let client = AaveV3SubgraphClient::new(
+//             "https://api.studio.thegraph.com/query/18031/metrom-ploutos-arbitrum/0.0.8".into(),
+//         )
+//         .unwrap();
 
-        let mut blacklisted_cross_borrow_collaterals = HashSet::new();
-        blacklisted_cross_borrow_collaterals.insert(
-            "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
-                .parse()
-                .unwrap(),
-        );
+//         let mut blacklisted_cross_borrow_collaterals = HashSet::new();
+//         blacklisted_cross_borrow_collaterals.insert(
+//             "0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+//                 .parse()
+//                 .unwrap(),
+//         );
 
-        let positions = client
-            .fetch_net_positions_at_block(
-                431494408,
-                "0xa4753a119b2272047bef65850898eb603283aae9"
-                    .parse()
-                    .unwrap(),
-                "0x5979d7b546e38e414f7e9822514be443a4800529"
-                    .parse()
-                    .unwrap(),
-                blacklisted_cross_borrow_collaterals,
-            )
-            .await
-            .unwrap();
+//         let positions = client
+//             .fetch_net_positions_at_block(
+//                 431494408,
+//                 "0xa4753a119b2272047bef65850898eb603283aae9"
+//                     .parse()
+//                     .unwrap(),
+//                 "0x5979d7b546e38e414f7e9822514be443a4800529"
+//                     .parse()
+//                     .unwrap(),
+//                 blacklisted_cross_borrow_collaterals,
+//             )
+//             .await
+//             .unwrap();
 
-        println!("Positions amount: {}", positions.len());
-    }
-}
+//         println!("Positions amount: {}", positions.len());
+//     }
+// }

@@ -1,12 +1,12 @@
 mod assigner;
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    constants::U256_1_000_000,
+    constants::{F64_SECONDS_IN_YEAR, U256_1_000_000},
     types::{
         address::Address,
         chain_type::ChainType,
@@ -14,6 +14,7 @@ use metrom_commons::{
             BaseWeightedPositions, BridgedWeightedPositions, ConcentratedAmmPoolLiquidityPositions,
             Positions,
         },
+        specification::{Distribution, KpiDistribution, KpiGoal},
     },
 };
 
@@ -21,33 +22,36 @@ use crate::{
     constants::DEFAULT_BLACKLISTED_ADDRESSES,
     tasks::campaigns::process::distributor::assigner::Assigner,
     types::campaigns::{
-        Campaign, DistributablePosition, DistributionPeriod, KpiMeasurement, ProcessedBundle,
-        StoreableCampaignTarget, StoreablePositions, UpdatedPositions,
+        Campaign, DistributablePosition, DistributionPeriod, FixedAprData, KpiMeasurement,
+        ProcessableCampaignTarget, ProcessablePositions, ProcessedBundle, UpdatedPositions,
     },
-    utils::{checked_mul_div, get_elapsed_seconds},
+    utils::{checked_mul_div, f64_to_ppm, get_elapsed_seconds},
 };
 
-impl StoreablePositions for BaseWeightedPositions {
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
+
+impl ProcessablePositions for BaseWeightedPositions {
     fn into_updated(self) -> UpdatedPositions {
         UpdatedPositions::BaseWeighted(self)
     }
 }
 
-impl StoreablePositions for BridgedWeightedPositions {
+impl ProcessablePositions for BridgedWeightedPositions {
     fn into_updated(self) -> UpdatedPositions {
         UpdatedPositions::BridgedWeighted(self)
     }
 }
 
-impl StoreablePositions for ConcentratedAmmPoolLiquidityPositions {
+impl ProcessablePositions for ConcentratedAmmPoolLiquidityPositions {
     fn into_updated(self) -> UpdatedPositions {
         UpdatedPositions::ConcentratedAmmPoolLiquidity(self)
     }
 }
 
 #[derive(Debug)]
-pub struct ProcessedKpi {
-    pub measurement: Option<KpiMeasurement>,
+pub struct DistributionModifier {
+    pub kpi_measurement: Option<KpiMeasurement>,
     pub distributable_percentage: U256,
 }
 
@@ -65,18 +69,20 @@ pub struct Distributor<T, const PARTITIONS: usize, P: DistributablePosition<T, P
     blacklist: Option<Vec<Address>>,
 }
 
-impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePosition<T, PARTITIONS>>
+impl<T: ProcessableCampaignTarget, const PARTITIONS: usize, P: DistributablePosition<T, PARTITIONS>>
     Distributor<T, PARTITIONS, P>
 {
     #[allow(clippy::too_many_arguments)]
     pub async fn new(
         chain_type: ChainType,
+        chain_id: i32,
+        db: Arc<Db>,
         mut campaign: Campaign,
         target: T,
-        distribution_period: DistributionPeriod,
+        mut distribution_period: DistributionPeriod,
         partition_weights: [U256; PARTITIONS],
         positions: Positions<P>,
-        processed_kpi: Option<ProcessedKpi>,
+        fixed_apr_data: Option<FixedAprData>,
         whitelist: Option<Vec<Address>>,
         blacklist: Option<Vec<Address>>,
     ) -> anyhow::Result<Self> {
@@ -91,17 +97,28 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
             )
         }
 
-        let kpi_multiplier = processed_kpi
-            .as_ref()
-            .map(|kpi| kpi.distributable_percentage)
-            .unwrap_or(U256_1_000_000);
-        let kpi_measurement = processed_kpi.and_then(|kpi| kpi.measurement);
+        let distribution_modifier = process_distribution_modifier(
+            db,
+            chain_type,
+            chain_id,
+            &mut distribution_period,
+            &mut campaign,
+            &target,
+            fixed_apr_data
+        )
+            .await
+            .with_context(|| format!(
+                "Could not proces distribution modifier for campaign with id {} in chain with type {} and id {}",
+                campaign.id,
+                chain_type,
+                chain_id
+            ))?;
 
         let assigner = Assigner::new(
             chain_type,
+            &mut campaign,
             distribution_period,
-            &mut campaign.distributables,
-            kpi_multiplier,
+            distribution_modifier.distributable_percentage,
         )
         .context("Could not instantiate assigned")?;
 
@@ -109,7 +126,7 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
             chain_type,
             campaign,
             target,
-            kpi_measurement,
+            kpi_measurement: distribution_modifier.kpi_measurement,
             distribution_period,
             partition_weights,
             assigner,
@@ -281,7 +298,7 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
 
     pub fn finalize(mut self) -> anyhow::Result<ProcessedBundle>
     where
-        Positions<P>: StoreablePositions,
+        Positions<P>: ProcessablePositions,
     {
         self.distribute(self.distribution_period.to)?;
 
@@ -295,4 +312,133 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
             kpi_measurement: self.kpi_measurement,
         })
     }
+}
+
+pub async fn process_distribution_modifier<T: ProcessableCampaignTarget>(
+    db: Arc<Db>,
+    chain_type: ChainType,
+    chain_id: i32,
+    distribution_period: &mut DistributionPeriod,
+    campaign: &mut Campaign,
+    target: &T,
+    fixed_apr_data: Option<FixedAprData>,
+) -> anyhow::Result<DistributionModifier> {
+    if let Some(ref specification) = campaign.specification
+        && let Some(ref distribution) = specification.distribution
+    {
+        let out = match distribution {
+            Distribution::Kpi(kpi) => process_kpi_distribution_modifier(
+                chain_type,
+                chain_id,
+                db,
+                distribution_period,
+                kpi,
+                target,
+            ).await
+                .with_context(|| format!(
+                    "Could not process KPI distribution modifier for campaign with id {} in chain with type {} and id {}",
+                    campaign.id,
+                    chain_type,
+                    chain_id
+                ))?,
+            Distribution::Fixed(fixed) => process_fixed_distribution_modifier(
+                distribution_period,
+                campaign,
+                fixed.apr,
+                fixed_apr_data.with_context(|| format!("No fixed APR data found for campaign with id {} in chain with type {} and id {}", campaign.id, chain_type, chain_id))?,
+            ).await
+                .with_context(|| format!(
+                    "Could not process fixed distribution modifier for campaign with id {} in chain with type {} and id {}",
+                    campaign.id,
+                    chain_type,
+                    chain_id
+                ))?,
+            Distribution::Variable => DistributionModifier {
+                kpi_measurement: None,
+                distributable_percentage: U256_1_000_000
+            },
+        };
+
+        Ok(out)
+    } else {
+        Ok(DistributionModifier {
+            kpi_measurement: None,
+            distributable_percentage: U256_1_000_000,
+        })
+    }
+}
+
+pub async fn process_kpi_distribution_modifier<T: ProcessableCampaignTarget>(
+    chain_type: ChainType,
+    chain_id: i32,
+    db: Arc<Db>,
+    distribution_period: &DistributionPeriod,
+    kpi: &KpiDistribution,
+    target: &T,
+) -> anyhow::Result<DistributionModifier> {
+    let goal_reached_percentage = match kpi.goal {
+        KpiGoal::RangePoolTvl {
+            lower_usd_target,
+            upper_usd_target,
+        } => {
+            let measurement = target
+                .kpi_measurement(chain_type, chain_id, db, distribution_period)
+                .await?;
+
+            if let Some(measurement) = measurement {
+                let total_range = upper_usd_target - lower_usd_target;
+                let reached_range = measurement - lower_usd_target;
+                reached_range / total_range
+            } else {
+                // Something went wrong here, as there is no average measurement... we
+                // just distribute everything to LPs as a fallback
+                1.0
+            }
+        }
+    };
+
+    let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
+    let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
+    let kpi_reached_percentage = kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
+    let distributable_percentage = f64_to_ppm(minimum_payout_percentage + kpi_reached_percentage);
+
+    Ok(DistributionModifier {
+        kpi_measurement: Some(KpiMeasurement {
+            from: distribution_period.from,
+            to: distribution_period.to,
+            percentage: goal_reached_percentage,
+        }),
+        distributable_percentage,
+    })
+}
+
+pub async fn process_fixed_distribution_modifier(
+    distribution_period: &mut DistributionPeriod,
+    campaign: &mut Campaign,
+    targeted_apr: f64,
+    fixed_apr_data: FixedAprData,
+) -> anyhow::Result<DistributionModifier> {
+    let required_usd_per_second = (targeted_apr * fixed_apr_data.usd_tvl) / F64_SECONDS_IN_YEAR;
+    let period_duration_seconds =
+        ((distribution_period.to - distribution_period.from).num_seconds()) as f64;
+    let required_usd_for_period = required_usd_per_second * period_duration_seconds;
+    let remaining_usd = fixed_apr_data.remaining_rewards_usd_value;
+
+    if remaining_usd < required_usd_for_period {
+        let max_duration_seconds = (remaining_usd / required_usd_per_second).floor() as u64;
+        let new_to = distribution_period.from + Duration::from_secs(max_duration_seconds);
+
+        distribution_period.to = new_to;
+        distribution_period.duration =
+            U256::from((distribution_period.to - distribution_period.from).num_seconds());
+        campaign.to = new_to;
+    } else {
+        let ratio = required_usd_for_period / remaining_usd;
+        distribution_period.distributable_percentage = f64_to_ppm(ratio);
+    }
+
+    Ok(DistributionModifier {
+        kpi_measurement: None,
+        distributable_percentage: U256_1_000_000,
+    })
 }

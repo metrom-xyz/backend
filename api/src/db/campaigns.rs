@@ -14,7 +14,8 @@ use metrom_commons::types::{
     amm::Amm,
     amm_pool_id::AmmPoolId,
     campaign_target::{
-        AmmPoolLiquidityTarget, CampaignTarget, GmxV1Target, LiquityV2Target, OdysseyTarget,
+        AmmPoolLiquidityTarget, CampaignTarget, GmxV1Target, LiquityV2BaseTarget,
+        LiquityV2DebtTarget, LiquityV2StabilityPoolTarget, OdysseyTarget,
     },
     chain_type::ChainType,
     specification::{Distribution, FixedDistribution, KpiGoal, PriceRange, Weighting},
@@ -898,10 +899,9 @@ pub fn sorted_points_distributor_campaigns_from_rows(
             row.try_get::<_, Option<Address>>("lv2dt_collateral_address")?
         {
             (
-                ExtendedCampaignTarget::Base(CampaignTarget::LiquityV2Debt(LiquityV2Target {
-                    brand,
-                    collateral,
-                })),
+                ExtendedCampaignTarget::Base(CampaignTarget::LiquityV2Debt(LiquityV2DebtTarget(
+                    LiquityV2BaseTarget { brand, collateral },
+                ))),
                 None,
             )
         } else if let Some(collateral) =
@@ -909,7 +909,7 @@ pub fn sorted_points_distributor_campaigns_from_rows(
         {
             (
                 ExtendedCampaignTarget::Base(CampaignTarget::LiquityV2StabilityPool(
-                    LiquityV2Target { brand, collateral },
+                    LiquityV2StabilityPoolTarget(LiquityV2BaseTarget { brand, collateral }),
                 )),
                 None,
             )

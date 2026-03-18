@@ -1,9 +1,12 @@
+use std::sync::Arc;
+
 use alloy::primitives::{I256, U256};
 use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
         campaign_target::{CampaignTarget, GmxV1Target},
+        chain_type::ChainType,
         positions::{BaseWeightedPosition, Positions},
     },
 };
@@ -16,10 +19,13 @@ use crate::{
         ProcessedWhitelistAndBlacklist, enforce_data_source_ready, process_whitelist_and_blacklist,
     },
     types::campaigns::{
-        Campaign, CampaignProcessor, DistributablePosition, ProcessCampaignContext,
-        ProcessedBundle, StoreableCampaignTarget, UpdatesProcessor,
+        Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod,
+        ProcessCampaignContext, ProcessableCampaignTarget, ProcessedBundle, UpdatesProcessor,
     },
 };
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
 
 use super::distributor::Distributor;
 
@@ -120,19 +126,27 @@ impl UpdatesProcessor<GmxV1Target, 1, BaseWeightedPosition, BaseUpdateEvent>
     }
 }
 
-impl StoreableCampaignTarget for GmxV1Target {
+#[async_trait::async_trait]
+impl ProcessableCampaignTarget for GmxV1Target {
     fn wrap_for_update(self) -> Option<CampaignTarget> {
         None
+    }
+
+    async fn kpi_measurement(
+        &self,
+        _: ChainType,
+        _: i32,
+        _: Arc<Db>,
+        _: &DistributionPeriod,
+    ) -> anyhow::Result<Option<f64>> {
+        // KPI not supported
+        Ok(None)
     }
 }
 
 #[async_trait::async_trait]
-impl CampaignProcessor<()> for GmxV1Target {
-    async fn process(
-        self,
-        _: (),
-        context: ProcessCampaignContext,
-    ) -> anyhow::Result<ProcessedBundle> {
+impl CampaignProcessor for GmxV1Target {
+    async fn process(self, context: ProcessCampaignContext) -> anyhow::Result<ProcessedBundle> {
         let ProcessCampaignContext {
             chain_type,
             chain_id,
@@ -141,6 +155,7 @@ impl CampaignProcessor<()> for GmxV1Target {
             mut campaign,
             db,
             resolver_client,
+            fixed_apr_data,
             additional_whitelist,
             additional_blacklist,
         } = context;
@@ -191,14 +206,15 @@ impl CampaignProcessor<()> for GmxV1Target {
 
         let mut processor = Distributor::new(
             chain_type,
+            chain_id,
+            db.clone(),
             campaign,
             self,
             distribution_period,
             // just one partition, i.e. no partitioning supported for this campaign type
             [U256_1_000_000],
             positions,
-            // No KPI is supported for GMX v1 campaigns
-            None,
+            fixed_apr_data,
             whitelist,
             blacklist,
         )

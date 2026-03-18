@@ -11,7 +11,7 @@ use metrom_commons::types::{
         BaseWeightedPositions, BridgedWeightedPositions, ConcentratedAmmPoolLiquidityPositions,
         Position,
     },
-    specification::{KpiDistribution, Specification},
+    specification::{Distribution, KpiDistribution, Specification},
 };
 use metrom_data_sources::{registry::DataSourcesRegistry, traits::Update};
 use metrom_resolver_client::ResolverClient;
@@ -38,6 +38,23 @@ pub struct Campaign {
     pub distributables: Vec<Distributable>,
 }
 
+impl Campaign {
+    pub fn is_points(&self) -> bool {
+        self.distributables.len() == 1 && self.distributables.first().unwrap().asset.is_zero()
+    }
+
+    pub fn is_fixed_apr(&self) -> bool {
+        if !self.is_points()
+            && let Some(ref specification) = self.specification
+            && let Some(Distribution::Fixed(_)) = specification.distribution
+        {
+            true
+        } else {
+            false
+        }
+    }
+}
+
 pub trait DistributablePosition<T, const PARTITIONS: usize>: Position {
     fn weights(
         &self,
@@ -47,11 +64,20 @@ pub trait DistributablePosition<T, const PARTITIONS: usize>: Position {
     ) -> anyhow::Result<[U256; PARTITIONS]>;
 }
 
-pub trait StoreableCampaignTarget {
+#[async_trait::async_trait]
+pub trait ProcessableCampaignTarget {
     fn wrap_for_update(self) -> Option<CampaignTarget>;
+
+    async fn kpi_measurement(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        db: Arc<Db>,
+        distribution_period: &DistributionPeriod,
+    ) -> anyhow::Result<Option<f64>>;
 }
 
-pub trait StoreablePositions {
+pub trait ProcessablePositions {
     fn into_updated(self) -> UpdatedPositions;
 }
 
@@ -73,9 +99,15 @@ pub struct ProcessedBundle {
     pub additional_blacklist: Option<Vec<Address>>,
 }
 
+#[derive(Debug)]
+pub struct FixedAprData {
+    pub usd_tvl: f64,
+    pub remaining_rewards_usd_value: f64,
+}
+
 #[async_trait::async_trait]
 pub trait UpdatesProcessor<
-    T: StoreableCampaignTarget,
+    T: ProcessableCampaignTarget,
     const PARTITIONS: usize,
     P: DistributablePosition<T, PARTITIONS>,
     E,
@@ -94,19 +126,16 @@ pub struct ProcessCampaignContext {
     pub db: Arc<Db>,
     pub resolver_client: Arc<ResolverClient>,
     pub data_sources_registry: Arc<DataSourcesRegistry>,
+    pub fixed_apr_data: Option<FixedAprData>,
     pub additional_whitelist: Option<Vec<Address>>,
     pub additional_blacklist: Option<Vec<Address>>,
 }
 
 #[async_trait::async_trait]
-pub trait CampaignProcessor<A> {
-    async fn process(
-        self,
-        action_selector: A,
-        context: ProcessCampaignContext,
-    ) -> anyhow::Result<ProcessedBundle>
+pub trait CampaignProcessor {
+    async fn process(self, context: ProcessCampaignContext) -> anyhow::Result<ProcessedBundle>
     where
-        Self: StoreableCampaignTarget + Sized;
+        Self: ProcessableCampaignTarget + Sized;
 }
 
 #[derive(Debug)]
@@ -122,7 +151,7 @@ pub struct Assignment {
     pub amount: U256,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct KpiMeasurement {
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,

@@ -3,7 +3,7 @@ use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
-        campaign_target::LiquityV2Target,
+        campaign_target::LiquityV2DebtTarget,
         positions::{BaseWeightedPosition, Positions},
     },
 };
@@ -12,15 +12,15 @@ use metrom_data_sources::traits::{Update, liquity_v2::LiquityV2MintedDebtUpdateE
 use crate::{
     tasks::campaigns::process::{
         ProcessedWhitelistAndBlacklist, distributor::Distributor, enforce_data_source_ready,
-        liquity_v2::process_kpi, process_whitelist_and_blacklist,
+        process_whitelist_and_blacklist,
     },
     types::campaigns::{
         CampaignProcessor, ProcessCampaignContext, ProcessedBundle, UpdatesProcessor,
     },
 };
 
-impl UpdatesProcessor<LiquityV2Target, 1, BaseWeightedPosition, LiquityV2MintedDebtUpdateEvent>
-    for Distributor<LiquityV2Target, 1, BaseWeightedPosition>
+impl UpdatesProcessor<LiquityV2DebtTarget, 1, BaseWeightedPosition, LiquityV2MintedDebtUpdateEvent>
+    for Distributor<LiquityV2DebtTarget, 1, BaseWeightedPosition>
 {
     fn process(&mut self, update: Update<LiquityV2MintedDebtUpdateEvent>) -> anyhow::Result<()> {
         self.distribute(update.timestamp)?;
@@ -68,15 +68,9 @@ impl UpdatesProcessor<LiquityV2Target, 1, BaseWeightedPosition, LiquityV2MintedD
     }
 }
 
-pub struct DebtLiquityV2Marker;
-
 #[async_trait::async_trait]
-impl CampaignProcessor<DebtLiquityV2Marker> for LiquityV2Target {
-    async fn process(
-        self,
-        _: DebtLiquityV2Marker,
-        context: ProcessCampaignContext,
-    ) -> anyhow::Result<ProcessedBundle> {
+impl CampaignProcessor for LiquityV2DebtTarget {
+    async fn process(self, context: ProcessCampaignContext) -> anyhow::Result<ProcessedBundle> {
         let ProcessCampaignContext {
             chain_type,
             chain_id,
@@ -85,17 +79,25 @@ impl CampaignProcessor<DebtLiquityV2Marker> for LiquityV2Target {
             mut campaign,
             resolver_client,
             data_sources_registry,
+            fixed_apr_data,
             additional_whitelist,
             additional_blacklist,
         } = context;
 
-        let data_source = data_sources_registry.try_get_liquity_v2(chain_type, chain_id, &self.brand).with_context(|| format!("Could not find Liquity v2 data source for brand {} in chain with type {} and id {}", &self.brand, chain_type, chain_id))?;
+        let data_source = data_sources_registry
+            .try_get_liquity_v2(chain_type, chain_id, &self.0.brand)
+            .with_context(|| format!(
+                "Could not find Liquity v2 data source for brand {} in chain with type {} and id {}",
+                &self.0.brand,
+                chain_type,
+                chain_id
+            ))?;
 
         enforce_data_source_ready(
             data_source,
             distribution_period.to,
             "Liquity v2",
-            &self.brand,
+            &self.0.brand,
         )
         .await?;
 
@@ -112,7 +114,7 @@ impl CampaignProcessor<DebtLiquityV2Marker> for LiquityV2Target {
                 let positions = data_source
                     .fetch_minted_debt_positions_at_block(
                         campaign_activation_block.number,
-                        self.collateral,
+                        self.0.collateral,
                     )
                     .await?;
 
@@ -121,19 +123,7 @@ impl CampaignProcessor<DebtLiquityV2Marker> for LiquityV2Target {
                 positions
             };
 
-        let collateral = self.collateral;
-
-        let processed_kpi = process_kpi(
-            db.clone(),
-            chain_type,
-            chain_id,
-            self.brand.clone(),
-            collateral,
-            distribution_period,
-            campaign.specification.as_ref(),
-            false,
-        )
-        .await?;
+        let collateral = self.0.collateral;
 
         let ProcessedWhitelistAndBlacklist {
             whitelist,
@@ -146,13 +136,15 @@ impl CampaignProcessor<DebtLiquityV2Marker> for LiquityV2Target {
 
         let mut distributor = Distributor::new(
             chain_type,
+            chain_id,
+            db,
             campaign,
             self,
             distribution_period,
             // only 1 partition supported for this campaign type
             [U256_1_000_000],
             positions,
-            Some(processed_kpi),
+            fixed_apr_data,
             whitelist,
             blacklist,
         )

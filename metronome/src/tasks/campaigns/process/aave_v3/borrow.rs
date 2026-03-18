@@ -6,10 +6,9 @@ use metrom_commons::{
     constants::U256_1_000_000,
     types::{
         address::Address,
-        campaign_target::{AaveV3Target, CampaignTarget},
+        campaign_target::{AaveV3BorrowTarget, CampaignTarget},
         chain_type::ChainType,
         positions::{BaseWeightedPosition, BaseWeightedPositions, Positions},
-        specification::{Distribution, KpiGoal, Specification},
     },
 };
 use metrom_data_sources::traits::{
@@ -21,58 +20,59 @@ use metrom_resolver_client::ResolverClient;
 use crate::{
     constants::DURATION_7_MINUTES_AND_A_HALF_SECONDS,
     tasks::campaigns::process::{
-        ProcessedWhitelistAndBlacklist,
-        distributor::{Distributor, ProcessedKpi},
-        enforce_data_source_ready, process_whitelist_and_blacklist,
+        ProcessedWhitelistAndBlacklist, distributor::Distributor, enforce_data_source_ready,
+        process_whitelist_and_blacklist,
     },
     types::campaigns::{
-        Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod, KpiMeasurement,
-        ProcessCampaignContext, ProcessedBundle, StoreableCampaignTarget, UpdatesProcessor,
+        Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod, FixedAprData,
+        ProcessCampaignContext, ProcessableCampaignTarget, ProcessedBundle, UpdatesProcessor,
     },
-    utils::f64_to_ppm,
 };
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-#[derive(Clone, Copy)]
-pub enum AaveV3Action {
-    Supply,
-    Borrow,
-}
-
-impl DistributablePosition<AaveV3Target, 1> for BaseWeightedPosition {
-    fn weights(&self, _: &Campaign, _: &AaveV3Target, _: [U256; 1]) -> anyhow::Result<[U256; 1]> {
+impl DistributablePosition<AaveV3BorrowTarget, 1> for BaseWeightedPosition {
+    fn weights(
+        &self,
+        _: &Campaign,
+        _: &AaveV3BorrowTarget,
+        _: [U256; 1],
+    ) -> anyhow::Result<[U256; 1]> {
         Ok([self.virtual_weight()])
     }
 }
 
 struct Processor {
-    distributor: Distributor<AaveV3Target, 1, BaseWeightedPosition>,
+    distributor: Distributor<AaveV3BorrowTarget, 1, BaseWeightedPosition>,
 }
 
 impl Processor {
     #[allow(clippy::too_many_arguments)]
     pub async fn new(
         chain_type: ChainType,
+        chain_id: i32,
+        db: Arc<Db>,
         campaign: Campaign,
-        target: AaveV3Target,
+        target: AaveV3BorrowTarget,
         distribution_period: DistributionPeriod,
         positions: BaseWeightedPositions,
-        processed_kpi: Option<ProcessedKpi>,
+        fixed_apr_data: Option<FixedAprData>,
         whitelist: Option<Vec<Address>>,
         blacklist: Option<Vec<Address>>,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             distributor: Distributor::new(
                 chain_type,
+                chain_id,
+                db,
                 campaign,
                 target,
                 distribution_period,
                 // just one partition, i.e. no partitioning supported for this campaign type
                 [U256_1_000_000],
                 positions,
-                processed_kpi,
+                fixed_apr_data,
                 whitelist,
                 blacklist,
             )
@@ -81,7 +81,9 @@ impl Processor {
     }
 }
 
-impl UpdatesProcessor<AaveV3Target, 1, BaseWeightedPosition, AaveV3UpdateEvent> for Processor {
+impl UpdatesProcessor<AaveV3BorrowTarget, 1, BaseWeightedPosition, AaveV3UpdateEvent>
+    for Processor
+{
     fn process(&mut self, update: Update<AaveV3UpdateEvent>) -> anyhow::Result<()> {
         self.distributor.distribute(update.timestamp)?;
 
@@ -124,19 +126,37 @@ impl UpdatesProcessor<AaveV3Target, 1, BaseWeightedPosition, AaveV3UpdateEvent> 
     }
 }
 
-impl StoreableCampaignTarget for AaveV3Target {
+#[async_trait::async_trait]
+impl ProcessableCampaignTarget for AaveV3BorrowTarget {
     fn wrap_for_update(self) -> Option<CampaignTarget> {
         None
+    }
+
+    async fn kpi_measurement(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        db: Arc<Db>,
+        distribution_period: &DistributionPeriod,
+    ) -> anyhow::Result<Option<f64>> {
+        Ok(db
+            .get_average_aave_v3_collateral_measurement_in_range(
+                chain_type,
+                chain_id,
+                self.0.brand.clone(),
+                self.0.market,
+                self.0.collateral,
+                distribution_period.from,
+                distribution_period.to,
+            )
+            .await?
+            .map(|measurement| measurement.usd_debt))
     }
 }
 
 #[async_trait::async_trait]
-impl CampaignProcessor<AaveV3Action> for AaveV3Target {
-    async fn process(
-        self,
-        action_selector: AaveV3Action,
-        context: ProcessCampaignContext,
-    ) -> anyhow::Result<ProcessedBundle> {
+impl CampaignProcessor for AaveV3BorrowTarget {
+    async fn process(self, context: ProcessCampaignContext) -> anyhow::Result<ProcessedBundle> {
         let ProcessCampaignContext {
             chain_type,
             chain_id,
@@ -145,41 +165,31 @@ impl CampaignProcessor<AaveV3Action> for AaveV3Target {
             mut campaign,
             db,
             resolver_client,
+            fixed_apr_data,
             additional_whitelist,
             additional_blacklist,
         } = context;
 
         let data_source = data_sources_registry
-            .try_get_aave_v3(chain_type, chain_id, &self.brand)
+            .try_get_aave_v3(chain_type, chain_id, &self.0.brand)
             .with_context(|| {
                 format!(
                     "Could not get Aave v3 data source for brand {} in chain with type {} and id {}",
-                    &self.brand, chain_type, chain_id
+                    &self.0.brand, chain_type, chain_id
                 )
             })?;
 
-        enforce_data_source_ready(data_source, distribution_period.to, "Aave v3", &self.brand)
-            .await?;
+        enforce_data_source_ready(
+            data_source,
+            distribution_period.to,
+            "Aave v3",
+            &self.0.brand,
+        )
+        .await?;
 
         if distribution_period.needs_initialization {
             campaign.updated_at = Some(campaign.from);
         };
-
-        let market_address = self.market;
-        let collateral_address = self.collateral;
-
-        let processed_kpi = process_kpi(
-            db.clone(),
-            chain_type,
-            chain_id,
-            self.brand.clone(),
-            market_address,
-            collateral_address,
-            distribution_period,
-            campaign.specification.as_ref(),
-            action_selector,
-        )
-        .await?;
 
         let ProcessedWhitelistAndBlacklist {
             whitelist,
@@ -196,16 +206,15 @@ impl CampaignProcessor<AaveV3Action> for AaveV3Target {
             process_events_campaign(
                 chain_type,
                 chain_id,
-                data_source,
                 db,
+                data_source,
                 resolver_client,
                 distribution_period,
                 self,
                 campaign,
-                processed_kpi,
+                fixed_apr_data,
                 whitelist,
                 blacklist,
-                action_selector,
             )
             .await
             .with_context(|| {
@@ -215,15 +224,15 @@ impl CampaignProcessor<AaveV3Action> for AaveV3Target {
             process_no_events_campaign(
                 chain_type,
                 chain_id,
+                db,
                 data_source,
                 resolver_client,
                 distribution_period,
                 self,
                 campaign,
-                processed_kpi,
+                fixed_apr_data,
                 whitelist,
                 blacklist,
-                action_selector,
             )
             .await
             .with_context(|| format!("Could not process no events campaign with id {campaign_id}"))
@@ -235,16 +244,15 @@ impl CampaignProcessor<AaveV3Action> for AaveV3Target {
 async fn process_events_campaign(
     chain_type: ChainType,
     chain_id: i32,
-    data_source: &dyn AaveV3DataSource,
     db: Arc<Db>,
+    data_source: &dyn AaveV3DataSource,
     resolver_client: Arc<ResolverClient>,
     distribution_period: DistributionPeriod,
-    target: AaveV3Target,
+    target: AaveV3BorrowTarget,
     campaign: Campaign,
-    processed_kpi: ProcessedKpi,
+    fixed_apr_data: Option<FixedAprData>,
     whitelist: Option<Vec<Address>>,
     blacklist: Option<Vec<Address>>,
-    action_selector: AaveV3Action,
 ) -> anyhow::Result<ProcessedBundle> {
     let positions: Positions<BaseWeightedPosition> = if !distribution_period.needs_initialization {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
@@ -255,58 +263,40 @@ async fn process_events_campaign(
             .resolve_block_at(chain_type, chain_id, campaign.from)
             .await?;
 
-        match action_selector {
-            AaveV3Action::Supply => {
-                data_source
-                    .fetch_supply_positions_at_block(
-                        campaign_activation_block.number,
-                        target.market,
-                        target.collateral,
-                    )
-                    .await?
-            }
-            AaveV3Action::Borrow => {
-                data_source
-                    .fetch_debt_positions_at_block(
-                        campaign_activation_block.number,
-                        target.market,
-                        target.collateral,
-                    )
-                    .await?
-            }
-        }
+        data_source
+            .fetch_debt_positions_at_block(
+                campaign_activation_block.number,
+                target.0.market,
+                target.0.collateral,
+            )
+            .await?
     };
 
-    let market_address = target.market;
-    let collateral_address = target.collateral;
+    let market_address = target.0.market;
+    let collateral_address = target.0.collateral;
 
     let mut processor = Processor::new(
         chain_type,
+        chain_id,
+        db,
         campaign,
         target,
         distribution_period,
         positions,
-        Some(processed_kpi),
+        fixed_apr_data,
         whitelist,
         blacklist,
     )
     .await?;
 
-    let updates = match action_selector {
-        AaveV3Action::Borrow => data_source.fetch_debt_updates_in_range(
+    let updates = data_source
+        .fetch_debt_updates_in_range(
             distribution_period.from,
             distribution_period.to,
             market_address,
             collateral_address,
-        ),
-        AaveV3Action::Supply => data_source.fetch_supply_updates_in_range(
-            distribution_period.from,
-            distribution_period.to,
-            market_address,
-            collateral_address,
-        ),
-    }
-    .await?;
+        )
+        .await?;
 
     for update in updates.into_iter() {
         processor.process(update)?;
@@ -319,15 +309,15 @@ async fn process_events_campaign(
 async fn process_no_events_campaign(
     chain_type: ChainType,
     chain_id: i32,
+    db: Arc<Db>,
     data_source: &dyn AaveV3DataSource,
     resolver_client: Arc<ResolverClient>,
     distribution_period: DistributionPeriod,
-    target: AaveV3Target,
+    target: AaveV3BorrowTarget,
     campaign: Campaign,
-    processed_kpi: ProcessedKpi,
+    fixed_apr_data: Option<FixedAprData>,
     whitelist: Option<Vec<Address>>,
     blacklist: Option<Vec<Address>>,
-    action_selector: AaveV3Action,
 ) -> anyhow::Result<ProcessedBundle> {
     // Here we use a mechanism to avoid temporary data source interruprions to mess up the campaign's distributions.
     // With realtime events we don't have this issue, because as soon as the data source comes back, we can simply
@@ -338,12 +328,14 @@ async fn process_no_events_campaign(
 
     let mut distributor = Distributor::new(
         chain_type,
+        chain_id,
+        db,
         campaign,
         target,
         distribution_period,
         [U256_1_000_000],
         vec![].into(), // this will be set later on
-        Some(processed_kpi),
+        fixed_apr_data,
         whitelist,
         blacklist,
     )
@@ -366,20 +358,10 @@ async fn process_no_events_campaign(
             .with_context(|| format!("Could not resolve block at timestamp {new_updated_at}"))?;
         let block = block.number;
 
-        let positions = match action_selector {
-            AaveV3Action::Supply => {
-                let target = distributor.target();
-                data_source
-                    .fetch_supply_positions_at_block(block, target.market, target.collateral)
-                    .await?
-            }
-            AaveV3Action::Borrow => {
-                let target = distributor.target();
-                data_source
-                    .fetch_debt_positions_at_block(block, target.market, target.collateral)
-                    .await?
-            }
-        };
+        let target = distributor.target();
+        let positions = data_source
+            .fetch_debt_positions_at_block(block, target.0.market, target.0.collateral)
+            .await?;
 
         distributor.set_positions(positions);
         distributor.distribute(new_updated_at)?;
@@ -391,105 +373,4 @@ async fn process_no_events_campaign(
     }
 
     distributor.finalize()
-}
-
-// TODO: part of this function is the same as the one used for AMM pool liquidity and Liquity v2.
-// Consider extracting the common logic in a third function.
-#[allow(clippy::too_many_arguments)]
-pub async fn process_kpi(
-    db: Arc<Db>,
-    chain_type: ChainType,
-    chain_id: i32,
-    brand: String,
-    market: Address,
-    collateral: Address,
-    distribution_period: DistributionPeriod,
-    specification: Option<&Specification>,
-    action: AaveV3Action,
-) -> anyhow::Result<ProcessedKpi> {
-    if let Some(specification) = specification
-        && let Some(ref distribution) = specification.distribution
-        && let Distribution::Kpi(kpi) = distribution
-    {
-        let goal_reached_percentage = reached_goal_percentage(
-            db.clone(),
-            &kpi.goal,
-            chain_type,
-            chain_id,
-            brand,
-            market,
-            collateral,
-            distribution_period,
-            action,
-        )
-        .await?;
-
-        let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
-        let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
-        let kpi_reached_percentage = kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
-        let distributable_percentage =
-            f64_to_ppm(minimum_payout_percentage + kpi_reached_percentage);
-
-        Ok(ProcessedKpi {
-            measurement: Some(KpiMeasurement {
-                from: distribution_period.from,
-                to: distribution_period.to,
-                percentage: goal_reached_percentage,
-            }),
-            distributable_percentage,
-        })
-    } else {
-        Ok(ProcessedKpi {
-            measurement: None,
-            distributable_percentage: U256_1_000_000,
-        })
-    }
-}
-
-// TODO: part of this function is the same as the one used for AMM pool liquidity.
-// Consider extracting the common logic in a third function.
-#[allow(clippy::too_many_arguments)]
-async fn reached_goal_percentage(
-    db: Arc<Db>,
-    goal: &KpiGoal,
-    chain_type: ChainType,
-    chain_id: i32,
-    brand: String,
-    market: Address,
-    collateral: Address,
-    distribution_period: DistributionPeriod,
-    action: AaveV3Action,
-) -> anyhow::Result<f64> {
-    Ok(match goal {
-        KpiGoal::RangePoolTvl {
-            lower_usd_target,
-            upper_usd_target,
-        } => {
-            let average_measurement = db
-                .get_average_aave_v3_collateral_measurement_in_range(
-                    chain_type,
-                    chain_id,
-                    brand,
-                    market,
-                    collateral,
-                    distribution_period.from,
-                    distribution_period.to,
-                )
-                .await?;
-
-            if let Some(average_measurement) = average_measurement {
-                let total_range = upper_usd_target - lower_usd_target;
-                let measurement = match action {
-                    AaveV3Action::Supply => average_measurement.usd_supply,
-                    AaveV3Action::Borrow => average_measurement.usd_debt,
-                };
-                let reached_range = measurement - lower_usd_target;
-                reached_range / total_range
-            } else {
-                // Something went wrong here, as there is no average measurement... we
-                // just distribute everything to LPs as a fallback
-                1.0
-            }
-        }
-    })
 }

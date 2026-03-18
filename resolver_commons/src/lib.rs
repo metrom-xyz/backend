@@ -292,8 +292,14 @@ pub struct CampaignAprData {
     pub daily_points_per_1k: Option<f64>,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct DistributableData {
+    pub usd_price: f64,
+    pub decimals: i32,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub struct AprData {
-    pub distributable_usd_prices: HashMap<Address, f64>,
+    pub distributable_datas: HashMap<Address, DistributableData>,
     pub by_campaign: HashMap<B256, CampaignAprData>,
 }

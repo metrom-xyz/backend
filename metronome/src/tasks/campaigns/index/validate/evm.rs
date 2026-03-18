@@ -8,9 +8,9 @@ use metrom_commons::types::{
     amm_pool_id::AmmPoolId,
     campaign_kind::CampaignKind,
     campaign_target::{
-        AaveV3BridgeAndSupplyTarget, AaveV3NetSupplyTarget, AaveV3Target, AmmPoolLiquidityTarget,
-        CampaignTarget, EmptyTarget, GmxV1Target, HoldFungibleAssetTarget, LiquityV2Target,
-        OdysseyTarget,
+        AaveV3BaseTarget, AaveV3BorrowTarget, AaveV3NetSupplyTarget, AaveV3SupplyTarget,
+        AmmPoolLiquidityTarget, CampaignTarget, EmptyTarget, GmxV1Target, HoldFungibleAssetTarget,
+        LiquityV2BaseTarget, LiquityV2DebtTarget, LiquityV2StabilityPoolTarget, OdysseyTarget,
     },
     chain_type::ChainType,
     specification::Specification,
@@ -19,8 +19,8 @@ use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 
 use crate::tasks::campaigns::index::validate::commons::{
-    validate_aave_v3_bridge_and_supply_data, validate_aave_v3_data,
-    validate_amm_pool_liquidity_data, validate_hold_fungible_asset_target, validate_odyssey_target,
+    validate_aave_v3_data, validate_amm_pool_liquidity_data, validate_hold_fungible_asset_target,
+    validate_odyssey_target,
 };
 
 alloy::sol! {
@@ -92,59 +92,39 @@ pub async fn extract_target(
             .await
             .context("Could not validate AMM pool liquidity campaign")?,
         ),
-        CampaignKind::LiquityV2Debt => CampaignTarget::LiquityV2Debt(
+        CampaignKind::LiquityV2Debt => CampaignTarget::LiquityV2Debt(LiquityV2DebtTarget(
             validate_liquity_v2_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Liquity v2 debt campaign")?,
-        ),
-        CampaignKind::LiquityV2StabilityPool => CampaignTarget::LiquityV2StabilityPool(
-            validate_liquity_v2_campaign(chain_id, resolver_client, data)
-                .await
-                .context("Could not validate Liquity v2 stability pool campaign")?,
-        ),
+        )),
+        CampaignKind::LiquityV2StabilityPool => {
+            CampaignTarget::LiquityV2StabilityPool(LiquityV2StabilityPoolTarget(
+                validate_liquity_v2_campaign(chain_id, resolver_client, data)
+                    .await
+                    .context("Could not validate Liquity v2 stability pool campaign")?,
+            ))
+        }
         CampaignKind::GmxV1Liquidity => CampaignTarget::GmxV1Liquidity(
             validate_gmx_v1_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate GMX v1 liquidity campaign")?,
         ),
         CampaignKind::Test => CampaignTarget::Empty(EmptyTarget {}),
-        CampaignKind::AaveV3Supply => CampaignTarget::AaveV3Supply(
+        CampaignKind::AaveV3Supply => CampaignTarget::AaveV3Supply(AaveV3SupplyTarget(
             validate_base_aave_v3_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Aave v3 supply campaign")?,
-        ),
-        CampaignKind::AaveV3Borrow => CampaignTarget::AaveV3Borrow(
+        )),
+        CampaignKind::AaveV3Borrow => CampaignTarget::AaveV3Borrow(AaveV3BorrowTarget(
             validate_base_aave_v3_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Aave v3 debt campaign")?,
-        ),
+        )),
         CampaignKind::AaveV3NetSupply => CampaignTarget::AaveV3NetSupply(
             validate_net_supply_aave_v3_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Aave v3 net supply campaign")?,
         ),
-        CampaignKind::AaveV3BridgeAndSupply => CampaignTarget::AaveV3BridgeAndSupply(
-            validate_aave_v3_bridge_and_supply_campaign(
-                chain_id,
-                data_sources_registry,
-                resolver_client,
-                data,
-            )
-            .await
-            .context("Could not validate Aave v3 net supply campaign")?,
-        ),
-        CampaignKind::JumperWhitelistedAmmPoolLiquidity => {
-            CampaignTarget::JumperWhitelistedAmmPoolLiquidity(
-                validate_amm_pool_liquidity_campaign(
-                    chain_id,
-                    resolver_client.clone(),
-                    specification,
-                    data,
-                )
-                .await
-                .context("Could not validate Jumper whitelisted AMM pool liquidity campaign")?,
-            )
-        }
         CampaignKind::HoldFungibleAsset => CampaignTarget::HoldFungibleAsset(
             validate_hold_fungible_asset_campaign(
                 chain_id,
@@ -201,7 +181,7 @@ async fn validate_liquity_v2_campaign(
     chain_id: i32,
     resolver_client: Arc<ResolverClient>,
     data: &Bytes,
-) -> anyhow::Result<LiquityV2Target> {
+) -> anyhow::Result<LiquityV2BaseTarget> {
     let data = LiquityV2Data::abi_decode_params_validate(data).context("Could not decode data")?;
 
     let brand: String = str::from_utf8(&data.brand.0)?.trim_end_matches('\0').into();
@@ -224,7 +204,7 @@ async fn validate_liquity_v2_campaign(
         .await
         .with_context(|| format!("Could not resolve collateral for address {collateral}"))?;
 
-    Ok(LiquityV2Target { brand, collateral })
+    Ok(LiquityV2BaseTarget { brand, collateral })
 }
 
 async fn validate_gmx_v1_campaign(
@@ -251,10 +231,10 @@ async fn validate_base_aave_v3_campaign(
     chain_id: i32,
     resolver_client: Arc<ResolverClient>,
     data: &Bytes,
-) -> anyhow::Result<AaveV3Target> {
+) -> anyhow::Result<AaveV3BaseTarget> {
     let data = AaveV3Data::abi_decode_params_validate(data).context("Could not decode data")?;
 
-    let target = AaveV3Target {
+    let target = AaveV3BaseTarget {
         brand: str::from_utf8(&data.brand.0)
             .context("Could not decode brand from raw bytes to UTF-8")?
             .trim_end_matches('\0')
@@ -312,57 +292,6 @@ async fn validate_net_supply_aave_v3_campaign(
     )
     .await
     .context("Could not validate Aave v3 data")?;
-
-    Ok(target)
-}
-
-async fn validate_aave_v3_bridge_and_supply_campaign(
-    chain_id: i32,
-    data_sources_registry: Arc<DataSourcesRegistry>,
-    resolver_client: Arc<ResolverClient>,
-    data: &Bytes,
-) -> anyhow::Result<AaveV3BridgeAndSupplyTarget> {
-    let data = AaveV3BridgeAndSupplyData::abi_decode_params_validate(data)
-        .context("Could not decode data")?;
-
-    let target = AaveV3BridgeAndSupplyTarget {
-        bridge_brand: str::from_utf8(&data.bridge_brand.0)
-            .context("Could not decode brand from raw bytes to UTF-8")?
-            .trim_end_matches('\0')
-            .into(),
-        aave_v3_brand: str::from_utf8(&data.aave_v3_brand.0)
-            .context("Could not decode brand from raw bytes to UTF-8")?
-            .trim_end_matches('\0')
-            .into(),
-        aave_v3_market: data.aave_v3_market.into(),
-        aave_v3_collateral: data.aave_v3_collateral.into(),
-        boosting_factor: Some(data.boosting_factor.try_into().with_context(|| {
-            format!(
-                "Could not convert primitive boosting factor {} to u256",
-                data.boosting_factor
-            )
-        })?),
-    };
-
-    validate_aave_v3_data(
-        ChainType::Evm,
-        chain_id,
-        resolver_client.clone(),
-        target.aave_v3_brand.clone(),
-        target.aave_v3_market,
-        vec![target.aave_v3_collateral],
-    )
-    .await
-    .context("Could not validate Aave v3 data")?;
-
-    validate_aave_v3_bridge_and_supply_data(
-        ChainType::Evm,
-        chain_id,
-        data_sources_registry,
-        &target,
-    )
-    .await
-    .context("Could not validate Aave v3 bridge and supply data")?;
 
     Ok(target)
 }

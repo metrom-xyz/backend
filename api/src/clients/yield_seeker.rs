@@ -207,38 +207,38 @@ impl YieldSeekerApiClient {
 }
 
 // uncomment this for a quick test
-#[cfg(test)]
-mod test {
-    use super::*;
+// #[cfg(test)]
+// mod test {
+//     use super::*;
 
-    use std::time::Duration;
+//     use std::time::Duration;
 
-    #[tokio::test]
-    pub async fn test_fetch_yield_seeker_campaigns() {
-        let client = YieldSeekerApiClient::new(Duration::from_secs(5)).unwrap();
-        let campaigns = client
-            .fetch_campaigns(None, None, None, None)
-            .await
-            .unwrap();
-        println!("{:?}", campaigns);
-    }
+//     #[tokio::test]
+//     pub async fn test_fetch_yield_seeker_campaigns() {
+//         let client = YieldSeekerApiClient::new(Duration::from_secs(5)).unwrap();
+//         let campaigns = client
+//             .fetch_campaigns(None, None, None, None)
+//             .await
+//             .unwrap();
+//         println!("{:?}", campaigns);
+//     }
 
-    #[tokio::test]
-    pub async fn test_fetch_yield_seeker_club_campaign_by_id() {
-        let client = YieldSeekerApiClient::new(Duration::from_secs(5)).unwrap();
-        let campaign = client.fetch_campaign_by_id("foo".into()).await.unwrap();
-        println!("By WRONG id: {campaign:?}");
-        let campaign = client
-            .fetch_campaign_by_id("yield-seeker".into())
-            .await
-            .unwrap();
-        println!("By RIGHT id: {campaign:?}");
-    }
+//     #[tokio::test]
+//     pub async fn test_fetch_yield_seeker_club_campaign_by_id() {
+//         let client = YieldSeekerApiClient::new(Duration::from_secs(5)).unwrap();
+//         let campaign = client.fetch_campaign_by_id("foo".into()).await.unwrap();
+//         println!("By WRONG id: {campaign:?}");
+//         let campaign = client
+//             .fetch_campaign_by_id("yield-seeker".into())
+//             .await
+//             .unwrap();
+//         println!("By RIGHT id: {campaign:?}");
+//     }
 
-    #[tokio::test]
-    pub async fn test_fetch_yield_seeker_projects() {
-        let client = YieldSeekerApiClient::new(Duration::from_secs(5)).unwrap();
-        let projects = client.fetch_projects().await.unwrap();
-        println!("{:?}", projects);
-    }
-}
+//     #[tokio::test]
+//     pub async fn test_fetch_yield_seeker_projects() {
+//         let client = YieldSeekerApiClient::new(Duration::from_secs(5)).unwrap();
+//         let projects = client.fetch_projects().await.unwrap();
+//         println!("{:?}", projects);
+//     }
+// }

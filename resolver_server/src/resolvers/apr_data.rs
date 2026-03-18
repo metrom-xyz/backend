@@ -7,7 +7,7 @@ use alloy::primitives::{B256, U256, utils::format_units};
 use futures::try_join;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
-    constants::{MAX_APR, U256_1_000_000},
+    constants::{F64_SECONDS_IN_YEAR, MAX_APR, U256_1_000_000},
     get_nested, nested_entry_or_default,
     types::{
         address::Address,
@@ -20,7 +20,8 @@ use metrom_commons::{
     utils::humanize_u256,
 };
 use metrom_resolver_commons::{
-    AaveV3UsdNetSupplySelector, AprData, CampaignAprData, CampaignAprDataSelector, TickRange,
+    AaveV3UsdNetSupplySelector, AprData, CampaignAprData, CampaignAprDataSelector,
+    DistributableData, TickRange,
 };
 use moka::future::Cache;
 use warp::reject::Rejection;
@@ -32,13 +33,12 @@ use crate::resolvers::{
 };
 
 const F64_SECONDS_IN_DAY: f64 = 86_400.0;
-const F64_SECONDS_IN_YEAR: f64 = 31_536_000.0;
 const F64_100: f64 = 100.0;
 
 #[derive(Clone)]
 pub struct CacheableCampaignAprData {
     data: CampaignAprData,
-    distributable_usd_prices: HashMap<Address, f64>,
+    distributable_datas: HashMap<Address, DistributableData>,
 }
 
 pub struct AprDataResolver {
@@ -84,8 +84,8 @@ impl AprDataResolver {
                     .by_campaign
                     .insert(campaign_id, cached_apr_data.data);
                 resolved
-                    .distributable_usd_prices
-                    .extend(cached_apr_data.distributable_usd_prices);
+                    .distributable_datas
+                    .extend(cached_apr_data.distributable_datas);
             } else {
                 unresolved_apr_data.insert(campaign_id, apr_data_selector);
             }
@@ -119,8 +119,7 @@ impl AprDataResolver {
             }
 
             match selector.target {
-                CampaignTarget::AmmPoolLiquidity(ref target)
-                | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
+                CampaignTarget::AmmPoolLiquidity(ref target) => {
                     selectors.amm_pools_with_tvl.insert(target.pool);
 
                     if let Some(price_range) = selector
@@ -152,13 +151,19 @@ impl AprDataResolver {
                         }
                     }
                 }
-                CampaignTarget::LiquityV2Debt(ref target)
-                | CampaignTarget::LiquityV2StabilityPool(ref target) => {
+                CampaignTarget::LiquityV2Debt(ref target) => {
                     nested_entry_or_default!(
                         selectors.liquity_v2_collaterals,
-                        target.brand.clone()
+                        target.0.brand.clone()
                     )
-                    .insert(target.collateral);
+                    .insert(target.0.collateral);
+                }
+                CampaignTarget::LiquityV2StabilityPool(ref target) => {
+                    nested_entry_or_default!(
+                        selectors.liquity_v2_collaterals,
+                        target.0.brand.clone()
+                    )
+                    .insert(target.0.collateral);
                 }
                 CampaignTarget::GmxV1Liquidity(ref target) => {
                     selectors
@@ -168,14 +173,21 @@ impl AprDataResolver {
                 CampaignTarget::Empty(_) => {
                     // do nothing
                 }
-                CampaignTarget::AaveV3Supply(ref target)
-                | CampaignTarget::AaveV3Borrow(ref target) => {
+                CampaignTarget::AaveV3Supply(ref target) => {
                     nested_entry_or_default!(
                         selectors.aave_v3_collaterals,
-                        target.brand.clone(),
-                        target.market
+                        target.0.brand.clone(),
+                        target.0.market
                     )
-                    .insert(target.collateral);
+                    .insert(target.0.collateral);
+                }
+                CampaignTarget::AaveV3Borrow(ref target) => {
+                    nested_entry_or_default!(
+                        selectors.aave_v3_collaterals,
+                        target.0.brand.clone(),
+                        target.0.market
+                    )
+                    .insert(target.0.collateral);
                 }
                 CampaignTarget::AaveV3NetSupply(ref target) => {
                     nested_entry_or_default!(
@@ -195,14 +207,6 @@ impl AprDataResolver {
                             .blacklisted_cross_borrow_collaterals
                             .clone(),
                     });
-                }
-                CampaignTarget::AaveV3BridgeAndSupply(ref target) => {
-                    nested_entry_or_default!(
-                        selectors.aave_v3_collaterals,
-                        target.aave_v3_brand.clone(),
-                        target.aave_v3_market
-                    )
-                    .insert(target.aave_v3_collateral);
                 }
                 CampaignTarget::HoldFungibleAsset(ref target) => {
                     selectors
@@ -292,8 +296,7 @@ impl AprDataResolver {
 
         'outer: for (campaign_id, selector) in unresolved_apr_data {
             let (total_usd_tvl, apr_adjusted_usd_tvl) = match selector.target {
-                CampaignTarget::AmmPoolLiquidity(ref target)
-                | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
+                CampaignTarget::AmmPoolLiquidity(ref target) => {
                     let pool_id = target.pool;
                     let resolved_amm_pool = match get_nested!(
                         amm_pools_with_tvl_and_liquidity,
@@ -378,8 +381,8 @@ impl AprDataResolver {
                 CampaignTarget::LiquityV2Debt(ref target) => {
                     let collateral = match get_nested!(
                         liquity_v2_collaterals,
-                        target.brand.clone(),
-                        target.collateral
+                        target.0.brand.clone(),
+                        target.0.collateral
                     ) {
                         Some(resolved) => resolved,
                         None => {
@@ -387,8 +390,8 @@ impl AprDataResolver {
                                 "Missing resolved Liquity v2 collaterals in chain with type {}, id {}, for brand {} and collateral {}, skipping",
                                 self.chain_type,
                                 self.chain_id,
-                                target.brand,
-                                target.collateral,
+                                target.0.brand,
+                                target.0.collateral,
                             );
                             continue 'outer;
                         }
@@ -399,8 +402,8 @@ impl AprDataResolver {
                 CampaignTarget::LiquityV2StabilityPool(ref target) => {
                     let collateral = match get_nested!(
                         liquity_v2_collaterals,
-                        target.brand,
-                        target.collateral
+                        target.0.brand,
+                        target.0.collateral
                     ) {
                         Some(resolved) => resolved,
                         None => {
@@ -408,8 +411,8 @@ impl AprDataResolver {
                                 "Missing resolved Liquity v2 collaterals in chain with type {}, id {}, for brand {} and collateral {}, skipping",
                                 self.chain_type,
                                 self.chain_id,
-                                target.brand,
-                                target.collateral,
+                                target.0.brand,
+                                target.0.collateral,
                             );
                             continue 'outer;
                         }
@@ -445,9 +448,9 @@ impl AprDataResolver {
                 CampaignTarget::AaveV3Supply(ref target) => {
                     let collateral = match get_nested!(
                         aave_v3_collaterals,
-                        target.brand,
-                        target.market,
-                        target.collateral
+                        target.0.brand,
+                        target.0.market,
+                        target.0.collateral
                     ) {
                         Some(resolved) => resolved,
                         None => {
@@ -455,9 +458,9 @@ impl AprDataResolver {
                                 "Missing resolved Aave v3 collaterals in chain with type {}, id {}, for brand {}, market {} and collateral {}, skipping",
                                 self.chain_type,
                                 self.chain_id,
-                                target.brand,
-                                target.market,
-                                target.collateral,
+                                target.0.brand,
+                                target.0.market,
+                                target.0.collateral,
                             );
                             continue 'outer;
                         }
@@ -468,9 +471,9 @@ impl AprDataResolver {
                 CampaignTarget::AaveV3Borrow(ref target) => {
                     let collateral = match get_nested!(
                         aave_v3_collaterals,
-                        target.brand,
-                        target.market,
-                        target.collateral
+                        target.0.brand,
+                        target.0.market,
+                        target.0.collateral
                     ) {
                         Some(resolved) => resolved,
                         None => {
@@ -478,8 +481,8 @@ impl AprDataResolver {
                                 "Missing resolved Aave v3 collaterals in chain with type {}, id {}, for brand {} and collateral {}, skipping",
                                 self.chain_type,
                                 self.chain_id,
-                                target.brand,
-                                target.collateral,
+                                target.0.brand,
+                                target.0.collateral,
                             );
                             continue 'outer;
                         }
@@ -513,29 +516,6 @@ impl AprDataResolver {
                     };
 
                     (usd_net_supply, usd_net_supply)
-                }
-                CampaignTarget::AaveV3BridgeAndSupply(ref target) => {
-                    let collateral = match get_nested!(
-                        aave_v3_collaterals,
-                        target.aave_v3_brand,
-                        target.aave_v3_market,
-                        target.aave_v3_collateral
-                    ) {
-                        Some(resolved) => resolved,
-                        None => {
-                            tracing::warn!(
-                                "Missing resolved Aave v3 collaterals in chain with type {}, id {}, for brand {}, market {} and collateral {}, skipping",
-                                self.chain_type,
-                                self.chain_id,
-                                target.aave_v3_brand,
-                                target.aave_v3_market,
-                                target.aave_v3_collateral,
-                            );
-                            continue 'outer;
-                        }
-                    };
-
-                    (collateral.usd_supply, collateral.usd_supply)
                 }
                 CampaignTarget::HoldFungibleAsset(ref target) => {
                     let asset = match get_nested!(priced_token_with_total_supplies, target.asset) {
@@ -620,7 +600,7 @@ impl AprDataResolver {
                         campaign_id,
                         CacheableCampaignAprData {
                             data: apr_data,
-                            distributable_usd_prices: HashMap::new(),
+                            distributable_datas: HashMap::new(),
                         },
                     )
                     .await;
@@ -629,7 +609,7 @@ impl AprDataResolver {
 
                 let mut rewards_usd_value = 0.0;
 
-                let mut distributable_usd_prices = HashMap::new();
+                let mut distributable_datas = HashMap::new();
                 for distributable in selector.distributables {
                     let asset = distributable.asset;
                     let resolved_reward = match get_nested!(priced_tokens, asset) {
@@ -677,7 +657,13 @@ impl AprDataResolver {
                         }
                     };
 
-                    distributable_usd_prices.insert(asset, resolved_reward.usd_price);
+                    distributable_datas.insert(
+                        asset,
+                        DistributableData {
+                            usd_price: resolved_reward.usd_price,
+                            decimals: resolved_reward.decimals,
+                        },
+                    );
                     rewards_usd_value += humanized_amount * resolved_reward.usd_price;
                 }
 
@@ -731,14 +717,14 @@ impl AprDataResolver {
 
                 resolved.by_campaign.insert(campaign_id, apr_data.clone());
                 resolved
-                    .distributable_usd_prices
-                    .extend(distributable_usd_prices.clone());
+                    .distributable_datas
+                    .extend(distributable_datas.clone());
                 self.cache
                     .insert(
                         campaign_id,
                         CacheableCampaignAprData {
                             data: apr_data,
-                            distributable_usd_prices,
+                            distributable_datas,
                         },
                     )
                     .await;

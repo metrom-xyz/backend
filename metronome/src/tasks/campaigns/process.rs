@@ -6,31 +6,30 @@ mod gmx_v1_liquidity;
 mod hold_fungible_asset;
 mod liquity_v2;
 mod odyssey;
-mod partner_actions;
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
+use alloy::primitives::B256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     constants::U256_1_000_000,
+    get_nested, nested_entry_or_default,
     types::{
-        address::Address, campaign_target::CampaignTarget, chain_type::ChainType,
+        ByChainTypeAndId, address::Address, campaign_target::CampaignTarget, chain_type::ChainType,
         specification::Specification,
     },
+    utils::humanize_u256,
 };
 use metrom_data_sources::{registry::DataSourcesRegistry, traits::DataSource};
-use metrom_resolver_client::ResolverClient;
+use metrom_resolver_client::{CampaignAprDataSelector, ResolverClient};
 use tokio::task::JoinSet;
 use tracing::Instrument;
 
 use crate::{
-    tasks::campaigns::process::{
-        aave_v3::base::AaveV3Action,
-        liquity_v2::{debt::DebtLiquityV2Marker, stability_pool::StabilityPoolLiquityV2Marker},
-    },
     types::campaigns::{
-        CampaignProcessor, DistributionPeriod, ProcessCampaignContext, ProcessableBundle,
+        CampaignProcessor, DistributionPeriod, FixedAprData, ProcessCampaignContext,
+        ProcessableBundle,
     },
     utils::{checked_mul_div, get_elapsed_seconds},
 };
@@ -60,8 +59,71 @@ pub async fn process_campaigns(
         return Ok(());
     }
 
+    // fetch required data for any fixed reward campaign
+    let mut apr_data_selector: ByChainTypeAndId<HashMap<B256, CampaignAprDataSelector>> =
+        HashMap::new();
+    for bundle in &processable_bundles {
+        if bundle.campaign.is_fixed_apr() {
+            nested_entry_or_default!(apr_data_selector, chain_type, chain_id).insert(
+                bundle.campaign.id,
+                CampaignAprDataSelector {
+                    from: bundle.campaign.from,
+                    to: bundle.campaign.to,
+                    distributables: bundle.campaign.distributables.clone(),
+                    target: bundle.target.clone(),
+                    specification: bundle.campaign.specification.clone(),
+                },
+            );
+        }
+    }
+
+    let apr_data = match resolver.resolve_apr_data(apr_data_selector).await {
+        Ok(resolved) => resolved,
+        Err(err) => {
+            tracing::error!(
+                "Could not resolve APR data required to process fixed APR campaigns, skipping processing them: {err:?}"
+            );
+            HashMap::new()
+        }
+    };
+
     let mut join_set = JoinSet::new();
     for bundle in processable_bundles {
+        let fixed_apr_data = if bundle.campaign.is_fixed_apr()
+            && let Some(apr_data) = get_nested!(apr_data, chain_type, chain_id)
+            && let Some(campaign_apr_data) = get_nested!(apr_data.by_campaign, bundle.campaign.id)
+        {
+            let mut remaining_rewards_usd_value = 0.0;
+            for distributable in &bundle.campaign.distributables {
+                if let Some(data) = get_nested!(apr_data.distributable_datas, distributable.asset) {
+                    let amount = humanize_u256(distributable.remaining, data.decimals as u8)?;
+                    remaining_rewards_usd_value += amount * data.usd_price;
+                } else {
+                    tracing::warn!(
+                        "Missing USD price for asset {} while building fixed APR data, skipping processing of campaign with id {} in chain with type {} and id {}",
+                        distributable.asset,
+                        chain_type,
+                        chain_id,
+                        bundle.campaign.id
+                    );
+                    continue;
+                }
+            }
+
+            Some(FixedAprData {
+                usd_tvl: campaign_apr_data.apr_adjusted_usd_tvl,
+                remaining_rewards_usd_value,
+            })
+        } else {
+            tracing::error!(
+                "Could not process fixed APR campaign with id {} in chain with type {} and id {}: no APR data resolved",
+                bundle.campaign.id,
+                chain_type,
+                chain_id
+            );
+            continue;
+        };
+
         join_set.spawn(
             process_bundle(
                 chain_type,
@@ -71,6 +133,7 @@ pub async fn process_campaigns(
                 bundle,
                 resolver.clone(),
                 data_sources.clone(),
+                fixed_apr_data,
             )
             .in_current_span(),
         );
@@ -94,6 +157,7 @@ pub async fn process_campaigns(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn process_bundle(
     chain_type: ChainType,
     chain_id: i32,
@@ -102,6 +166,7 @@ pub async fn process_bundle(
     bundle: ProcessableBundle,
     resolver_client: Arc<ResolverClient>,
     data_sources_registry: Arc<DataSourcesRegistry>,
+    fixed_apr_data: Option<FixedAprData>,
 ) -> anyhow::Result<()> {
     let ProcessableBundle { campaign, target } = bundle;
 
@@ -130,27 +195,23 @@ pub async fn process_bundle(
         db: db.clone(),
         resolver_client,
         data_sources_registry,
+        fixed_apr_data,
         additional_whitelist: None,
         additional_blacklist: None,
     };
 
     let processed_bundle = match target {
-        CampaignTarget::AmmPoolLiquidity(target) => target.process((), context),
-        CampaignTarget::LiquityV2Debt(target) => target.process(DebtLiquityV2Marker, context),
-        CampaignTarget::LiquityV2StabilityPool(target) => {
-            target.process(StabilityPoolLiquityV2Marker, context)
-        }
-        CampaignTarget::GmxV1Liquidity(target) => target.process((), context),
-        CampaignTarget::Empty(target) => target.process((), context),
-        CampaignTarget::AaveV3Supply(target) => target.process(AaveV3Action::Supply, context),
-        CampaignTarget::AaveV3Borrow(target) => target.process(AaveV3Action::Borrow, context),
-        CampaignTarget::AaveV3NetSupply(target) => target.process((), context),
-        CampaignTarget::AaveV3BridgeAndSupply(target) => target.process((), context),
-        CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => target.process((), context),
-        CampaignTarget::HoldFungibleAsset(target) => target.process((), context),
-        CampaignTarget::Odyssey(target) => target.process((), context),
+        CampaignTarget::AmmPoolLiquidity(target) => target.process(context).await,
+        CampaignTarget::LiquityV2Debt(target) => target.process(context).await,
+        CampaignTarget::LiquityV2StabilityPool(target) => target.process(context).await,
+        CampaignTarget::GmxV1Liquidity(target) => target.process(context).await,
+        CampaignTarget::Empty(target) => target.process(context).await,
+        CampaignTarget::AaveV3Supply(target) => target.process(context).await,
+        CampaignTarget::AaveV3Borrow(target) => target.process(context).await,
+        CampaignTarget::AaveV3NetSupply(target) => target.process(context).await,
+        CampaignTarget::HoldFungibleAsset(target) => target.process(context).await,
+        CampaignTarget::Odyssey(target) => target.process(context).await,
     }
-    .await
     .with_context(|| format!("Could not process campaign with id {campaign_id}"))?;
 
     db.save_processed_bundle(chain_type, chain_id, processed_bundle)

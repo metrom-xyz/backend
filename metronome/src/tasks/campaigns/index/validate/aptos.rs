@@ -8,8 +8,8 @@ use metrom_commons::types::{
     amm_pool_id::AmmPoolId,
     campaign_kind::CampaignKind,
     campaign_target::{
-        AaveV3BridgeAndSupplyTarget, AaveV3NetSupplyTarget, AaveV3Target, AmmPoolLiquidityTarget,
-        CampaignTarget, EmptyTarget, HoldFungibleAssetTarget,
+        AaveV3BaseTarget, AaveV3BorrowTarget, AaveV3NetSupplyTarget, AaveV3SupplyTarget,
+        AmmPoolLiquidityTarget, CampaignTarget, EmptyTarget, HoldFungibleAssetTarget,
     },
     chain_type::ChainType,
     specification::Specification,
@@ -19,8 +19,7 @@ use metrom_resolver_client::ResolverClient;
 use serde::Deserialize;
 
 use crate::tasks::campaigns::index::validate::commons::{
-    validate_aave_v3_bridge_and_supply_data, validate_aave_v3_data,
-    validate_amm_pool_liquidity_data, validate_hold_fungible_asset_target,
+    validate_aave_v3_data, validate_amm_pool_liquidity_data, validate_hold_fungible_asset_target,
 };
 
 pub async fn extract_target(
@@ -35,7 +34,6 @@ pub async fn extract_target(
         CampaignKind::LiquityV2Debt
         | CampaignKind::LiquityV2StabilityPool
         | CampaignKind::GmxV1Liquidity
-        | CampaignKind::JumperWhitelistedAmmPoolLiquidity
         | CampaignKind::Odyssey => {
             anyhow::bail!("Target decoding for campaign with type {kind} is not supported on Aptos")
         }
@@ -50,30 +48,20 @@ pub async fn extract_target(
             .context("Could not validate AMM pool liquidity campaign")?,
         ),
         CampaignKind::Test => CampaignTarget::Empty(EmptyTarget {}),
-        CampaignKind::AaveV3Supply => CampaignTarget::AaveV3Supply(
+        CampaignKind::AaveV3Supply => CampaignTarget::AaveV3Supply(AaveV3SupplyTarget(
             validate_base_aave_v3_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Aave v3 supply campaign")?,
-        ),
-        CampaignKind::AaveV3Borrow => CampaignTarget::AaveV3Borrow(
+        )),
+        CampaignKind::AaveV3Borrow => CampaignTarget::AaveV3Borrow(AaveV3BorrowTarget(
             validate_base_aave_v3_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Aave v3 debt campaign")?,
-        ),
+        )),
         CampaignKind::AaveV3NetSupply => CampaignTarget::AaveV3NetSupply(
             validate_net_supply_aave_v3_campaign(chain_id, resolver_client, data)
                 .await
                 .context("Could not validate Aave v3 net supply campaign")?,
-        ),
-        CampaignKind::AaveV3BridgeAndSupply => CampaignTarget::AaveV3BridgeAndSupply(
-            validate_aave_v3_bridge_and_supply_campaign(
-                chain_id,
-                data_sources_registry,
-                resolver_client,
-                data,
-            )
-            .await
-            .context("Could not validate Aave v3 bridge and supply campaign")?,
         ),
         CampaignKind::HoldFungibleAsset => CampaignTarget::HoldFungibleAsset(
             validate_hold_fungible_asset_campaign(
@@ -122,7 +110,7 @@ async fn validate_base_aave_v3_campaign(
     chain_id: i32,
     resolver_client: Arc<ResolverClient>,
     data: &Bytes,
-) -> anyhow::Result<AaveV3Target> {
+) -> anyhow::Result<AaveV3BaseTarget> {
     let target = bcs_decode_base_aave_v3_target(data)?;
 
     validate_aave_v3_data(
@@ -139,7 +127,7 @@ async fn validate_base_aave_v3_campaign(
     Ok(target)
 }
 
-fn bcs_decode_base_aave_v3_target(data: &Bytes) -> anyhow::Result<AaveV3Target> {
+fn bcs_decode_base_aave_v3_target(data: &Bytes) -> anyhow::Result<AaveV3BaseTarget> {
     #[derive(Deserialize)]
     struct RawAaveV3Data {
         brand: String,
@@ -149,7 +137,7 @@ fn bcs_decode_base_aave_v3_target(data: &Bytes) -> anyhow::Result<AaveV3Target> 
 
     let data: RawAaveV3Data = from_bytes(&data.0).context("Could not decode data")?;
 
-    Ok(AaveV3Target {
+    Ok(AaveV3BaseTarget {
         brand: data.brand,
         market: Address::B256(data.market.into()),
         collateral: Address::B256(data.collateral.into()),
@@ -200,66 +188,6 @@ fn bcs_decode_net_supply_aave_v3_target(data: &Bytes) -> anyhow::Result<AaveV3Ne
             .into_iter()
             .map(|collateral| Address::B256(collateral.into()))
             .collect(),
-    })
-}
-
-async fn validate_aave_v3_bridge_and_supply_campaign(
-    chain_id: i32,
-    data_sources_registry: Arc<DataSourcesRegistry>,
-    resolver_client: Arc<ResolverClient>,
-    data: &Bytes,
-) -> anyhow::Result<AaveV3BridgeAndSupplyTarget> {
-    let target = bcs_decode_aave_v3_bridge_and_supply_target(data)?;
-
-    validate_aave_v3_data(
-        ChainType::Aptos,
-        chain_id,
-        resolver_client.clone(),
-        target.aave_v3_brand.clone(),
-        target.aave_v3_market,
-        vec![target.aave_v3_collateral],
-    )
-    .await
-    .context("Could not validate Aave v3 data")?;
-
-    validate_aave_v3_bridge_and_supply_data(
-        ChainType::Aptos,
-        chain_id,
-        data_sources_registry,
-        &target,
-    )
-    .await
-    .context("Could not validate Aave v3 bridge and supply data")?;
-
-    Ok(target)
-}
-
-fn bcs_decode_aave_v3_bridge_and_supply_target(
-    data: &Bytes,
-) -> anyhow::Result<AaveV3BridgeAndSupplyTarget> {
-    #[derive(Deserialize)]
-    struct RawAaveV3BridgeAndSupplyData {
-        bridge_brand: String,
-        aave_v3_brand: String,
-        aave_v3_market: [u8; 32],
-        aave_v3_collateral: [u8; 32],
-        boosting_factor: u32,
-    }
-
-    let data: RawAaveV3BridgeAndSupplyData =
-        from_bytes(&data.0).context("Could not decode data")?;
-
-    Ok(AaveV3BridgeAndSupplyTarget {
-        bridge_brand: data.bridge_brand,
-        aave_v3_brand: data.aave_v3_brand,
-        aave_v3_market: Address::B256(data.aave_v3_market.into()),
-        aave_v3_collateral: Address::B256(data.aave_v3_collateral.into()),
-        boosting_factor: Some(data.boosting_factor.try_into().with_context(|| {
-            format!(
-                "Could not convert primitive boosting factor {} to u256",
-                data.boosting_factor
-            )
-        })?),
     })
 }
 

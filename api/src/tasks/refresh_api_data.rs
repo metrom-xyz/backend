@@ -90,10 +90,8 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                     for reward in rewards {
                         let asset = reward.asset;
 
-                        if let Some(usd_price) =
-                            get_nested!(chain_apr_data.distributable_usd_prices, asset)
-                        {
-                            distributable_usd_prices.insert(asset, *usd_price);
+                        if let Some(data) = get_nested!(chain_apr_data.distributable_datas, asset) {
+                            distributable_usd_prices.insert(asset, data.usd_price);
                         } else {
                             tracing::warn!(
                                 "Could not find USD price for distributable {asset} in chain with type {chain_type} and id {chain_id} for campaign with id {id}"

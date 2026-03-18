@@ -1,27 +1,17 @@
 use std::{collections::HashSet, sync::Arc};
 
-use alloy::primitives::{U256, ruint};
 use anyhow::Context;
-use metrom_commons::{
-    constants::U256_1_000_000,
-    types::{
-        address::Address,
-        amm::Amm,
-        amm_pool_id::AmmPoolId,
-        amm_pool_liquidity_type::AmmPoolLiquidityType,
-        campaign_target::{
-            AaveV3BridgeAndSupplyTarget, AmmPoolLiquidityTarget, HoldFungibleAssetTarget,
-            OdysseyTarget,
-        },
-        chain_type::ChainType,
-        specification::Specification,
-    },
+use metrom_commons::types::{
+    address::Address,
+    amm::Amm,
+    amm_pool_id::AmmPoolId,
+    amm_pool_liquidity_type::AmmPoolLiquidityType,
+    campaign_target::{AmmPoolLiquidityTarget, HoldFungibleAssetTarget, OdysseyTarget},
+    chain_type::ChainType,
+    specification::Specification,
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
-
-pub const MIN_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR: U256 = U256_1_000_000;
-pub const MAX_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR: U256 = ruint::uint!(5_000_000_U256);
 
 pub async fn validate_amm_pool_liquidity_data(
     chain_type: ChainType,
@@ -100,52 +90,6 @@ pub async fn validate_aave_v3_data(
         if !resolved.contains_key(&collateral) {
             anyhow::bail!("Could not resolve candidate Aave v3 collateral {collateral}")
         }
-    }
-
-    Ok(())
-}
-
-pub async fn validate_aave_v3_bridge_and_supply_data(
-    chain_type: ChainType,
-    chain_id: i32,
-    data_sources_registry: Arc<DataSourcesRegistry>,
-    target: &AaveV3BridgeAndSupplyTarget,
-) -> anyhow::Result<()> {
-    let boosting_factor = target
-        .boosting_factor
-        .context("No boosting factory on target")?;
-
-    if boosting_factor < MIN_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR
-        || boosting_factor > MAX_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR
-    {
-        anyhow::bail!("Invalid boosting factor {boosting_factor} provided");
-    }
-
-    let bridge_data_source = data_sources_registry
-        .try_get_bridge(chain_type, chain_id, &target.bridge_brand)
-        .with_context(|| {
-            format!(
-                "No registered bridge data source with brand {}",
-                target.bridge_brand
-            )
-        })?;
-    let supported_assets = bridge_data_source
-        .fetch_supported_assets()
-        .await
-        .with_context(|| {
-            format!(
-                "Could not fetch supported assets from bridge with brand {}",
-                target.bridge_brand
-            )
-        })?;
-
-    let collateral = target.aave_v3_collateral;
-    if !supported_assets.contains(&collateral) {
-        anyhow::bail!(
-            "The asset {} is not among the supported ones for bridge with brand {}",
-            collateral,
-            target.bridge_brand
-        );
     }
 
     Ok(())

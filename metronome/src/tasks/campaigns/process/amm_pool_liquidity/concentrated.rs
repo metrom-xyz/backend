@@ -21,21 +21,18 @@ use metrom_resolver_client::ResolverClient;
 use crate::{
     constants::DURATION_7_MINUTES_AND_A_HALF_SECONDS,
     tasks::campaigns::process::{
-        ProcessedWhitelistAndBlacklist,
-        distributor::{Distributor, ProcessedKpi},
-        enforce_data_source_ready, process_whitelist_and_blacklist,
+        ProcessedWhitelistAndBlacklist, distributor::Distributor, enforce_data_source_ready,
+        process_whitelist_and_blacklist,
     },
     types::campaigns::{
-        Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod,
-        ProcessCampaignContext, ProcessedBundle, UpdatesProcessor,
+        Campaign, DistributablePosition, DistributionPeriod, FixedAprData, ProcessCampaignContext,
+        ProcessedBundle, UpdatesProcessor,
     },
     utils::{checked_div, checked_mul, checked_mul_div},
 };
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
-
-use super::process_kpi;
 
 impl DistributablePosition<AmmPoolLiquidityTarget, 3> for ConcentratedAmmPoolLiquidityPosition {
     fn weights(
@@ -230,64 +227,60 @@ impl
     }
 }
 
-pub struct ConcentratedAmmPoolLiquidityMarker;
+pub async fn process_concentrated_amm_pool_liquidity_target(
+    target: AmmPoolLiquidityTarget,
+    context: ProcessCampaignContext,
+) -> anyhow::Result<ProcessedBundle> {
+    let ProcessCampaignContext {
+        chain_type,
+        chain_id,
+        db,
+        distribution_period,
+        mut campaign,
+        resolver_client,
+        data_sources_registry,
+        fixed_apr_data,
+        additional_whitelist,
+        additional_blacklist,
+    } = context;
 
-#[async_trait::async_trait]
-impl CampaignProcessor<ConcentratedAmmPoolLiquidityMarker> for AmmPoolLiquidityTarget {
-    async fn process(
-        mut self,
-        _: ConcentratedAmmPoolLiquidityMarker,
-        context: ProcessCampaignContext,
-    ) -> anyhow::Result<ProcessedBundle> {
-        let ProcessCampaignContext {
-            chain_type,
-            chain_id,
-            db,
-            distribution_period,
-            mut campaign,
-            resolver_client,
-            data_sources_registry,
-            additional_whitelist,
-            additional_blacklist,
-        } = context;
-
-        let data_source = data_sources_registry
-            .try_get_concentrated_liquidity_processable_dex(chain_type, chain_id, &self.dex)
+    let data_source = data_sources_registry
+            .try_get_concentrated_liquidity_processable_dex(chain_type, chain_id, &target.dex)
             .with_context(|| format!(
                 "Could not find concentrated liquidity data source for dex {} in chain with type {} and id {}",
-                &self.dex,
+                &target.dex,
                 chain_type,
                 chain_id
             ))?;
 
-        enforce_data_source_ready(
-            data_source,
-            distribution_period.to,
-            "Concentrated liquidity AMM",
-            &self.dex,
-        )
-        .await?;
+    enforce_data_source_ready(
+        data_source,
+        distribution_period.to,
+        "Concentrated liquidity AMM",
+        &target.dex,
+    )
+    .await?;
 
-        if distribution_period.needs_initialization {
-            campaign.updated_at = Some(campaign.from);
-        };
+    if distribution_period.needs_initialization {
+        campaign.updated_at = Some(campaign.from);
+    };
 
-        let campaign_id = campaign.id;
-        process_initialized_concentrated_amm_pool_liquidity_campaign(
-            chain_type,
-            chain_id,
-            db,
-            resolver_client,
-            campaign,
-            self,
-            distribution_period,
-            data_source,
-            additional_whitelist,
-            additional_blacklist,
-        )
-        .await
-        .with_context(|| format!("Could not process initialized campaign with id {campaign_id}"))
-    }
+    let campaign_id = campaign.id;
+    process_initialized_concentrated_amm_pool_liquidity_campaign(
+        chain_type,
+        chain_id,
+        db,
+        resolver_client,
+        campaign,
+        target,
+        distribution_period,
+        data_source,
+        fixed_apr_data,
+        additional_whitelist,
+        additional_blacklist,
+    )
+    .await
+    .with_context(|| format!("Could not process initialized campaign with id {campaign_id}"))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -300,20 +293,10 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     target: AmmPoolLiquidityTarget,
     distribution_period: DistributionPeriod,
     data_source: &dyn ConcentratedLiquidityProcessableAmmDataSource,
+    fixed_apr_data: Option<FixedAprData>,
     additional_whitelist: Option<Vec<Address>>,
     additional_blacklist: Option<Vec<Address>>,
 ) -> anyhow::Result<ProcessedBundle> {
-    let processed_kpi = process_kpi(
-        db.clone(),
-        chain_type,
-        chain_id,
-        target.pool,
-        distribution_period,
-        campaign.specification.as_ref(),
-    )
-    .await
-    .context("Could not process KPI")?;
-
     let ProcessedWhitelistAndBlacklist {
         whitelist,
         blacklist,
@@ -350,7 +333,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
             target,
             campaign,
             partition_weights,
-            processed_kpi,
+            fixed_apr_data,
             whitelist,
             blacklist,
         )
@@ -362,13 +345,14 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
         process_no_events_campaign(
             chain_type,
             chain_id,
+            db,
             data_source,
             resolver_client.clone(),
             distribution_period,
             target,
             campaign,
             partition_weights,
-            processed_kpi,
+            fixed_apr_data,
             whitelist,
             blacklist,
         )
@@ -388,7 +372,7 @@ async fn process_events_campaign(
     mut target: AmmPoolLiquidityTarget,
     campaign: Campaign,
     partition_weights: [U256; 3],
-    processed_kpi: ProcessedKpi,
+    fixed_apr_data: Option<FixedAprData>,
     whitelist: Option<Vec<Address>>,
     blacklist: Option<Vec<Address>>,
 ) -> anyhow::Result<ProcessedBundle> {
@@ -411,12 +395,14 @@ async fn process_events_campaign(
 
     let mut distributor = Distributor::new(
         chain_type,
+        chain_id,
+        db,
         campaign,
         target,
         distribution_period,
         partition_weights,
         positions,
-        Some(processed_kpi),
+        fixed_apr_data,
         whitelist,
         blacklist,
     )
@@ -449,13 +435,14 @@ async fn process_events_campaign(
 async fn process_no_events_campaign(
     chain_type: ChainType,
     chain_id: i32,
+    db: Arc<Db>,
     data_source: &dyn ConcentratedLiquidityProcessableAmmDataSource,
     resolver_client: Arc<ResolverClient>,
     distribution_period: DistributionPeriod,
     target: AmmPoolLiquidityTarget,
     campaign: Campaign,
     partition_weights: [U256; 3],
-    processed_kpi: ProcessedKpi,
+    fixed_apr_data: Option<FixedAprData>,
     whitelist: Option<Vec<Address>>,
     blacklist: Option<Vec<Address>>,
 ) -> anyhow::Result<ProcessedBundle> {
@@ -468,12 +455,14 @@ async fn process_no_events_campaign(
 
     let mut distributor = Distributor::new(
         chain_type,
+        chain_id,
+        db,
         campaign,
         target,
         distribution_period,
         partition_weights,
         vec![].into(), // this will be set later on
-        Some(processed_kpi),
+        fixed_apr_data,
         whitelist,
         blacklist,
     )
@@ -536,22 +525,18 @@ async fn update_pool_state(
 
 #[cfg(test)]
 mod test {
-    use std::sync::Arc;
-
     use alloy::primitives::{B256, Bytes};
     use chrono::DateTime;
     use metrom_commons::types::{
         amm::Amm,
         positions::{ConcentratedAmmPoolLiquidityPositions, TokenizedVaultPosition},
         specification::{
-            Distribution, KpiDistribution, KpiGoal, PriceRange, Specification, Weighting,
+            Distribution, FixedDistribution, KpiDistribution, KpiGoal, PriceRange, Specification,
+            Weighting,
         },
     };
 
-    use crate::{
-        tasks::campaigns::process::amm_pool_liquidity::process_kpi,
-        test_concentrated_liquidity_updates_processor_scenario,
-    };
+    use crate::test_concentrated_liquidity_updates_processor_scenario;
 
     #[mockall_double::double]
     use crate::db::Db;
@@ -590,6 +575,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
@@ -606,6 +592,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 2,
@@ -656,6 +643,7 @@ mod test {
             points: Some("10000000000000000000".parse::<U256>().unwrap()),
             rewards: [],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
@@ -672,6 +660,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 0,
@@ -721,6 +710,7 @@ mod test {
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -750,6 +740,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 2,
@@ -803,6 +794,7 @@ mod test {
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -832,6 +824,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 0,
@@ -891,6 +884,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -920,6 +914,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 4,
@@ -999,6 +994,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(None),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -1028,6 +1024,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(1.0),
                 rewards_distributions: {
                     length: 2,
@@ -1097,6 +1094,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(Some(50.0)),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -1126,6 +1124,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(0.5),
                 rewards_distributions: {
                     length: 3,
@@ -1200,6 +1199,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(None),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -1229,6 +1229,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(1.0),
                 rewards_distributions: {
                     length: 2,
@@ -1298,6 +1299,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(Some(50.0)),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -1327,6 +1329,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(0.5),
                 rewards_distributions: {
                     length: 3,
@@ -1402,6 +1405,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(Some(50.0)),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -1431,6 +1435,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(-0.5),
                 rewards_distributions: {
                     length: 1,
@@ -1496,6 +1501,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(Some(200.0)),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -1525,6 +1531,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(1.0),
                 rewards_distributions: {
                     length: 2,
@@ -1595,6 +1602,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(Some(200.0)),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -1624,6 +1632,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(1.0),
                 rewards_distributions: {
                     length: 2,
@@ -1694,6 +1703,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(Some(250.0)),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -1723,6 +1733,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(1.5),
                 rewards_distributions: {
                     length: 2,
@@ -1798,6 +1809,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(None),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -1827,6 +1839,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(1.0),
                 rewards_distributions: {
                     length: 4,
@@ -1912,6 +1925,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(Some(50.0)),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -1941,6 +1955,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(0.5),
                 rewards_distributions: {
                     length: 6,
@@ -2036,6 +2051,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(None),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -2065,6 +2081,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(1.0),
                 rewards_distributions: {
                     length: 4,
@@ -2150,6 +2167,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(Some(50.0)),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -2179,6 +2197,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(0.5),
                 rewards_distributions: {
                     length: 6,
@@ -2274,6 +2293,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(Some(50.0)),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -2305,6 +2325,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(-0.5),
                 rewards_distributions: {
                     length: 2,
@@ -2380,6 +2401,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(Some(100.0)),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -2411,6 +2433,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(0.0),
                 rewards_distributions: {
                     length: 2,
@@ -2486,6 +2509,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(Some(200.0)),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -2517,6 +2541,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(1.0),
                 rewards_distributions: {
                     length: 4,
@@ -2602,6 +2627,7 @@ mod test {
                 }
             ],
             mocked_average_tvl: Some(Some(250.0)),
+            fixed_apr_data: None,
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
@@ -2633,6 +2659,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: Some(1.5),
                 rewards_distributions: {
                     length: 4,
@@ -2730,8 +2757,10 @@ mod test {
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 2,
@@ -2818,8 +2847,10 @@ mod test {
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 2,
@@ -2906,6 +2937,7 @@ mod test {
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [
                 // simulate a full liq removal at second 5 for the second position
                 Update {
@@ -2923,6 +2955,7 @@ mod test {
                 }
             ],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 2,
@@ -3009,8 +3042,10 @@ mod test {
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 1,
@@ -3091,8 +3126,10 @@ mod test {
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 2,
@@ -3189,8 +3226,10 @@ mod test {
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 3,
@@ -3268,8 +3307,10 @@ mod test {
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 1,
@@ -3360,8 +3401,10 @@ mod test {
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 2,
@@ -3453,8 +3496,10 @@ mod test {
                 amount: "10000000000000000000".parse().unwrap()
             }],
             mocked_average_tvl: None,
+            fixed_apr_data: None,
             updates: [],
             assertions: {
+                campaign_to: None,
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
                     length: 1,
@@ -3463,6 +3508,230 @@ mod test {
                             account: first_owner,
                             token_address: Some(reward_token),
                             amount: "10000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_position_with_fixed_apr() {
+        let reward_token = Address::random();
+        let owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    distribution: Some(Distribution::Fixed(FixedDistribution {
+                        apr: 3.1536,
+                    })),
+                    price_range: None,
+                    weighting: None
+                }),
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some(0),
+                    sqrt_price_x96: Some("79228162514264337593543950336".parse().unwrap())
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: owner,
+                    liquidity: "1000".parse().unwrap(),
+                    lower_tick: -300,
+                    upper_tick: 300,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "1000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            fixed_apr_data: Some(FixedAprData {
+                usd_tvl: 1_000.0,
+                remaining_rewards_usd_value: 0.001
+            }),
+            updates: [],
+            assertions: {
+                campaign_to: None,
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 1,
+                    matches: [
+                        {
+                            account: owner,
+                            token_address: Some(reward_token),
+                            amount: "1000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_position_with_fixed_apr_remaining_buffer_is_recoverable() {
+        let reward_token = Address::random();
+        let owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    distribution: Some(Distribution::Fixed(FixedDistribution {
+                        apr: 3.1536,
+                    })),
+                    price_range: None,
+                    weighting: None
+                }),
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some(0),
+                    sqrt_price_x96: Some("79228162514264337593543950336".parse().unwrap())
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: owner,
+                    liquidity: "1000".parse().unwrap(),
+                    lower_tick: -300,
+                    upper_tick: 300,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "1000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            fixed_apr_data: Some(FixedAprData {
+                usd_tvl: 1_000.0,
+                remaining_rewards_usd_value: 0.01
+            }),
+            updates: [],
+            assertions: {
+                campaign_to: None,
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(reward_token),
+                            amount: "900000000000000".parse().unwrap()
+                        },
+                        {
+                            account: owner,
+                            token_address: Some(reward_token),
+                            amount: "100000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_position_with_fixed_apr_shortened_campaign() {
+        let reward_token = Address::random();
+        let owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    distribution: Some(Distribution::Fixed(FixedDistribution {
+                        apr: 3.1536,
+                    })),
+                    price_range: None,
+                    weighting: None
+                }),
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some(0),
+                    sqrt_price_x96: Some("79228162514264337593543950336".parse().unwrap())
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: owner,
+                    liquidity: "1000".parse().unwrap(),
+                    lower_tick: -300,
+                    upper_tick: 300,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "1000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            fixed_apr_data: Some(FixedAprData {
+                usd_tvl: 1_000.0,
+                remaining_rewards_usd_value: 0.0005
+            }),
+            updates: [],
+            assertions: {
+                campaign_to: Some(DateTime::from_timestamp(5, 0).unwrap().naive_utc()),
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 1,
+                    matches: [
+                        {
+                            account: owner,
+                            token_address: Some(reward_token),
+                            amount: "1000000000000000".parse().unwrap()
                         }
                     ]
                 },

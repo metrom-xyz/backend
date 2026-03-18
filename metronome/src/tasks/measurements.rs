@@ -56,22 +56,32 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
     for bundle in measurable_bundles {
         match bundle.kpi_distribution.goal {
             KpiGoal::RangePoolTvl { .. } => match bundle.target {
-                CampaignTarget::AmmPoolLiquidity(target)
-                | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
+                CampaignTarget::AmmPoolLiquidity(target) => {
                     selectors.amm_pool_tvls.insert(target.pool);
                 }
-                CampaignTarget::LiquityV2Debt(target)
-                | CampaignTarget::LiquityV2StabilityPool(target) => {
-                    nested_entry_or_default!(selectors.liquity_v2_collaterals, target.brand)
-                        .insert(target.collateral);
+                CampaignTarget::LiquityV2Debt(target) => {
+                    nested_entry_or_default!(selectors.liquity_v2_collaterals, target.0.brand)
+                        .insert(target.0.collateral);
                 }
-                CampaignTarget::AaveV3Supply(target) | CampaignTarget::AaveV3Borrow(target) => {
+                CampaignTarget::LiquityV2StabilityPool(target) => {
+                    nested_entry_or_default!(selectors.liquity_v2_collaterals, target.0.brand)
+                        .insert(target.0.collateral);
+                }
+                CampaignTarget::AaveV3Supply(target) => {
                     nested_entry_or_default!(
                         selectors.aave_v3_collaterals,
-                        target.brand,
-                        target.market
+                        target.0.brand,
+                        target.0.market
                     )
-                    .insert(target.collateral);
+                    .insert(target.0.collateral);
+                }
+                CampaignTarget::AaveV3Borrow(target) => {
+                    nested_entry_or_default!(
+                        selectors.aave_v3_collaterals,
+                        target.0.brand,
+                        target.0.market
+                    )
+                    .insert(target.0.collateral);
                 }
                 CampaignTarget::AaveV3NetSupply(target) => {
                     nested_entry_or_default!(
@@ -97,7 +107,6 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
                 }
                 CampaignTarget::Empty(_)
                 | CampaignTarget::GmxV1Liquidity(_)
-                | CampaignTarget::AaveV3BridgeAndSupply(_)
                 | CampaignTarget::HoldFungibleAsset(_) => {}
             },
         };

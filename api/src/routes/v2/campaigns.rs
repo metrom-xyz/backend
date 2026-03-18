@@ -92,20 +92,6 @@ pub enum ProcessedCampaignTargetPayload {
     #[serde(rename_all = "camelCase")]
     AaveV3NetSupply(AaveV3NetSupplyTarget),
     #[serde(rename_all = "camelCase")]
-    AaveV3BridgeAndSupply {
-        /// The targeted bridge brand
-        bridge_brand: String,
-        /// The targeted Aave v3 brand
-        aave_v3_brand: String,
-        /// The targeted Aave v3 market
-        aave_v3_market: Address,
-        /// The targeted Aave v3 collateral
-        aave_v3_collateral: TokenWithAddress,
-        #[schema(value_type = String, example = "50000000")]
-        /// The boosting factor in ppm for bridge-and-supply weights
-        boosting_factor: Option<SerdeU256>,
-    },
-    #[serde(rename_all = "camelCase")]
     HoldFungibleAsset {
         /// The targeted asset
         asset: TokenWithAddress,
@@ -467,32 +453,34 @@ pub async fn process_campaigns(
 
         match &campaign.target {
             ExtendedCampaignTarget::Base(target) => match target {
-                CampaignTarget::AmmPoolLiquidity(target)
-                | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
+                CampaignTarget::AmmPoolLiquidity(target) => {
                     nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id)
                         .insert(target.pool);
                 }
-                CampaignTarget::LiquityV2Debt(target)
-                | CampaignTarget::LiquityV2StabilityPool(target) => {
+                CampaignTarget::LiquityV2Debt(target) => {
                     nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                        .insert(target.collateral);
+                        .insert(target.0.collateral);
+                }
+                CampaignTarget::LiquityV2StabilityPool(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.0.collateral);
                 }
                 CampaignTarget::GmxV1Liquidity(_) | CampaignTarget::Empty(_) => {
                     // do nothing
                 }
-                CampaignTarget::AaveV3Supply(target) | CampaignTarget::AaveV3Borrow(target) => {
+                CampaignTarget::AaveV3Supply(target) => {
                     nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                        .insert(target.collateral);
+                        .insert(target.0.collateral);
+                }
+                CampaignTarget::AaveV3Borrow(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.0.collateral);
                 }
                 CampaignTarget::AaveV3NetSupply(target) => {
                     nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
                         .insert(target.collateral);
                     nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
                         .extend(target.blacklisted_cross_borrow_collaterals.iter().copied());
-                }
-                CampaignTarget::AaveV3BridgeAndSupply(target) => {
-                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                        .insert(target.aave_v3_collateral);
                 }
                 CampaignTarget::HoldFungibleAsset(target) => {
                     nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
@@ -631,8 +619,7 @@ fn process_target(
 ) -> anyhow::Result<ProcessedCampaignTarget> {
     let payload = match target {
         ExtendedCampaignTarget::Base(target) => match target {
-            CampaignTarget::AmmPoolLiquidity(target)
-            | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
+            CampaignTarget::AmmPoolLiquidity(target) => {
                 let pool = target.pool;
                 let mut base = get_nested!(
                     amm_pools,
@@ -651,23 +638,23 @@ fn process_target(
             }
             CampaignTarget::LiquityV2Debt(target) => {
                 ProcessedCampaignTargetPayload::LiquityV2Debt(LiquityV2Target {
-                    brand: target.brand,
+                    brand: target.0.brand,
                     collateral: resolve_token_with_address(
                         tokens,
                         chain_type,
                         chain_id,
-                        target.collateral,
+                        target.0.collateral,
                     )?,
                 })
             }
             CampaignTarget::LiquityV2StabilityPool(target) => {
                 ProcessedCampaignTargetPayload::LiquityV2StabilityPool(LiquityV2Target {
-                    brand: target.brand,
+                    brand: target.0.brand,
                     collateral: resolve_token_with_address(
                         tokens,
                         chain_type,
                         chain_id,
-                        target.collateral,
+                        target.0.collateral,
                     )?,
                 })
             }
@@ -679,25 +666,25 @@ fn process_target(
             CampaignTarget::Empty(_) => ProcessedCampaignTargetPayload::Empty,
             CampaignTarget::AaveV3Supply(target) => {
                 ProcessedCampaignTargetPayload::AaveV3Supply(AaveV3Target {
-                    brand: target.brand,
-                    market: target.market,
+                    brand: target.0.brand,
+                    market: target.0.market,
                     collateral: resolve_token_with_address(
                         tokens,
                         chain_type,
                         chain_id,
-                        target.collateral,
+                        target.0.collateral,
                     )?,
                 })
             }
             CampaignTarget::AaveV3Borrow(target) => {
                 ProcessedCampaignTargetPayload::AaveV3Borrow(AaveV3Target {
-                    brand: target.brand,
-                    market: target.market,
+                    brand: target.0.brand,
+                    market: target.0.market,
                     collateral: resolve_token_with_address(
                         tokens,
                         chain_type,
                         chain_id,
-                        target.collateral,
+                        target.0.collateral,
                     )?,
                 })
             }
@@ -721,20 +708,6 @@ fn process_target(
                     blacklisted_cross_borrow_collaterals:
                         resolved_blacklisted_cross_borrow_collaterals,
                 })
-            }
-            CampaignTarget::AaveV3BridgeAndSupply(target) => {
-                ProcessedCampaignTargetPayload::AaveV3BridgeAndSupply {
-                    bridge_brand: target.bridge_brand,
-                    aave_v3_brand: target.aave_v3_brand,
-                    aave_v3_market: target.aave_v3_market,
-                    aave_v3_collateral: resolve_token_with_address(
-                        tokens,
-                        chain_type,
-                        chain_id,
-                        target.aave_v3_collateral,
-                    )?,
-                    boosting_factor: target.boosting_factor.map(|factor| factor.into()),
-                }
             }
             CampaignTarget::HoldFungibleAsset(target) => {
                 ProcessedCampaignTargetPayload::HoldFungibleAsset {

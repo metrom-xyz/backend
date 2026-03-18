@@ -21,10 +21,16 @@ pub struct AmmPoolLiquidityTarget {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct LiquityV2Target {
+pub struct LiquityV2BaseTarget {
     pub brand: String,
     pub collateral: Address,
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LiquityV2DebtTarget(pub LiquityV2BaseTarget);
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LiquityV2StabilityPoolTarget(pub LiquityV2BaseTarget);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GmxV1Target {
@@ -32,11 +38,17 @@ pub struct GmxV1Target {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct AaveV3Target {
+pub struct AaveV3BaseTarget {
     pub brand: String,
     pub market: Address,
     pub collateral: Address,
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AaveV3SupplyTarget(pub AaveV3BaseTarget);
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AaveV3BorrowTarget(pub AaveV3BaseTarget);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AaveV3NetSupplyTarget {
@@ -44,16 +56,6 @@ pub struct AaveV3NetSupplyTarget {
     pub market: Address,
     pub collateral: Address,
     pub blacklisted_cross_borrow_collaterals: Vec<Address>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct AaveV3BridgeAndSupplyTarget {
-    pub bridge_brand: String,
-    pub aave_v3_brand: String,
-    pub aave_v3_market: Address,
-    pub aave_v3_collateral: Address,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub boosting_factor: Option<U256>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -73,14 +75,12 @@ pub struct OdysseyTarget {
 pub enum CampaignTarget {
     Empty(EmptyTarget),
     AmmPoolLiquidity(AmmPoolLiquidityTarget),
-    LiquityV2Debt(LiquityV2Target),
-    LiquityV2StabilityPool(LiquityV2Target),
+    LiquityV2Debt(LiquityV2DebtTarget),
+    LiquityV2StabilityPool(LiquityV2StabilityPoolTarget),
     GmxV1Liquidity(GmxV1Target),
-    AaveV3Supply(AaveV3Target),
-    AaveV3Borrow(AaveV3Target),
+    AaveV3Supply(AaveV3SupplyTarget),
+    AaveV3Borrow(AaveV3BorrowTarget),
     AaveV3NetSupply(AaveV3NetSupplyTarget),
-    AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget),
-    JumperWhitelistedAmmPoolLiquidity(AmmPoolLiquidityTarget),
     HoldFungibleAsset(HoldFungibleAssetTarget),
     Odyssey(OdysseyTarget),
 }
@@ -110,35 +110,18 @@ impl CampaignTarget {
                     tick: None,
                 })
             }
-            Self::JumperWhitelistedAmmPoolLiquidity(target) => {
-                Self::JumperWhitelistedAmmPoolLiquidity(AmmPoolLiquidityTarget {
-                    amm: target.amm,
-                    dex: target.dex.clone(),
-                    pool: target.pool,
-                    // we don't care about this stateful data
-                    sqrt_price_x96: None,
-                    tick: None,
-                })
-            }
-            Self::AaveV3BridgeAndSupply(target) => {
-                Self::AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget {
-                    bridge_brand: target.bridge_brand.clone(),
-                    aave_v3_brand: target.aave_v3_brand.clone(),
-                    aave_v3_market: target.aave_v3_market,
-                    aave_v3_collateral: target.aave_v3_collateral,
-                    // we don't care about this
-                    boosting_factor: None,
-                })
-            }
         }
     }
 }
 
 impl_from_to_sql_serde!(EmptyTarget);
 impl_from_to_sql_serde!(AmmPoolLiquidityTarget);
-impl_from_to_sql_serde!(LiquityV2Target);
+impl_from_to_sql_serde!(LiquityV2BaseTarget);
+impl_from_to_sql_serde!(LiquityV2DebtTarget);
+impl_from_to_sql_serde!(LiquityV2StabilityPoolTarget);
 impl_from_to_sql_serde!(GmxV1Target);
-impl_from_to_sql_serde!(AaveV3Target);
-impl_from_to_sql_serde!(AaveV3BridgeAndSupplyTarget);
+impl_from_to_sql_serde!(AaveV3BaseTarget);
+impl_from_to_sql_serde!(AaveV3SupplyTarget);
+impl_from_to_sql_serde!(AaveV3BorrowTarget);
 impl_from_to_sql_serde!(HoldFungibleAssetTarget);
 impl_from_to_sql_serde!(CampaignTarget);

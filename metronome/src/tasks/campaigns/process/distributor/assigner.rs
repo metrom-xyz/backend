@@ -4,12 +4,12 @@ use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
-    types::{address::Address, chain_type::ChainType, distributable::Distributable},
+    types::{address::Address, chain_type::ChainType},
 };
 
 use crate::{
     tasks::campaigns::process::DistributionPeriod,
-    types::campaigns::Assignment,
+    types::campaigns::{Assignment, Campaign},
     utils::{checked_div, checked_mul, checked_mul_div},
 };
 
@@ -26,12 +26,12 @@ pub struct Assigner(Vec<Assignable>);
 impl Assigner {
     pub fn new(
         chain_type: ChainType,
+        campaign: &mut Campaign,
         distribution_period: DistributionPeriod,
-        distributables: &mut Vec<Distributable>,
-        kpi_multiplier: U256,
+        distributable_percentage: U256,
     ) -> anyhow::Result<Self> {
         let mut assignables = vec![];
-        for distributable in distributables {
+        for distributable in &mut campaign.distributables {
             let period_reward_amount = checked_mul_div(
                 distributable.amount,
                 distribution_period.distributable_percentage,
@@ -45,14 +45,23 @@ impl Assigner {
                 checked_mul([
                     distributable.amount,
                     distribution_period.distributable_percentage,
-                    kpi_multiplier,
+                    distributable_percentage,
                 ])
                 .context("Could not calculate period distributable amount")?,
                 U256_1_000_000 * U256_1_000_000,
             )
             .context("Could not calculate period distributable amount")?;
 
-            let recoverable_amount = period_reward_amount - distributable_amount;
+            let mut recoverable_amount = period_reward_amount - distributable_amount;
+
+            // In case the campaign ends here, any remaining reward is given back to the creator (in case either
+            // there's some dust amount due to integer math or we're dealing with a fixed rewards campaign where
+            // conditions resulted in leftover tokens)
+            if distribution_period.to == campaign.to {
+                recoverable_amount += distributable.remaining;
+                distributable.remaining = U256::ZERO;
+            }
+
             let mut allocated = HashMap::new();
             if !recoverable_amount.is_zero() {
                 allocated.insert(chain_type.zero_address(), recoverable_amount);
