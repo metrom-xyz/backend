@@ -386,6 +386,13 @@ impl Db {
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
                     AND c.valid = TRUE
+            ),
+            paginated_campaigns AS (
+                SELECT *
+                FROM campaigns_group c
+                WHERE {where_clause}
+                ORDER BY {order_clause}
+                LIMIT {limit}
             )
             SELECT
                 c.id,
@@ -404,7 +411,7 @@ impl Db {
                 s.body AS specification,
                 kpi.percentage AS kpi_measurement,
                 dawc.count AS distinct_accounts_with_claims
-            FROM campaigns_group c
+            FROM paginated_campaigns c
                 JOIN distributables d ON c.chain_type = d.chain_type
                     AND c.chain_id = d.chain_id
                     AND c.id = d.campaign_id
@@ -451,9 +458,7 @@ impl Db {
                         AND c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
                         AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                     GROUP BY c.campaign_id
-                ) dawc ON dawc.campaign_id = c.id
-            ORDER BY {order_clause}
-            LIMIT {limit}"
+                ) dawc ON dawc.campaign_id = c.id"
         );
 
         let connection = self.metronome.get().await?;

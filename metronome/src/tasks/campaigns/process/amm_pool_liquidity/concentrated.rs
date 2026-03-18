@@ -3552,7 +3552,7 @@ mod test {
             positions: [
                 ConcentratedAmmPoolLiquidityPosition {
                     id: Bytes::from_static(&[0u8]),
-                    owner: owner,
+                    owner,
                     liquidity: "1000".parse().unwrap(),
                     lower_tick: -300,
                     upper_tick: 300,
@@ -3625,7 +3625,7 @@ mod test {
             positions: [
                 ConcentratedAmmPoolLiquidityPosition {
                     id: Bytes::from_static(&[0u8]),
-                    owner: owner,
+                    owner,
                     liquidity: "1000".parse().unwrap(),
                     lower_tick: -300,
                     upper_tick: 300,
@@ -3703,7 +3703,7 @@ mod test {
             positions: [
                 ConcentratedAmmPoolLiquidityPosition {
                     id: Bytes::from_static(&[0u8]),
-                    owner: owner,
+                    owner,
                     liquidity: "1000".parse().unwrap(),
                     lower_tick: -300,
                     upper_tick: 300,
