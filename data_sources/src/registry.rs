@@ -42,6 +42,7 @@ use crate::{
             stabull::{StabullPriceableSubgraphClient, StabullSubgraphClient},
             swaps::SwapsSubgraphClient,
             uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
+            uniswap_v4::{UniswapV4PriceableSubgraphClient, UniswapV4SubgraphClient},
             velodrome::{VelodromePriceableSubgraphClient, VelodromeSubgraphClient},
         },
         aptos_indexer_api::AptosIndexerApiClient,
@@ -116,6 +117,7 @@ pub enum AugmentedAmm {
     Hyperion,
     Thala,
     Stabull,
+    UniswapV4,
 }
 
 impl Display for AugmentedAmm {
@@ -135,6 +137,7 @@ impl Display for AugmentedAmm {
             Self::Hyperion { .. } => write!(f, "hyperion"),
             Self::Thala { .. } => write!(f, "thala"),
             Self::Stabull { .. } => write!(f, "stabull"),
+            Self::UniswapV4 { .. } => write!(f, "uniswap-v4"),
         }
     }
 }
@@ -564,6 +567,28 @@ impl DataSourcesRegistryBuilder {
                             dex,
                             url,
                             config.supports_get_all_pools_with_tvl,
+                        )?),
+                    );
+                }
+            }
+            AugmentedAmm::UniswapV4 => {
+                let url = extract_api_url_from_data_source(source.source)?;
+                dexes.processable.concentrated_liquidity.insert(
+                    dex.clone(),
+                    Box::new(UniswapV4SubgraphClient::new(
+                        url.clone(),
+                        tokenized_vault_data_sources,
+                    )?),
+                );
+                if let Some(config) = source.priceable {
+                    dexes.priceable.insert(
+                        dex.clone(),
+                        Box::new(UniswapV4PriceableSubgraphClient::new(
+                            dex,
+                            url,
+                            config.supports_get_all_pools_with_tvl,
+                            config.pool_id_algorithm,
+                            config.fee_unit,
                         )?),
                     );
                 }

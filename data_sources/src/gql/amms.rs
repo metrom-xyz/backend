@@ -10,4 +10,5 @@ pub mod pancake_v3;
 pub mod stabull;
 pub mod swaps;
 pub mod uniswap_v3;
+pub mod uniswap_v4;
 pub mod velodrome;
