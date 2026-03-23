@@ -213,3 +213,37 @@ fn update_amm_for_priceable_pools(
     }
     pools
 }
+
+// #[cfg(test)]
+// mod test {
+//     use alloy::primitives::address;
+
+//     use super::*;
+
+//     #[tokio::test]
+//     async fn test_uniswap_v4_fetch_priceable_pools() {
+//         let client = UniswapV4PriceableSubgraphClient::new(
+//             "uniswap-v4".into(),
+//             "https://api.studio.thegraph.com/query/68570/metrom-uni-v-4-sepolia/0.0.28".into(),
+//             true,
+//             None,
+//             Some(1_000_000),
+//         )
+//         .unwrap();
+
+//         let pools = client
+//             .fetch_priceable_pools_containing_tokens(vec![
+//                 address!("0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee").into(),
+//                 address!("0x7b79995e5f793a07bc00c21412e50ecae098e7f9").into(),
+//             ])
+//             .await
+//             .unwrap();
+
+//         assert!(!pools.is_empty());
+
+//         println!("Pools amount: {}", pools.len());
+
+//         let pools: Vec<PriceableAmmPool<PriceableToken>> = pools.into_values().collect();
+//         println!("First pool: {:?}", pools.first().unwrap());
+//     }
+// }

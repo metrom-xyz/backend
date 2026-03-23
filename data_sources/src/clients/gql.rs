@@ -33,7 +33,7 @@ pub enum GqlQueryError {
     #[error("Failed to deserialize response")]
     Deserialize(#[source] reqwest_middleware::reqwest::Error),
     #[error("The call failed, not a valid GQL response: {0}")]
-    NoGQL(String),
+    NoGQL(String, #[source] serde_json::Error),
     #[error("Errors in GraphQL response: {0:?}")]
     Errors(Vec<GraphQlError>),
     #[error("No data in GraphQL response")]
@@ -114,7 +114,7 @@ impl GqlClient {
                         retry_after: None,
                     })
                 }
-                Err(_) => {
+                Err(err) => {
                     let text =
                         std::str::from_utf8(&bytes).map_err(|err| backoff::Error::Transient {
                             err: GqlQueryError::DeserializeText(err),
@@ -122,7 +122,7 @@ impl GqlClient {
                         })?;
 
                     Err(backoff::Error::Transient {
-                        err: GqlQueryError::NoGQL(text.into()),
+                        err: GqlQueryError::NoGQL(text.into(), err),
                         retry_after: None,
                     })
                 }
