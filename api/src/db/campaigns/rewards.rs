@@ -282,7 +282,7 @@ impl Db {
 
         Ok(PaginatedData {
             total_items,
-            campaigns: sorted_metronome_campaigns_from_rows(data_rows)?,
+            campaigns: sorted_metronome_campaigns_from_rows(data_rows, true)?,
         })
     }
 

@@ -321,6 +321,14 @@ pub struct CampaignsResponse {
     pub total_items: i64,
 }
 
+#[derive(Deserialize, IntoParams, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct GetCampaignQuery {
+    /// Whether to aggregate same-target campaigns together. The default value is true.
+    pub aggregate: Option<bool>,
+}
+
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CampaignResponse {
@@ -341,7 +349,8 @@ pub struct CampaignResponse {
     params(
         ("chainType" = ChainType, Path, description = "The type of the chain where the campaign lives on."),
         ("chainId" = i32, Path, description = "The id of the chain where the campaign lives on."),
-        ("id" = String, Path, description = "The id of the campaign.")
+        ("id" = String, Path, description = "The id of the campaign."),
+        GetCampaignQuery,
     ),
     responses(
         (status = 200, description = "The campaign that lives on the given chain and has the given id.", body = CampaignResponse)
@@ -352,6 +361,7 @@ pub async fn get_campaign(
     chain_type: ChainType,
     chain_id: i32,
     id: String,
+    query: GetCampaignQuery,
 ) -> Result<impl Reply, Rejection> {
     let campaign = if id.starts_with("turtle") {
         let turtle = unwrap_or_api_error!(
@@ -395,7 +405,12 @@ pub async fn get_campaign(
         unwrap_or_api_error!(
             call_context
                 .db
-                .get_campaign_by_id(chain_type, chain_id, id.clone())
+                .get_campaign_by_id(
+                    chain_type,
+                    chain_id,
+                    id.clone(),
+                    query.aggregate.unwrap_or(true)
+                )
                 .await,
             StatusCode::INTERNAL_SERVER_ERROR,
             "Could not read campaign with id {} in chain with type {} and id {} from the database",

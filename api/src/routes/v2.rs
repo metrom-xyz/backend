@@ -84,6 +84,7 @@ pub fn get_routes(
     let get_campaign = v2_filter
         .clone()
         .and(warp::path!("campaigns" / ChainType / i32 / String))
+        .and(warp::query::<campaigns::GetCampaignQuery>())
         .and_then(campaigns::get_campaign)
         .boxed();
 

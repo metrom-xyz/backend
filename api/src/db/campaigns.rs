@@ -353,8 +353,9 @@ impl Db {
         chain_type: ChainType,
         chain_id: i32,
         id: String,
+        aggregate: bool,
     ) -> anyhow::Result<Campaign> {
-        if let Some(campaign) = self.get_metronome_campaign_by_id(chain_type, chain_id, id.clone())
+        if let Some(campaign) = self.get_metronome_campaign_by_id(chain_type, chain_id, id.clone(), aggregate)
             .await
             .with_context(|| format!(
                 "Could not fetch campaign with id {} in chain with type {} and id {}, looking in the metronome database",
@@ -386,6 +387,7 @@ impl Db {
         chain_type: ChainType,
         chain_id: i32,
         id: String,
+        aggregate: bool,
     ) -> anyhow::Result<Option<Campaign>> {
         let id: B256 = match id.parse() {
             Ok(id) => id,
@@ -400,7 +402,7 @@ impl Db {
             (&id, Type::BYTEA),
         ];
 
-        let rows = connection.query_typed(
+        let query = if aggregate {
             "WITH group_key_of_campaign AS (
                 SELECT group_key
                 FROM campaign_targets
@@ -513,17 +515,77 @@ impl Db {
                         AND dup.asset = d.asset
                     ORDER BY inserted_at DESC
                     LIMIT 1
-                ) ldup ON TRUE",
-            &params,
-        )
-        .await?;
+                ) ldup ON TRUE"
+        } else {
+            "SELECT
+                c.chain_type,
+                c.chain_id,
+                c.id,
+                c.\"from\",
+                c.\"to\",
+                c.created_at,
+                c.updated_at,
+                c.snapshotted_at,
+                t.group_key AS \"target\",
+                d.asset AS distributable_asset,
+                d.amount AS distributable_amount,
+                d.remaining AS distributable_remaining,
+                ldup.usd_price AS distributable_usd_price,
+                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
+                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
+                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lgt.usd_tvl END AS usd_tvl,
+                NULL::BOOL AS has_kpi,
+                NULL::DOUBLE PRECISION AS daily_points_per_1k,
+                NULL::DOUBLE PRECISION AS kpi_measurement,
+                NULL::INT AS distinct_accounts_with_claims,
+                NULL::JSONB AS specification
+            FROM campaigns c
+                JOIN campaign_targets t ON c.chain_type = t.chain_type
+                    AND c.chain_id = t.chain_id
+                    AND c.id = t.campaign_id
+                JOIN distributables d ON c.chain_type = d.chain_type
+                    AND c.chain_id = d.chain_id
+                    AND c.id = d.campaign_id
+                LEFT JOIN specifications s ON s.chain_type = c.chain_type
+                    AND s.chain_id = c.chain_id
+                    AND s.campaign_id = c.id
+                LEFT JOIN LATERAL (
+                    SELECT
+                        ad.apr,
+                        ad.daily_usd_rewards,
+                        ad.usd_tvl
+                    FROM api_data ad
+                    WHERE ad.chain_type = $1
+                        AND ad.chain_id = $2
+                        AND ad.campaign_id = $3
+                    ORDER BY ad.inserted_at DESC
+                    LIMIT 1
+                ) lad ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT usd_price
+                    FROM distributable_usd_prices dup
+                    JOIN campaign_targets ct
+                        ON dup.chain_type = ct.chain_type
+                        AND dup.chain_id = ct.chain_id
+                        AND dup.campaign_id = ct.campaign_id
+                    WHERE ct.group_key = c.group_key
+                        AND dup.asset = d.asset
+                    ORDER BY inserted_at DESC
+                    LIMIT 1
+                ) ldup ON TRUE
+            WHERE c.chain_type = $1
+                AND c.chain_id = $2
+                AND c.campaign_id = $3"
+        };
+
+        let rows = connection.query_typed(query, &params).await?;
 
         if rows.is_empty() {
             return Ok(None);
         }
 
         Ok(Some(
-            sorted_metronome_campaigns_from_rows(rows)?
+            sorted_metronome_campaigns_from_rows(rows, aggregate)?
                 .into_iter()
                 .next()
                 .unwrap(),
@@ -632,7 +694,10 @@ impl Db {
     }
 }
 
-pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
+pub fn sorted_metronome_campaigns_from_rows(
+    rows: Vec<Row>,
+    aggregate: bool,
+) -> anyhow::Result<Vec<Campaign>> {
     let now = Utc::now().naive_utc();
     let mut campaigns: Vec<Campaign> = vec![];
 
@@ -640,7 +705,10 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
         let chain_type: ChainType = row.try_get("chain_type")?;
         let chain_id: i32 = row.try_get("chain_id")?;
         let id: B256 = row.try_get("id")?;
-        let id = id.encode_hex_with_prefix();
+        let mut id = id.encode_hex_with_prefix();
+        if aggregate {
+            id = format!("aggregate-{id}");
+        }
         let to: NaiveDateTime = row.try_get("to")?;
         let campaign_ended = now >= to;
 
