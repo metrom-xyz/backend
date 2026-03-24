@@ -585,7 +585,7 @@ impl Db {
         }
 
         Ok(Some(
-            sorted_metronome_campaigns_from_rows(rows, aggregate)?
+            sorted_metronome_campaigns_from_rows(rows)?
                 .into_iter()
                 .next()
                 .unwrap(),
@@ -694,10 +694,7 @@ impl Db {
     }
 }
 
-pub fn sorted_metronome_campaigns_from_rows(
-    rows: Vec<Row>,
-    aggregate: bool,
-) -> anyhow::Result<Vec<Campaign>> {
+pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
     let now = Utc::now().naive_utc();
     let mut campaigns: Vec<Campaign> = vec![];
 
@@ -705,10 +702,7 @@ pub fn sorted_metronome_campaigns_from_rows(
         let chain_type: ChainType = row.try_get("chain_type")?;
         let chain_id: i32 = row.try_get("chain_id")?;
         let id: B256 = row.try_get("id")?;
-        let mut id = id.encode_hex_with_prefix();
-        if aggregate {
-            id = format!("aggregate-{id}");
-        }
+        let id = id.encode_hex_with_prefix();
         let to: NaiveDateTime = row.try_get("to")?;
         let campaign_ended = now >= to;
 
