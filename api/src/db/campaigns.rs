@@ -533,7 +533,7 @@ impl Db {
                 ldup.usd_price AS distributable_usd_price,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
-                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lgt.usd_tvl END AS usd_tvl,
+                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                 NULL::BOOL AS has_kpi,
                 NULL::DOUBLE PRECISION AS daily_points_per_1k,
                 NULL::DOUBLE PRECISION AS kpi_measurement,
@@ -551,14 +551,14 @@ impl Db {
                     AND s.campaign_id = c.id
                 LEFT JOIN LATERAL (
                     SELECT
-                        ad.apr,
-                        ad.daily_usd_rewards,
-                        ad.usd_tvl
-                    FROM api_data ad
-                    WHERE ad.chain_type = $1
-                        AND ad.chain_id = $2
-                        AND ad.campaign_id = $3
-                    ORDER BY ad.inserted_at DESC
+                        apr,
+                        daily_usd_rewards,
+                        usd_tvl
+                    FROM api_data
+                    WHERE chain_type = $1
+                        AND chain_id = $2
+                        AND campaign_id = $3
+                    ORDER BY inserted_at DESC
                     LIMIT 1
                 ) lad ON TRUE
                 LEFT JOIN LATERAL (
