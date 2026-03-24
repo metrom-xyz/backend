@@ -568,7 +568,7 @@ impl Db {
                         ON dup.chain_type = ct.chain_type
                         AND dup.chain_id = ct.chain_id
                         AND dup.campaign_id = ct.campaign_id
-                    WHERE ct.group_key = c.group_key
+                    WHERE t.group_key = c.group_key
                         AND dup.asset = d.asset
                     ORDER BY inserted_at DESC
                     LIMIT 1
