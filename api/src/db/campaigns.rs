@@ -573,7 +573,7 @@ impl Db {
                 ) ldup ON TRUE
             WHERE c.chain_type = $1
                 AND c.chain_id = $2
-                AND c.campaign_id = $3"
+                AND c.id = $3"
         };
 
         let rows = connection.query_typed(query, &params).await?;
