@@ -534,6 +534,7 @@ impl Db {
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
+                NULL::BIGINT AS opportunities_amount,
                 NULL::BOOL AS has_kpi,
                 NULL::DOUBLE PRECISION AS daily_points_per_1k,
                 NULL::DOUBLE PRECISION AS kpi_measurement,
