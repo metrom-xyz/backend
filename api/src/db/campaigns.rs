@@ -409,7 +409,7 @@ impl Db {
                 WHERE chain_type = $1
                     AND chain_id = $2
                     AND campaign_id = $3
-            )
+            ),
             grouped_campaign AS (
                 SELECT
                     c.chain_type,
