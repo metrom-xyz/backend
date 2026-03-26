@@ -423,7 +423,7 @@ impl Db {
                     MIN(c.snapshotted_at) AS snapshotted_at,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.apr) FILTER (WHERE c.\"to\" >= NOW()) END AS apr,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.daily_usd_rewards) FILTER (WHERE c.\"to\" >= NOW()) END AS daily_usd_rewards,
-                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE MAX(lutpg.usd_tvl) END AS usd_tvl,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lutpg.usd_tvl END AS usd_tvl,
                     COUNT(DISTINCT c.id) FILTER (WHERE c.\"to\" >= NOW()) AS opportunities_amount,
                     BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
                 FROM campaigns c
@@ -493,12 +493,10 @@ impl Db {
                 LEFT JOIN LATERAL (
                     SELECT usd_price
                     FROM distributable_usd_prices dup
-                    JOIN campaign_targets ct
-                        ON dup.chain_type = ct.chain_type
-                        AND dup.chain_id = ct.chain_id
-                        AND dup.campaign_id = ct.campaign_id
-                    WHERE ct.group_key = c.group_key
-                        AND dup.asset = d.asset
+                    WHERE c.chain_type = dup.chain_type
+                        AND c.chain_id = dup.chain_id
+                        AND c.id = dup.campaign_id
+                        AND d.asset = dup.asset
                     ORDER BY inserted_at DESC
                     LIMIT 1
                 ) ldup ON TRUE"

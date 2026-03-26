@@ -237,11 +237,10 @@ impl Db {
                 LEFT JOIN LATERAL (
                     SELECT usd_price
                     FROM distributable_usd_prices dup
-                    JOIN campaign_targets ct ON dup.chain_type = ct.chain_type
-                        AND dup.chain_id = ct.chain_id
-                        AND dup.campaign_id = ct.campaign_id
-                    WHERE ct.group_key = c.group_key
-                        AND dup.asset = d.asset
+                    WHERE c.chain_type = dup.chain_type
+                        AND c.chain_id = dup.chain_id
+                        AND c.id = dup.campaign_id
+                        AND d.asset = dup.asset
                     ORDER BY inserted_at DESC
                     LIMIT 1
                 ) ldup ON TRUE"
