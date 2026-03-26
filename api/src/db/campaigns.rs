@@ -1,7 +1,10 @@
 mod points;
 mod rewards;
 
-use std::{collections::HashMap, str::FromStr};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    str::FromStr,
+};
 
 use alloy::{
     hex::ToHexExt,
@@ -673,28 +676,101 @@ impl Db {
 
 pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
     let now = Utc::now().naive_utc();
-    let mut campaigns: Vec<Campaign> = vec![];
+    let mut campaigns: HashMap<(ChainType, i32, B256), Campaign> = HashMap::new();
 
     for row in rows {
         let chain_type: ChainType = row.try_get("chain_type")?;
         let chain_id: i32 = row.try_get("chain_id")?;
-        let id: B256 = row.try_get("id")?;
-        let id = id.encode_hex_with_prefix();
+        let raw_id: B256 = row.try_get("id")?;
+        let id = raw_id.encode_hex_with_prefix();
         let to: NaiveDateTime = row.try_get("to")?;
         let campaign_ended = now >= to;
 
-        let is_new = campaigns
-            .last()
-            .map(|last| last.chain_type != chain_type || last.chain_id != chain_id || last.id != id)
-            .unwrap_or(true);
+        match campaigns.entry((chain_type, chain_id, raw_id)) {
+            Entry::Vacant(entry) => {
+                let asset: Address = row.try_get("distributable_asset")?;
+                let distributables = if !asset.is_zero() {
+                    Some(Distributables::Rewards(Rewards {
+                        daily_usd: row.try_get("daily_usd_rewards")?,
+                        assets: vec![Reward {
+                            asset,
+                            amount: row.try_get("distributable_amount")?,
+                            remaining: if campaign_ended {
+                                U256::ZERO
+                            } else {
+                                row.try_get("distributable_remaining")?
+                            },
+                            usd_price: row.try_get("distributable_usd_price")?,
+                        }],
+                    }))
+                } else if let Some(amount) = row.try_get("distributable_amount")? {
+                    let daily_per_1k: Option<f64> = row.try_get("daily_points_per_1k")?;
+                    Some(Distributables::FixedPoints(FixedPoints {
+                        daily_per_1k: daily_per_1k.map(|value| value.round()), // round to nearest integer
+                        amount,
+                    }))
+                } else {
+                    anyhow::bail!(
+                        "Invalid distributable configuration encountered for campaign with id {id} in chain with type {chain_type} and id {chain_id}"
+                    );
+                };
 
-        if is_new {
-            let asset: Address = row.try_get("distributable_asset")?;
-            let distributables = if !asset.is_zero() {
-                Some(Distributables::Rewards(Rewards {
-                    daily_usd: row.try_get("daily_usd_rewards")?,
-                    assets: vec![Reward {
-                        asset,
+                let target: CampaignTarget = row.try_get("target")?;
+
+                let specification: Option<metrom_commons::types::specification::Specification> =
+                    row.try_get("specification")?;
+
+                let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
+
+                entry.insert(Campaign {
+                    chain_type,
+                    chain_id,
+                    id,
+                    from: row.try_get("from")?,
+                    to,
+                    created_at: row.try_get("created_at")?,
+                    updated_at: row.try_get("updated_at")?,
+                    snapshotted_at: row.try_get("snapshotted_at")?,
+                    target: ExtendedCampaignTarget::Base(target),
+                    distributables,
+                    apr: row.try_get("apr")?,
+                    usd_tvl: row.try_get("usd_tvl")?,
+                    specification: specification.map(|specification| AugmentedSpecification {
+                        blacklist: specification.blacklist,
+                        whitelist: specification.whitelist,
+                        price_range: specification.price_range,
+                        weighting: specification.weighting,
+                        distribution: specification.distribution.map(|distribution| {
+                            match distribution {
+                                Distribution::Variable => AugmentedDistribution::Variable,
+                                Distribution::Kpi(kpi) => {
+                                    AugmentedDistribution::Kpi(KpiDistributionWithMeasurement {
+                                        minimum_payout_percentage: kpi.minimum_payout_percentage,
+                                        goal: kpi.goal,
+                                        measurement: kpi_measurement,
+                                    })
+                                }
+                                Distribution::Fixed(fixed) => AugmentedDistribution::Fixed(fixed),
+                            }
+                        }),
+                    }),
+                    accounts_incentivized: row.try_get("distinct_accounts_with_claims")?,
+                    opportunities_amount: row.try_get("opportunities_amount")?,
+                    has_kpi: row.try_get("has_kpi")?,
+                });
+            }
+            Entry::Occupied(entry) => {
+                // The points table is in a 1:1 relationship with the campaigns table,
+                // so if we arrive here it must be that we're dealing with a rewards
+                // campaign, as it means that multiple rows for a single campaign id were
+                // returned from the database (due to the join with the distributables table).
+                // That's why we throw if an address is present in the distributable, as that
+                // indicates a rewards distributable, which we don't expect here.
+                if let Some(Distributables::Rewards(ref mut rewards)) =
+                    entry.into_mut().distributables
+                {
+                    rewards.assets.push(Reward {
+                        asset: row.try_get("distributable_asset")?,
                         amount: row.try_get("distributable_amount")?,
                         remaining: if campaign_ended {
                             U256::ZERO
@@ -702,90 +778,15 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                             row.try_get("distributable_remaining")?
                         },
                         usd_price: row.try_get("distributable_usd_price")?,
-                    }],
-                }))
-            } else if let Some(amount) = row.try_get("distributable_amount")? {
-                let daily_per_1k: Option<f64> = row.try_get("daily_points_per_1k")?;
-                Some(Distributables::FixedPoints(FixedPoints {
-                    daily_per_1k: daily_per_1k.map(|value| value.round()), // round to nearest integer
-                    amount,
-                }))
-            } else {
-                anyhow::bail!(
-                    "Invalid distributable configuration encountered for campaign with id {id} in chain with type {chain_type} and id {chain_id}"
-                );
-            };
-
-            let target: CampaignTarget = row.try_get("target")?;
-
-            let specification: Option<metrom_commons::types::specification::Specification> =
-                row.try_get("specification")?;
-
-            let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
-
-            campaigns.push(Campaign {
-                chain_type,
-                chain_id,
-                id,
-                from: row.try_get("from")?,
-                to,
-                created_at: row.try_get("created_at")?,
-                updated_at: row.try_get("updated_at")?,
-                snapshotted_at: row.try_get("snapshotted_at")?,
-                target: ExtendedCampaignTarget::Base(target),
-                distributables,
-                apr: row.try_get("apr")?,
-                usd_tvl: row.try_get("usd_tvl")?,
-                specification: specification.map(|specification| AugmentedSpecification {
-                    blacklist: specification.blacklist,
-                    whitelist: specification.whitelist,
-                    price_range: specification.price_range,
-                    weighting: specification.weighting,
-                    distribution: specification.distribution.map(
-                        |distribution| match distribution {
-                            Distribution::Variable => AugmentedDistribution::Variable,
-                            Distribution::Kpi(kpi) => {
-                                AugmentedDistribution::Kpi(KpiDistributionWithMeasurement {
-                                    minimum_payout_percentage: kpi.minimum_payout_percentage,
-                                    goal: kpi.goal,
-                                    measurement: kpi_measurement,
-                                })
-                            }
-                            Distribution::Fixed(fixed) => AugmentedDistribution::Fixed(fixed),
-                        },
-                    ),
-                }),
-                accounts_incentivized: row.try_get("distinct_accounts_with_claims")?,
-                opportunities_amount: row.try_get("opportunities_amount")?,
-                has_kpi: row.try_get("has_kpi")?,
-            });
-        } else {
-            // The points table is in a 1:1 relationship with the campaigns table,
-            // so if we arrive here it must be that we're dealing with a rewards
-            // campaign, as it means that multiple rows for a single campaign id were
-            // returned from the database (due to the join with the distributables table).
-            // That's why we throw if an address is present in the distributable, as that
-            // indicates a rewards distributable, which we don't expect here.
-            if let Some(Distributables::Rewards(ref mut rewards)) =
-                campaigns.last_mut().unwrap().distributables
-            {
-                rewards.assets.push(Reward {
-                    asset: row.try_get("distributable_asset")?,
-                    amount: row.try_get("distributable_amount")?,
-                    remaining: if campaign_ended {
-                        U256::ZERO
-                    } else {
-                        row.try_get("distributable_remaining")?
-                    },
-                    usd_price: row.try_get("distributable_usd_price")?,
-                });
-            } else {
-                anyhow::bail!("Multiple rows returned for points campaign with id {id}");
-            };
-        }
+                    });
+                } else {
+                    anyhow::bail!("Multiple rows returned for points campaign with id {id}");
+                };
+            }
+        };
     }
 
-    Ok(campaigns)
+    Ok(campaigns.into_values().collect())
 }
 
 pub fn sorted_metronome_item_campaigns_from_rows(
