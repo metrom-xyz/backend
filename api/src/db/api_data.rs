@@ -235,6 +235,14 @@ impl Db {
             )
             .await?;
 
+        transaction
+            .execute("REFRESH MATERIALIZED VIEW latest_api_datas", &[])
+            .await?;
+
+        transaction
+            .execute("REFRESH MATERIALIZED VIEW latest_usd_tvl_per_group", &[])
+            .await?;
+
         transaction.commit().await?;
 
         Ok(())

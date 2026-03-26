@@ -129,15 +129,9 @@ impl Db {
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id
                     AND c.id = t.campaign_id
-                LEFT JOIN LATERAL (
-                    SELECT usd_tvl, daily_points_per_1k
-                    FROM api_data
-                    WHERE chain_type = c.chain_type
-                        AND chain_id = c.chain_id
-                        AND campaign_id = c.id
-                    ORDER BY inserted_at DESC
-                    LIMIT 1
-                ) lad ON TRUE
+                LEFT JOIN latest_api_datas lad ON lad.chain_type = c.chain_type
+                    AND lad.chain_id = c.chain_id
+                    AND lad.campaign_id = c.id
             WHERE {where_clause}"
         );
 
@@ -202,15 +196,9 @@ impl Db {
                 JOIN distributables d ON c.chain_type = d.chain_type
                     AND c.chain_id = d.chain_id
                     AND c.id = d.campaign_id
-                LEFT JOIN LATERAL (
-                    SELECT usd_tvl, daily_points_per_1k
-                    FROM api_data
-                    WHERE chain_type = c.chain_type
-                        AND chain_id = c.chain_id
-                        AND campaign_id = c.id
-                    ORDER BY inserted_at DESC
-                    LIMIT 1
-                ) lad ON TRUE
+                LEFT JOIN latest_api_datas lad ON lad.chain_type = c.chain_type
+                    AND lad.chain_id = c.chain_id
+                    AND lad.campaign_id = c.id
                 LEFT JOIN specifications s ON c.chain_type = s.chain_type
                     AND c.chain_id = s.chain_id
                     AND c.id = s.campaign_id

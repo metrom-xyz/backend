@@ -421,9 +421,9 @@ impl Db {
                     MIN(c.created_at) AS created_at,
                     MIN(c.updated_at) AS updated_at,
                     MIN(c.snapshotted_at) AS snapshotted_at,
-                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.apr) FILTER (WHERE c.\"to\" >= NOW()) END AS apr,
-                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad_rewards.daily_usd_rewards) FILTER (WHERE c.\"to\" >= NOW()) END AS daily_usd_rewards,
-                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lgt.usd_tvl END AS usd_tvl,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.apr) FILTER (WHERE c.\"to\" >= NOW()) END AS apr,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.daily_usd_rewards) FILTER (WHERE c.\"to\" >= NOW()) END AS daily_usd_rewards,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE MAX(lutpg.usd_tvl) END AS usd_tvl,
                     COUNT(DISTINCT c.id) FILTER (WHERE c.\"to\" >= NOW()) AS opportunities_amount,
                     BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
                 FROM campaigns c
@@ -434,26 +434,13 @@ impl Db {
                     LEFT JOIN specifications s ON s.chain_type = c.chain_type
                         AND s.chain_id = c.chain_id
                         AND s.campaign_id = c.id
-                    LEFT JOIN LATERAL (
-                        SELECT ad.apr, ad.daily_usd_rewards
-                            FROM api_data ad
-                        WHERE ad.chain_type = c.chain_type
-                            AND ad.chain_id = c.chain_id
-                            AND ad.campaign_id = c.id
-                        ORDER BY ad.inserted_at DESC
-                        LIMIT 1
-                    ) lad_rewards ON TRUE
-                    LEFT JOIN LATERAL (
-                        SELECT ad.usd_tvl
-                        FROM api_data ad
-                        WHERE (ad.chain_type, ad.chain_id, ad.campaign_id) IN (
-                            SELECT ct.chain_type, ct.chain_id, ct.campaign_id
-                            FROM campaign_targets ct
-                            WHERE ct.group_key = t.group_key
-                        )
-                        ORDER BY ad.inserted_at DESC
-                        LIMIT 1
-                    ) lgt ON TRUE
+                    LEFT JOIN latest_api_datas lad ON lad.chain_type = c.chain_type
+                        AND lad.chain_id = c.chain_id
+                        AND lad.campaign_id = c.id
+                    LEFT JOIN latest_usd_tvl_per_group lutpg ON lutpg.chain_type = t.chain_type
+                        AND lutpg.chain_id = t.chain_id
+                        AND lutpg.campaign_id = t.id
+                        AND lutpg.group_key = t.group_key
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
                     AND c.valid = TRUE
@@ -461,7 +448,7 @@ impl Db {
                     c.chain_type,
                     c.chain_id,
                     t.group_key,
-                    lgt.usd_tvl
+                    lutpg.usd_tvl
             )
             SELECT
                 c.chain_type,
@@ -533,7 +520,7 @@ impl Db {
                 ldup.usd_price AS distributable_usd_price,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
-                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
+                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lutpg.usd_tvl END AS usd_tvl,
                 NULL::BIGINT AS opportunities_amount,
                 NULL::BOOL AS has_kpi,
                 NULL::DOUBLE PRECISION AS daily_points_per_1k,
@@ -550,28 +537,13 @@ impl Db {
                 LEFT JOIN specifications s ON s.chain_type = c.chain_type
                     AND s.chain_id = c.chain_id
                     AND s.campaign_id = c.id
-                LEFT JOIN LATERAL (
-                    SELECT
-                        apr,
-                        daily_usd_rewards,
-                        usd_tvl
-                    FROM api_data
-                    WHERE chain_type = $1
-                        AND chain_id = $2
-                        AND campaign_id = $3
-                    ORDER BY inserted_at DESC
-                    LIMIT 1
-                ) lad ON TRUE
-                LEFT JOIN LATERAL (
-                    SELECT usd_price
-                    FROM distributable_usd_prices dup
-                    WHERE chain_type = $1
-                        AND chain_id = $2
-                        AND campaign_id = $3
-                        AND asset = d.asset
-                    ORDER BY inserted_at DESC
-                    LIMIT 1
-                ) ldup ON TRUE
+                LEFT JOIN latest_api_datas lad ON lad.chain_type = c.chain_type
+                    AND lad.chain_id = c.chain_id
+                    AND lad.campaign_id = c.id
+                LEFT JOIN latest_usd_tvl_per_group lutpg ON lutpg.chain_type = t.chain_type
+                        AND lutpg.chain_id = t.chain_id
+                        AND lutpg.campaign_id = t.id
+                        AND lutpg.group_key = t.group_key
             WHERE c.chain_type = $1
                 AND c.chain_id = $2
                 AND c.id = $3"
