@@ -520,12 +520,12 @@ impl Db {
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lutpg.usd_tvl END AS usd_tvl,
+                s.body AS specification,
                 NULL::BIGINT AS opportunities_amount,
                 NULL::BOOL AS has_kpi,
                 NULL::DOUBLE PRECISION AS daily_points_per_1k,
                 NULL::DOUBLE PRECISION AS kpi_measurement,
-                NULL::INT AS distinct_accounts_with_claims,
-                NULL::JSONB AS specification
+                NULL::INT AS distinct_accounts_with_claims
             FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id
@@ -542,6 +542,16 @@ impl Db {
                 LEFT JOIN latest_usd_tvl_per_group lutpg ON lutpg.chain_type = t.chain_type
                         AND lutpg.chain_id = t.chain_id
                         AND lutpg.group_key = t.group_key
+                LEFT JOIN LATERAL (
+                    SELECT usd_price
+                    FROM distributable_usd_prices dup
+                    WHERE d.chain_type = dup.chain_type
+                        AND d.chain_id = dup.chain_id
+                        AND d.campaign_id = dup.campaign_id
+                        AND d.asset = dup.asset
+                    ORDER BY inserted_at DESC
+                    LIMIT 1
+                ) ldup ON TRUE
             WHERE c.chain_type = $1
                 AND c.chain_id = $2
                 AND c.id = $3"
