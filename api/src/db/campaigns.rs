@@ -409,17 +409,7 @@ impl Db {
                 WHERE chain_type = $1
                     AND chain_id = $2
                     AND campaign_id = $3
-            ),
-            latest_group_tvl AS (
-                SELECT ad.usd_tvl
-                FROM campaign_targets ct
-                    JOIN api_data ad ON ad.chain_type = ct.chain_type
-                        AND ad.chain_id = ct.chain_id
-                        AND ad.campaign_id = ct.campaign_id
-                    JOIN group_key_of_campaign gkoc ON ct.group_key = gkoc.group_key
-                ORDER BY ad.inserted_at DESC
-                LIMIT 1
-            ),
+            )
             grouped_campaign AS (
                 SELECT
                     c.chain_type,
@@ -441,7 +431,9 @@ impl Db {
                         AND c.chain_id = t.chain_id
                         AND c.id = t.campaign_id
                     JOIN group_key_of_campaign gkoc ON t.group_key = gkoc.group_key
-                    LEFT JOIN latest_group_tvl lgt ON TRUE
+                    LEFT JOIN specifications s ON s.chain_type = c.chain_type
+                        AND s.chain_id = c.chain_id
+                        AND s.campaign_id = c.id
                     LEFT JOIN LATERAL (
                         SELECT ad.apr, ad.daily_usd_rewards
                             FROM api_data ad
@@ -451,9 +443,17 @@ impl Db {
                         ORDER BY ad.inserted_at DESC
                         LIMIT 1
                     ) lad_rewards ON TRUE
-                    LEFT JOIN specifications s ON s.chain_type = c.chain_type
-                        AND s.chain_id = c.chain_id
-                        AND s.campaign_id = c.id
+                    LEFT JOIN LATERAL (
+                        SELECT ad.usd_tvl
+                        FROM api_data ad
+                        WHERE (ad.chain_type, ad.chain_id, ad.campaign_id) IN (
+                            SELECT ct.chain_type, ct.chain_id, ct.campaign_id
+                            FROM campaign_targets ct
+                            WHERE ct.group_key = t.group_key
+                        )
+                        ORDER BY ad.inserted_at DESC
+                        LIMIT 1
+                    ) lgt ON TRUE
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
                     AND c.valid = TRUE

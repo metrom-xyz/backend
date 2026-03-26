@@ -161,17 +161,7 @@ impl Db {
         let limit = page_size * (page_index + 1);
 
         let data_query = format!(
-            "WITH latest_group_tvl AS (
-                SELECT DISTINCT ON (ct.group_key)
-                    ct.group_key,
-                    ad.usd_tvl
-                FROM campaign_targets ct
-                    JOIN api_data ad ON ad.chain_type = ct.chain_type
-                        AND ad.chain_id = ct.chain_id
-                        AND ad.campaign_id = ct.campaign_id
-                ORDER BY ct.group_key, ad.inserted_at DESC
-            ),
-            campaigns_page AS (
+            "WITH campaigns_page AS (
                 SELECT
                     c.chain_type,
                     c.chain_id,
@@ -203,7 +193,17 @@ impl Db {
                         ORDER BY ad.inserted_at DESC
                         LIMIT 1
                     ) lad_rewards ON TRUE
-                    LEFT JOIN latest_group_tvl lgt ON t.group_key = lgt.group_key
+                    LEFT JOIN LATERAL (
+                        SELECT ad.usd_tvl
+                        FROM api_data ad
+                        WHERE (ad.chain_type, ad.chain_id, ad.campaign_id) IN (
+                            SELECT ct.chain_type, ct.chain_id, ct.campaign_id
+                            FROM campaign_targets ct
+                            WHERE ct.group_key = t.group_key
+                        )
+                        ORDER BY ad.inserted_at DESC
+                        LIMIT 1
+                    ) lgt ON TRUE
                 WHERE {where_clause}
                 GROUP BY
                     c.chain_type,
@@ -257,8 +257,7 @@ impl Db {
                 LEFT JOIN LATERAL (
                     SELECT usd_price
                     FROM distributable_usd_prices dup
-                    JOIN campaign_targets ct
-                        ON dup.chain_type = ct.chain_type
+                    JOIN campaign_targets ct ON dup.chain_type = ct.chain_type
                         AND dup.chain_id = ct.chain_id
                         AND dup.campaign_id = ct.campaign_id
                     WHERE ct.group_key = c.group_key
