@@ -103,7 +103,6 @@ impl Db {
                         AND c.id = t.campaign_id
                     LEFT JOIN latest_usd_tvl_per_group lutpg ON lutpg.chain_type = t.chain_type
                         AND lutpg.chain_id = t.chain_id
-                        AND lutpg.campaign_id = t.id
                         AND lutpg.group_key = t.group_key
                 WHERE {where_clause}
                 GROUP BY
@@ -184,7 +183,6 @@ impl Db {
                         AND lad.campaign_id = c.id
                     LEFT JOIN latest_usd_tvl_per_group lutpg ON lutpg.chain_type = t.chain_type
                         AND lutpg.chain_id = t.chain_id
-                        AND lutpg.campaign_id = t.id
                         AND lutpg.group_key = t.group_key
                 WHERE {where_clause}
                 GROUP BY
