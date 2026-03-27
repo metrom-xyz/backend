@@ -170,7 +170,7 @@ impl Db {
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.daily_usd_rewards) FILTER (WHERE c.\"to\" >= NOW()) END AS daily_usd_rewards,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lutpg.usd_tvl END AS usd_tvl,
                     COUNT(DISTINCT c.id) FILTER (WHERE c.\"to\" >= NOW()) AS opportunities_amount,
-                    BOOL_OR(s.body->'distribution'->>'type' = 'kpi') AS has_kpi
+                    BOOL_OR(s.body->'distribution'->>'type' = 'kpi') FILTER (WHERE c.\"to\" >= NOW()) AS has_kpi
                 FROM campaigns c
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
                         AND c.chain_id = t.chain_id
