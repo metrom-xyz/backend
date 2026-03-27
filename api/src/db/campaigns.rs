@@ -554,16 +554,13 @@ impl Db {
                     LIMIT 1
                 ) ldup ON TRUE
                 LEFT JOIN (
-                    SELECT
-                        c.campaign_id,
-                        COUNT(DISTINCT c.account)::INT AS count
+                    SELECT COUNT(DISTINCT c.account)::INT AS count
                     FROM claims c
-                        JOIN campaigns_group cg ON cg.id = c.campaign_id
                     WHERE c.chain_type = $1
                         AND c.chain_id = $2
+                        AND c.campaign_id = $3
                         AND c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
                         AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
-                    GROUP BY c.campaign_id
                 ) dawc ON dawc.campaign_id = c.id
             WHERE c.chain_type = $1
                 AND c.chain_id = $2
