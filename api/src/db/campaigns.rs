@@ -522,11 +522,11 @@ impl Db {
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lutpg.usd_tvl END AS usd_tvl,
                 s.body AS specification,
+                dawc.count AS distinct_accounts_with_claims
                 NULL::BIGINT AS opportunities_amount,
                 NULL::BOOL AS has_kpi,
                 NULL::DOUBLE PRECISION AS daily_points_per_1k,
                 NULL::DOUBLE PRECISION AS kpi_measurement,
-                NULL::INT AS distinct_accounts_with_claims
             FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id
@@ -553,6 +553,18 @@ impl Db {
                     ORDER BY inserted_at DESC
                     LIMIT 1
                 ) ldup ON TRUE
+                LEFT JOIN (
+                    SELECT
+                        c.campaign_id,
+                        COUNT(DISTINCT c.account)::INT AS count
+                    FROM claims c
+                        JOIN campaigns_group cg ON cg.id = c.campaign_id
+                    WHERE c.chain_type = $1
+                        AND c.chain_id = $2
+                        AND c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
+                        AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
+                    GROUP BY c.campaign_id
+                ) dawc ON dawc.campaign_id = c.id
             WHERE c.chain_type = $1
                 AND c.chain_id = $2
                 AND c.id = $3"
