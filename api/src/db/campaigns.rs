@@ -561,7 +561,7 @@ impl Db {
                         AND c.campaign_id = $3
                         AND c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
                         AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
-                ) dawc ON dawc.campaign_id = c.id
+                ) dawc ON TRUE
             WHERE c.chain_type = $1
                 AND c.chain_id = $2
                 AND c.id = $3"
