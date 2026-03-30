@@ -29,7 +29,7 @@ members = [
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.88.0"
+rust-version = "1.94.1"
 
 [profile.release]
 codegen-units = 1

@@ -10,8 +10,8 @@ license = "GPL-3.0-or-later"
 utoipa = ["dep:utoipa", "metrom-resolver-commons/utoipa"]
 
 [dependencies]
-alloy = { version = "1.6.3", features = ["std"] }
-chrono = "0.4.43"
+alloy = { version = "1.8.3", features = ["std"] }
+chrono = "0.4.44"
 governor = "0.10.4"
 metrom-commons = { path = "../commons", version = "1.41.1" }
 metrom-resolver-commons = { path = "../resolver_commons", version = "0.2.40" }
@@ -20,7 +20,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 serde_qs = "0.15.0"
 thiserror = "2.0.18"
-tokio = { version = "1.49.0", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.50.0", features = ["macros", "rt-multi-thread"] }
 utoipa = { version = "5.4.0", optional = true }
 
 [dev-dependencies]

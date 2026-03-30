@@ -10,7 +10,7 @@ license = "GPL-3.0-or-later"
 utoipa = ["dep:utoipa"]
 
 [dependencies]
-alloy = { version = "1.6.3", features = [
+alloy = { version = "1.8.3", features = [
     "rpc",
     "rpc-client",
     "rpc-types",
@@ -22,12 +22,12 @@ alloy = { version = "1.6.3", features = [
     "contract",
     "postgres",
 ] }
-anyhow = "1.0.101"
+anyhow = "1.0.102"
 async-trait = "0.1.89"
 backoff = { version = "0.4.0", features = ["tokio"] }
 bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "174354d917d0ed0ad5cac5b75135ad34ed2ae80a" }
 bigdecimal = "0.4.10"
-chrono = { version = "0.4.43", features = ["serde"] }
+chrono = { version = "0.4.44", features = ["serde"] }
 cron = "0.15.0"
 deadpool-postgres = "0.14.1"
 derive_more = "2.1.1"
@@ -35,25 +35,25 @@ futures = "0.3.32"
 governor = "0.10.4"
 hypersync-format = "0.7.0"
 mockall = "0.13.1"
-native-tls = "0.2.16"
-num_enum = "0.7.5"
-postgres-native-tls = "0.5.2"
-postgres-types = { version = "0.2.12", features = ["derive"] }
+native-tls = "0.2.18"
+num_enum = "0.7.6"
+postgres-native-tls = "0.5.3"
+postgres-types = { version = "0.2.13", features = ["derive"] }
 reqwest-middleware = { version = "0.4.2", features = ["json"] }
 reqwest-retry = "0.7.0"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 serde_yaml = "0.9.34"
 thiserror = "2.0.18"
-tokio = "1.49.0"
-tokio-postgres = { version = "0.7.16", features = ["with-serde_json-1"] }
+tokio = "1.50.0"
+tokio-postgres = { version = "0.7.17", features = ["with-serde_json-1"] }
 tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.22", features = [
+tracing-subscriber = { version = "0.3.23", features = [
     "fmt",
     "env-filter",
     "json",
 ] }
-uniswap-v3-sdk = "6.0.0"
+uniswap-v3-sdk = "6.1.0"
 url = "2.5.8"
 utoipa = { version = "5.4.0", optional = true }
 warp = "0.4.2"
