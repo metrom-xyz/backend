@@ -424,7 +424,9 @@ pub async fn process_fixed_distribution_modifier(
     let required_usd_for_period = required_usd_per_second * period_duration_seconds;
     let remaining_usd = fixed_apr_data.remaining_rewards_usd_value;
 
-    if remaining_usd < required_usd_for_period {
+    let distributable_percentage = if remaining_usd < required_usd_for_period {
+        // Not enough rewards, shorten the campaign duration
+
         let max_duration_seconds = (remaining_usd / required_usd_per_second).floor() as u64;
         let new_to = distribution_period.from + Duration::from_secs(max_duration_seconds);
 
@@ -432,13 +434,16 @@ pub async fn process_fixed_distribution_modifier(
         distribution_period.duration =
             U256::from((distribution_period.to - distribution_period.from).num_seconds());
         campaign.to = new_to;
+
+        U256_1_000_000
     } else {
-        let ratio = required_usd_for_period / remaining_usd;
-        distribution_period.distributable_percentage = f64_to_ppm(ratio);
-    }
+        // Enough rewards, but scale distribution proportionally
+
+        f64_to_ppm((required_usd_for_period / remaining_usd).min(1.0))
+    };
 
     Ok(DistributionModifier {
         kpi_measurement: None,
-        distributable_percentage: U256_1_000_000,
+        distributable_percentage,
     })
 }

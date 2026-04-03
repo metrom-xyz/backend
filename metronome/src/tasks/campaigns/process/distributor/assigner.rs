@@ -4,7 +4,7 @@ use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
-    types::{address::Address, chain_type::ChainType},
+    types::{address::Address, chain_type::ChainType, specification::Distribution},
 };
 
 use crate::{
@@ -30,6 +30,12 @@ impl Assigner {
         distribution_period: DistributionPeriod,
         distributable_percentage: U256,
     ) -> anyhow::Result<Self> {
+        let distribution_mode = campaign
+            .specification
+            .as_ref()
+            .and_then(|specification| specification.distribution.as_ref())
+            .unwrap_or(&Distribution::Variable);
+
         let mut assignables = vec![];
         for distributable in &mut campaign.distributables {
             let period_reward_amount = checked_mul_div(
@@ -38,8 +44,6 @@ impl Assigner {
                 U256_1_000_000,
             )
             .context("Could not calculate period total reward amount")?;
-
-            distributable.remaining -= period_reward_amount;
 
             let distributable_amount = checked_div(
                 checked_mul([
@@ -52,11 +56,24 @@ impl Assigner {
             )
             .context("Could not calculate period distributable amount")?;
 
-            let mut recoverable_amount = period_reward_amount - distributable_amount;
+            let mut recoverable_amount = U256::ZERO;
+            match distribution_mode {
+                Distribution::Variable | Distribution::Kpi(_) => {
+                    distributable.remaining = distributable
+                        .remaining
+                        .checked_sub(period_reward_amount)
+                        .context("Underflow in remaining (KPI)")?;
 
-            // In case the campaign ends here, any remaining reward is given back to the creator (in case either
-            // there's some dust amount due to integer math or we're dealing with a fixed rewards campaign where
-            // conditions resulted in leftover tokens)
+                    recoverable_amount += period_reward_amount - distributable_amount;
+                }
+                Distribution::Fixed(_) => {
+                    distributable.remaining = distributable
+                        .remaining
+                        .checked_sub(distributable_amount)
+                        .context("Underflow in remaining (fixed APR)")?;
+                }
+            };
+
             if distribution_period.to == campaign.to {
                 recoverable_amount += distributable.remaining;
                 distributable.remaining = U256::ZERO;
