@@ -48,9 +48,9 @@ fn abi_encode_reward_assignment(
 
 #[derive(Error, Debug)]
 pub enum BcsEncodeRewardAssignmentError {
-    #[error("Invalid address length for Aptos chain {0}")]
+    #[error("Invalid address length for Aptos chain")]
     AddressFormat(#[source] anyhow::Error),
-    #[error("Could not BCS encode amount {0}")]
+    #[error("Could not BCS encode amount")]
     Amount(U256, #[source] FromUintError<u64>),
     #[error("Could not BCS encode data")]
     ToBytes(#[source] bcs::Error),
@@ -89,6 +89,43 @@ fn bcs_encode_reward_assignment(
     Ok(encoded)
 }
 
+#[derive(Error, Debug)]
+pub enum SvmEncodeRewardAssignmentError {
+    #[error("Invalid address length for Solana chain")]
+    AddressFormat(#[source] anyhow::Error),
+    #[error("Could not convert amount to u64")]
+    AmountToU64(U256, #[source] FromUintError<u64>),
+}
+
+fn svm_encode_reward_assignment(
+    reward_assignment: &RewardAssignment,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Sync + Send>> {
+    let mut encoded = [0u8; 72];
+    encoded[0..32].copy_from_slice(
+        &reward_assignment
+            .account
+            .as_b256()
+            .map_err(SvmEncodeRewardAssignmentError::AddressFormat)?
+            .0
+            .0,
+    );
+    encoded[32..64].copy_from_slice(
+        &reward_assignment
+            .asset
+            .as_b256()
+            .map_err(SvmEncodeRewardAssignmentError::AddressFormat)?
+            .0
+            .0,
+    );
+
+    let amount: u64 = reward_assignment.amount.try_into().map_err(|err| {
+        SvmEncodeRewardAssignmentError::AmountToU64(reward_assignment.amount, err)
+    })?;
+    encoded[64..72].copy_from_slice(&amount.to_le_bytes());
+
+    Ok(encoded.to_vec())
+}
+
 fn encode_reward_assignment(
     target_chain_type: ChainType,
     reward_assignment: &RewardAssignment,
@@ -96,6 +133,7 @@ fn encode_reward_assignment(
     match target_chain_type {
         ChainType::Evm => abi_encode_reward_assignment(reward_assignment),
         ChainType::Aptos => bcs_encode_reward_assignment(reward_assignment),
+        ChainType::Solana => svm_encode_reward_assignment(reward_assignment),
     }
 }
 

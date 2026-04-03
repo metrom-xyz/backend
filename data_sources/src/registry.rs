@@ -760,6 +760,7 @@ impl DataSourcesRegistryBuilder {
                     url,
                     api_key.ok_or(DataSourcesRegistryBuilderError::MissingApiKey)?,
                 )?),
+                ChainType::Solana => return Err(DataSourcesRegistryBuilderError::Unsupported),
             },
             DataSourceConfig::Db { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
