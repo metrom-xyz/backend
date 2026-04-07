@@ -162,6 +162,11 @@ impl<T: ProcessableCampaignTarget, const PARTITIONS: usize, P: DistributablePosi
             );
         }
 
+        if self.distribution_period.duration.is_zero() {
+            self.campaign.updated_at = Some(timestamp);
+            return Ok(());
+        }
+
         let last_updated_at = self.campaign.updated_at.with_context(|| {
             format!(
                 "No updated at field for campaign with id {}",
