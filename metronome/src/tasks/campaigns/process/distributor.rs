@@ -61,7 +61,7 @@ pub struct Distributor<T, const PARTITIONS: usize, P: DistributablePosition<T, P
     campaign: Campaign,
     target: T,
     kpi_measurement: Option<KpiMeasurement>,
-    distribution_period: DistributionPeriod,
+    pub distribution_period: DistributionPeriod,
     partition_weights: [U256; PARTITIONS],
     assigner: Assigner,
     positions: Positions<P>,
@@ -117,7 +117,7 @@ impl<T: ProcessableCampaignTarget, const PARTITIONS: usize, P: DistributablePosi
         let assigner = Assigner::new(
             chain_type,
             &mut campaign,
-            distribution_period,
+            &distribution_period,
             distribution_modifier.distributable_percentage,
         )
         .context("Could not instantiate assigned")?;

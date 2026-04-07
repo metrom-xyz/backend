@@ -295,14 +295,14 @@ async fn process_events_campaign(
     let updates = data_source
         .fetch_full_range_updates_in_range(
             pool_id,
-            distribution_period.from,
-            distribution_period.to,
+            distributor.distribution_period.from,
+            distributor.distribution_period.to,
         )
         .await
         .with_context(|| {
             format!(
                 "Could not fetch pool updates in range {} to {}",
-                distribution_period.from, distribution_period.to
+                distributor.distribution_period.from, distributor.distribution_period.to
             )
         })?;
 
@@ -360,7 +360,7 @@ async fn process_no_events_campaign(
         })?;
 
         let new_updated_at = (current_updated_at + DURATION_7_MINUTES_AND_A_HALF_SECONDS)
-            .min(distribution_period.to);
+            .min(distributor.distribution_period.to);
 
         let block = resolver_client
             .resolve_block_at(chain_type, chain_id, new_updated_at)
@@ -376,7 +376,7 @@ async fn process_no_events_campaign(
         distributor.distribute(new_updated_at)?;
         distributor.campaign().updated_at = Some(new_updated_at);
 
-        if new_updated_at == distribution_period.to {
+        if new_updated_at == distributor.distribution_period.to {
             break;
         }
     }

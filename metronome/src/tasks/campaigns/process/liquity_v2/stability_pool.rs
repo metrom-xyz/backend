@@ -132,7 +132,7 @@ impl CampaignProcessor for LiquityV2StabilityPoolTarget {
             additional_blacklist.clone(),
         );
 
-        let mut processor = Distributor::new(
+        let mut distributor = Distributor::new(
             chain_type,
             chain_id,
             db,
@@ -150,16 +150,16 @@ impl CampaignProcessor for LiquityV2StabilityPoolTarget {
 
         let updates = data_source
             .fetch_stability_pool_updates_in_range(
-                distribution_period.from,
-                distribution_period.to,
+                distributor.distribution_period.from,
+                distributor.distribution_period.to,
                 collateral,
             )
             .await?;
 
         for update in updates.into_iter() {
-            processor.process(update)?;
+            distributor.process(update)?;
         }
 
-        processor.finalize()
+        distributor.finalize()
     }
 }

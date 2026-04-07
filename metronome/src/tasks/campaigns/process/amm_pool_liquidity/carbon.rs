@@ -215,8 +215,8 @@ pub async fn process_carbon_amm_pool_liquidity_target(
     let updates = data_source
         .fetch_carbon_updates_in_range(
             campaign_pool_id,
-            distribution_period.from,
-            distribution_period.to,
+            distributor.distribution_period.from,
+            distributor.distribution_period.to,
         )
         .await?;
 

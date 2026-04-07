@@ -19,7 +19,7 @@ use metrom_resolver_client::ResolverClient;
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Clone)]
 pub struct DistributionPeriod {
     pub needs_initialization: bool,
     pub from: NaiveDateTime,

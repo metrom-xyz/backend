@@ -27,7 +27,7 @@ impl Assigner {
     pub fn new(
         chain_type: ChainType,
         campaign: &mut Campaign,
-        distribution_period: DistributionPeriod,
+        distribution_period: &DistributionPeriod,
         distributable_percentage: U256,
     ) -> anyhow::Result<Self> {
         let distribution_mode = campaign

@@ -152,8 +152,8 @@ impl CampaignProcessor for LiquityV2DebtTarget {
 
         let updates = data_source
             .fetch_minted_debt_updates_in_range(
-                distribution_period.from,
-                distribution_period.to,
+                distributor.distribution_period.from,
+                distributor.distribution_period.to,
                 collateral,
             )
             .await?;

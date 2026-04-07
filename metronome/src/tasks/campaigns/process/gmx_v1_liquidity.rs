@@ -204,7 +204,7 @@ impl CampaignProcessor for GmxV1Target {
 
         let campaign_id = campaign.id;
 
-        let mut processor = Distributor::new(
+        let mut distributor = Distributor::new(
             chain_type,
             chain_id,
             db.clone(),
@@ -224,13 +224,16 @@ impl CampaignProcessor for GmxV1Target {
         })?;
 
         let updates = data_source
-            .fetch_updates_in_range(distribution_period.from, distribution_period.to)
+            .fetch_updates_in_range(
+                distributor.distribution_period.from,
+                distributor.distribution_period.to,
+            )
             .await?;
 
         for update in updates.into_iter() {
-            processor.process(update)?;
+            distributor.process(update)?;
         }
 
-        processor.finalize()
+        distributor.finalize()
     }
 }
