@@ -30,7 +30,7 @@ metrom-commons = { path = "../commons" }
 metrom-chain-adapter-client = { path = "../chain_adapters_client" }
 metrom-data-sources = { path = "../data_sources" }
 metrom-resolver-client = { path = "../resolver_client" }
-reqwest-middleware = { version = "0.4.2", features = ["json"] }
+reqwest-middleware = { version = "0.5.1", features = ["json"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 tokio = { version = "1.50.0", features = ["macros", "rt-multi-thread"] }
