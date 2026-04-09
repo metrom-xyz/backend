@@ -15,7 +15,7 @@ futures = "0.3.32"
 governor = "0.10.4"
 metrom-commons = { path = "../commons" }
 metrom-data-sources = { path = "../data_sources" }
-metrom-chain-adapter-client = { path = "../chain_adapters_client" }
+metrom-chain-adapter-client = { path = "../chain_adapter_client" }
 metrom-resolver-commons = { path = "../resolver_commons" }
 moka = { version = "0.12.15", features = ["future"] }
 reqwest-middleware = { version = "0.5.1", features = ["json"] }

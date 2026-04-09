@@ -27,7 +27,7 @@ deadpool-postgres = "0.14.1"
 futures = "0.3.32"
 governor = "0.10.4"
 metrom-commons = { path = "../commons" }
-metrom-chain-adapter-client = { path = "../chain_adapters_client" }
+metrom-chain-adapter-client = { path = "../chain_adapter_client" }
 metrom-data-sources = { path = "../data_sources" }
 metrom-resolver-client = { path = "../resolver_client" }
 reqwest-middleware = { version = "0.5.1", features = ["json"] }

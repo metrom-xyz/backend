@@ -14,9 +14,7 @@ pub struct DbConfig {
 #[derive(Debug, Deserialize)]
 pub struct TransactionsManagerConfig {
     pub refresh_schedule: String,
-    pub min_resubmission_time_seconds: i64,
     pub max_campaign_updates_per_transaction: usize,
-    pub min_confirmations: u64,
     pub updater_private_key: String,
 }
 
