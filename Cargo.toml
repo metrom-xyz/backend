@@ -12,6 +12,7 @@ members = [
     "chain_adapters_client",
     "chain_adapters_commons",
     "chain_adapters_evm",
+    "chain_adapters_svm",
     "commons",
     "data_sources",
     "hypersync_indexer_sdk",

@@ -1,0 +1,2706 @@
+{
+  "address": "CjVurumkimPq7vubn7zDtgZUoeNzF8ZF3oo8zJzcWykx",
+  "metadata": {
+    "name": "metrom",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Solana programs for Metrom"
+  },
+  "instructions": [
+    {
+      "name": "accept_campaign_ownership",
+      "discriminator": [
+        57,
+        207,
+        109,
+        12,
+        78,
+        25,
+        110,
+        249
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "campaign",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "accept_ownership",
+      "discriminator": [
+        172,
+        23,
+        43,
+        13,
+        238,
+        213,
+        85,
+        150
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "claim_fee",
+      "discriminator": [
+        169,
+        32,
+        79,
+        137,
+        136,
+        232,
+        70,
+        137
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "writable": true
+        },
+        {
+          "name": "claimable_fee",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  97,
+                  98,
+                  108,
+                  101,
+                  95,
+                  102,
+                  101,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "treasury_token_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  101,
+                  97,
+                  115,
+                  117,
+                  114,
+                  121,
+                  95,
+                  116,
+                  111,
+                  107,
+                  101,
+                  110,
+                  95,
+                  97,
+                  99,
+                  99,
+                  111,
+                  117,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "receiver_token_account",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "claim_reward",
+      "discriminator": [
+        149,
+        95,
+        181,
+        242,
+        94,
+        90,
+        158,
+        162
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true
+        },
+        {
+          "name": "user_claimed_reward",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  101,
+                  100,
+                  95,
+                  114,
+                  101,
+                  119,
+                  97,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "signer"
+              },
+              {
+                "kind": "account",
+                "path": "campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "writable": true
+        },
+        {
+          "name": "treasury_token_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  101,
+                  97,
+                  115,
+                  117,
+                  114,
+                  121,
+                  95,
+                  116,
+                  111,
+                  107,
+                  101,
+                  110,
+                  95,
+                  97,
+                  99,
+                  99,
+                  111,
+                  117,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "receiver_token_account",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "proof",
+          "type": {
+            "vec": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        },
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "create_points_campaign",
+      "discriminator": [
+        38,
+        56,
+        37,
+        185,
+        249,
+        55,
+        204,
+        210
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "writable": true
+        },
+        {
+          "name": "campaign",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  109,
+                  112,
+                  97,
+                  105,
+                  103,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "signer"
+              },
+              {
+                "kind": "arg",
+                "path": "from"
+              },
+              {
+                "kind": "arg",
+                "path": "to"
+              },
+              {
+                "kind": "arg",
+                "path": "kind"
+              },
+              {
+                "kind": "arg",
+                "path": "data"
+              },
+              {
+                "kind": "arg",
+                "path": "specification_hash"
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              },
+              {
+                "kind": "arg",
+                "path": "points"
+              }
+            ]
+          }
+        },
+        {
+          "name": "fee_rebate",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101,
+                  95,
+                  114,
+                  101,
+                  98,
+                  97,
+                  116,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "signer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "minimum_fee_token_rate",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  105,
+                  110,
+                  105,
+                  109,
+                  117,
+                  109,
+                  95,
+                  102,
+                  101,
+                  101,
+                  95,
+                  116,
+                  111,
+                  107,
+                  101,
+                  110,
+                  95,
+                  114,
+                  97,
+                  116,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "claimable_fee",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  97,
+                  98,
+                  108,
+                  101,
+                  95,
+                  102,
+                  101,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sender_token_account",
+          "writable": true
+        },
+        {
+          "name": "treasury_token_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  101,
+                  97,
+                  115,
+                  117,
+                  114,
+                  121,
+                  95,
+                  116,
+                  111,
+                  107,
+                  101,
+                  110,
+                  95,
+                  97,
+                  99,
+                  99,
+                  111,
+                  117,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "from",
+          "type": "u64"
+        },
+        {
+          "name": "to",
+          "type": "u64"
+        },
+        {
+          "name": "kind",
+          "type": "u32"
+        },
+        {
+          "name": "data",
+          "type": "bytes"
+        },
+        {
+          "name": "specification_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "points",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "create_rewards_campaign",
+      "discriminator": [
+        135,
+        189,
+        242,
+        120,
+        118,
+        153,
+        17,
+        130
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "writable": true
+        },
+        {
+          "name": "campaign",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  109,
+                  112,
+                  97,
+                  105,
+                  103,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "signer"
+              },
+              {
+                "kind": "arg",
+                "path": "from"
+              },
+              {
+                "kind": "arg",
+                "path": "to"
+              },
+              {
+                "kind": "arg",
+                "path": "kind"
+              },
+              {
+                "kind": "arg",
+                "path": "data"
+              },
+              {
+                "kind": "arg",
+                "path": "specification_hash"
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              },
+              {
+                "kind": "arg",
+                "path": "reward_amount"
+              }
+            ]
+          }
+        },
+        {
+          "name": "fee_rebate",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101,
+                  95,
+                  114,
+                  101,
+                  98,
+                  97,
+                  116,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "signer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "minimum_reward_token_rate",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  105,
+                  110,
+                  105,
+                  109,
+                  117,
+                  109,
+                  95,
+                  114,
+                  101,
+                  119,
+                  97,
+                  114,
+                  100,
+                  95,
+                  116,
+                  111,
+                  107,
+                  101,
+                  110,
+                  95,
+                  114,
+                  97,
+                  116,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "claimable_fee",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  97,
+                  98,
+                  108,
+                  101,
+                  95,
+                  102,
+                  101,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "sender_token_account",
+          "writable": true
+        },
+        {
+          "name": "treasury_token_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  101,
+                  97,
+                  115,
+                  117,
+                  114,
+                  121,
+                  95,
+                  116,
+                  111,
+                  107,
+                  101,
+                  110,
+                  95,
+                  97,
+                  99,
+                  99,
+                  111,
+                  117,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "from",
+          "type": "u64"
+        },
+        {
+          "name": "to",
+          "type": "u64"
+        },
+        {
+          "name": "kind",
+          "type": "u32"
+        },
+        {
+          "name": "data",
+          "type": "bytes"
+        },
+        {
+          "name": "specification_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "reward_amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "distribute_rewards",
+      "discriminator": [
+        97,
+        6,
+        227,
+        255,
+        124,
+        165,
+        3,
+        148
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "root",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "data_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "initialize",
+      "discriminator": [
+        175,
+        175,
+        109,
+        31,
+        13,
+        152,
+        155,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "updater",
+          "type": "pubkey"
+        },
+        {
+          "name": "fee",
+          "type": "u32"
+        },
+        {
+          "name": "minimum_campaign_duration",
+          "type": "u32"
+        },
+        {
+          "name": "maximum_campaign_duration",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "recover_reward",
+      "discriminator": [
+        163,
+        19,
+        201,
+        130,
+        220,
+        20,
+        198,
+        107
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "campaign",
+          "writable": true
+        },
+        {
+          "name": "user_claimed_reward",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  108,
+                  97,
+                  105,
+                  109,
+                  101,
+                  100,
+                  95,
+                  114,
+                  101,
+                  119,
+                  97,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "signer"
+              },
+              {
+                "kind": "account",
+                "path": "campaign"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "writable": true
+        },
+        {
+          "name": "treasury_token_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  101,
+                  97,
+                  115,
+                  117,
+                  114,
+                  121,
+                  95,
+                  116,
+                  111,
+                  107,
+                  101,
+                  110,
+                  95,
+                  97,
+                  99,
+                  99,
+                  111,
+                  117,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "receiver_token_account",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "proof",
+          "type": {
+            "vec": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        },
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "set_fee",
+      "discriminator": [
+        18,
+        154,
+        24,
+        18,
+        237,
+        214,
+        19,
+        80
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "fee",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "set_fee_rebate",
+      "discriminator": [
+        142,
+        0,
+        94,
+        221,
+        205,
+        187,
+        202,
+        121
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "fee_rebate",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101,
+                  95,
+                  114,
+                  101,
+                  98,
+                  97,
+                  116,
+                  101
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "account"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "account",
+          "type": "pubkey"
+        },
+        {
+          "name": "rebate",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "set_maximum_campaign_duration",
+      "discriminator": [
+        242,
+        6,
+        107,
+        97,
+        28,
+        2,
+        183,
+        219
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "maximum_campaign_duration",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "set_minimum_campaign_duration",
+      "discriminator": [
+        174,
+        186,
+        22,
+        185,
+        183,
+        72,
+        239,
+        243
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "minimum_campaign_duration",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "set_minimum_fee_token_rate",
+      "discriminator": [
+        222,
+        85,
+        252,
+        153,
+        122,
+        148,
+        69,
+        188
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "writable": true
+        },
+        {
+          "name": "minimum_fee_token_rate",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  105,
+                  110,
+                  105,
+                  109,
+                  117,
+                  109,
+                  95,
+                  102,
+                  101,
+                  101,
+                  95,
+                  116,
+                  111,
+                  107,
+                  101,
+                  110,
+                  95,
+                  114,
+                  97,
+                  116,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "minimum_rate",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "set_minimum_reward_token_rate",
+      "discriminator": [
+        153,
+        7,
+        245,
+        228,
+        133,
+        183,
+        15,
+        244
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "writable": true
+        },
+        {
+          "name": "minimum_reward_token_rate",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  105,
+                  110,
+                  105,
+                  109,
+                  117,
+                  109,
+                  95,
+                  114,
+                  101,
+                  119,
+                  97,
+                  114,
+                  100,
+                  95,
+                  116,
+                  111,
+                  107,
+                  101,
+                  110,
+                  95,
+                  114,
+                  97,
+                  116,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "minimum_rate",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "set_updater",
+      "discriminator": [
+        149,
+        229,
+        108,
+        191,
+        0,
+        213,
+        254,
+        210
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "updater",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "transfer_campaign_ownership",
+      "discriminator": [
+        90,
+        20,
+        179,
+        15,
+        196,
+        15,
+        110,
+        7
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "campaign",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "owner",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "transfer_ownership",
+      "discriminator": [
+        65,
+        177,
+        215,
+        73,
+        53,
+        45,
+        99,
+        47
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "owner",
+          "type": "pubkey"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Campaign",
+      "discriminator": [
+        50,
+        40,
+        49,
+        11,
+        157,
+        220,
+        229,
+        192
+      ]
+    },
+    {
+      "name": "ClaimableFee",
+      "discriminator": [
+        219,
+        99,
+        187,
+        206,
+        99,
+        96,
+        84,
+        57
+      ]
+    },
+    {
+      "name": "ClaimedReward",
+      "discriminator": [
+        197,
+        78,
+        99,
+        138,
+        144,
+        247,
+        122,
+        76
+      ]
+    },
+    {
+      "name": "FeeRebate",
+      "discriminator": [
+        89,
+        210,
+        160,
+        76,
+        99,
+        66,
+        151,
+        90
+      ]
+    },
+    {
+      "name": "MinimumTokenRate",
+      "discriminator": [
+        66,
+        154,
+        63,
+        218,
+        218,
+        93,
+        56,
+        25
+      ]
+    },
+    {
+      "name": "State",
+      "discriminator": [
+        216,
+        146,
+        107,
+        94,
+        104,
+        75,
+        182,
+        177
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "AcceptCampaignOwnershipEvent",
+      "discriminator": [
+        35,
+        200,
+        253,
+        152,
+        101,
+        254,
+        219,
+        196
+      ]
+    },
+    {
+      "name": "AcceptOwnershipEvent",
+      "discriminator": [
+        212,
+        51,
+        19,
+        88,
+        12,
+        36,
+        12,
+        116
+      ]
+    },
+    {
+      "name": "ClaimFeeEvent",
+      "discriminator": [
+        173,
+        80,
+        235,
+        15,
+        116,
+        19,
+        144,
+        33
+      ]
+    },
+    {
+      "name": "ClaimRewardEvent",
+      "discriminator": [
+        207,
+        16,
+        14,
+        170,
+        176,
+        71,
+        40,
+        53
+      ]
+    },
+    {
+      "name": "CreatePointsCampaignEvent",
+      "discriminator": [
+        215,
+        219,
+        43,
+        186,
+        230,
+        172,
+        99,
+        87
+      ]
+    },
+    {
+      "name": "CreateRewardsCampaignEvent",
+      "discriminator": [
+        141,
+        214,
+        93,
+        215,
+        251,
+        77,
+        125,
+        122
+      ]
+    },
+    {
+      "name": "DistributeRewardEvent",
+      "discriminator": [
+        222,
+        243,
+        1,
+        234,
+        132,
+        95,
+        86,
+        209
+      ]
+    },
+    {
+      "name": "InitializeEvent",
+      "discriminator": [
+        206,
+        175,
+        169,
+        208,
+        241,
+        210,
+        35,
+        221
+      ]
+    },
+    {
+      "name": "RecoverRewardEvent",
+      "discriminator": [
+        84,
+        179,
+        101,
+        63,
+        182,
+        73,
+        141,
+        228
+      ]
+    },
+    {
+      "name": "SetFeeEvent",
+      "discriminator": [
+        169,
+        3,
+        1,
+        148,
+        197,
+        127,
+        147,
+        69
+      ]
+    },
+    {
+      "name": "SetFeeRebateEvent",
+      "discriminator": [
+        244,
+        79,
+        120,
+        57,
+        74,
+        39,
+        101,
+        90
+      ]
+    },
+    {
+      "name": "SetMaximumCampaignDurationEvent",
+      "discriminator": [
+        197,
+        55,
+        121,
+        66,
+        82,
+        18,
+        168,
+        162
+      ]
+    },
+    {
+      "name": "SetMinimumCampaignDurationEvent",
+      "discriminator": [
+        148,
+        145,
+        120,
+        9,
+        170,
+        65,
+        98,
+        155
+      ]
+    },
+    {
+      "name": "SetMinimumFeeTokenRateEvent",
+      "discriminator": [
+        103,
+        3,
+        109,
+        170,
+        143,
+        21,
+        23,
+        200
+      ]
+    },
+    {
+      "name": "SetMinimumRewardTokenRateEvent",
+      "discriminator": [
+        34,
+        25,
+        176,
+        22,
+        244,
+        254,
+        214,
+        161
+      ]
+    },
+    {
+      "name": "SetUpdaterEvent",
+      "discriminator": [
+        91,
+        189,
+        58,
+        233,
+        177,
+        172,
+        16,
+        92
+      ]
+    },
+    {
+      "name": "TransferCampaignOwnershipEvent",
+      "discriminator": [
+        237,
+        47,
+        77,
+        167,
+        117,
+        221,
+        197,
+        42
+      ]
+    },
+    {
+      "name": "TransferOwnershipEvent",
+      "discriminator": [
+        28,
+        173,
+        73,
+        154,
+        42,
+        202,
+        36,
+        87
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "InvalidFee"
+    },
+    {
+      "code": 6001,
+      "name": "InvalidMinimumCampaignDuration"
+    },
+    {
+      "code": 6002,
+      "name": "NoRewards"
+    },
+    {
+      "code": 6003,
+      "name": "TooManyRewards"
+    },
+    {
+      "code": 6004,
+      "name": "InvalidHash"
+    },
+    {
+      "code": 6005,
+      "name": "InvalidStartTime"
+    },
+    {
+      "code": 6006,
+      "name": "InvalidDuration"
+    },
+    {
+      "code": 6007,
+      "name": "RewardAmountTooLow"
+    },
+    {
+      "code": 6008,
+      "name": "NoClaimableFee"
+    },
+    {
+      "code": 6009,
+      "name": "Forbidden"
+    },
+    {
+      "code": 6010,
+      "name": "NoRewardAmount"
+    },
+    {
+      "code": 6011,
+      "name": "NoRoot"
+    },
+    {
+      "code": 6012,
+      "name": "NonExistentReward"
+    },
+    {
+      "code": 6013,
+      "name": "InvalidProof"
+    },
+    {
+      "code": 6014,
+      "name": "InconsistentClaimedRewardAmount"
+    },
+    {
+      "code": 6015,
+      "name": "InvalidCampaignType"
+    },
+    {
+      "code": 6016,
+      "name": "InvalidRebate"
+    },
+    {
+      "code": 6017,
+      "name": "InvalidMaximumCampaignDuration"
+    },
+    {
+      "code": 6018,
+      "name": "NoPoints"
+    }
+  ],
+  "types": [
+    {
+      "name": "AcceptCampaignOwnershipEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AcceptOwnershipEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BaseCampaign",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "pending_owner",
+            "type": {
+              "option": "pubkey"
+            }
+          },
+          {
+            "name": "from",
+            "type": "u64"
+          },
+          {
+            "name": "duration",
+            "type": "u64"
+          },
+          {
+            "name": "kind",
+            "type": "u32"
+          },
+          {
+            "name": "data",
+            "type": "bytes"
+          },
+          {
+            "name": "specification_hash",
+            "type": {
+              "option": {
+                "array": [
+                  "u8",
+                  32
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Campaign",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "base",
+            "type": {
+              "defined": {
+                "name": "BaseCampaign"
+              }
+            }
+          },
+          {
+            "name": "data",
+            "type": {
+              "defined": {
+                "name": "CampaignData"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "CampaignData",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Points",
+            "fields": [
+              {
+                "defined": {
+                  "name": "PointsCampaignData"
+                }
+              }
+            ]
+          },
+          {
+            "name": "Rewards",
+            "fields": [
+              {
+                "defined": {
+                  "name": "RewardsCampaignData"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ClaimFeeEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "receiver",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ClaimRewardEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "receiver",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ClaimableFee",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "claimable",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ClaimedReward",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "claimed",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CreatePointsCampaignEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "from",
+            "type": "u64"
+          },
+          {
+            "name": "to",
+            "type": "u64"
+          },
+          {
+            "name": "kind",
+            "type": "u32"
+          },
+          {
+            "name": "data",
+            "type": "bytes"
+          },
+          {
+            "name": "specification_hash",
+            "type": {
+              "option": {
+                "array": [
+                  "u8",
+                  32
+                ]
+              }
+            }
+          },
+          {
+            "name": "points",
+            "type": "u64"
+          },
+          {
+            "name": "fee_token",
+            "type": "pubkey"
+          },
+          {
+            "name": "fee",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CreateRewardsCampaignEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "from",
+            "type": "u64"
+          },
+          {
+            "name": "to",
+            "type": "u64"
+          },
+          {
+            "name": "kind",
+            "type": "u32"
+          },
+          {
+            "name": "data",
+            "type": "bytes"
+          },
+          {
+            "name": "specification_hash",
+            "type": {
+              "option": {
+                "array": [
+                  "u8",
+                  32
+                ]
+              }
+            }
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "reward_amount",
+            "type": "u64"
+          },
+          {
+            "name": "fee",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DistributeRewardEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "data_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "FeeRebate",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "rebate",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InitializeEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "updater",
+            "type": "pubkey"
+          },
+          {
+            "name": "fee",
+            "type": "u32"
+          },
+          {
+            "name": "minimum_campaign_duration",
+            "type": "u32"
+          },
+          {
+            "name": "maximum_campaign_duration",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MinimumTokenRate",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "minimum_rate",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PointsCampaignData",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RecoverRewardEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "receiver",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RewardsCampaignData",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "root",
+            "type": {
+              "option": {
+                "array": [
+                  "u8",
+                  32
+                ]
+              }
+            }
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SetFeeEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "fee",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SetFeeRebateEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "account",
+            "type": "pubkey"
+          },
+          {
+            "name": "rebate",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SetMaximumCampaignDurationEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "maximum_campaign_duration",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SetMinimumCampaignDurationEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "minimum_campaign_duration",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SetMinimumFeeTokenRateEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "minimum_rate",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SetMinimumRewardTokenRateEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "minimum_rate",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SetUpdaterEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "updater",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "State",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "pending_owner",
+            "type": {
+              "option": "pubkey"
+            }
+          },
+          {
+            "name": "updater",
+            "type": "pubkey"
+          },
+          {
+            "name": "fee",
+            "type": "u32"
+          },
+          {
+            "name": "minimum_campaign_duration",
+            "type": "u32"
+          },
+          {
+            "name": "maximum_campaign_duration",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TransferCampaignOwnershipEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "campaign_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TransferOwnershipEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          }
+        ]
+      }
+    }
+  ]
+}

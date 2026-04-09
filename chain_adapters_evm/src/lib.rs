@@ -17,10 +17,7 @@ use warp::Filter;
 
 use crate::{
     resolvers::{blocks::BlocksResolver, tokens::TokensResolver},
-    routes::{
-        fees::FetchReimbursementFeesQuery,
-        tokens::{FetchTokensMetadataQuery, FetchWhitelistedTokenRatesQuery},
-    },
+    routes::tokens::{FetchTokensMetadataQuery, FetchWhitelistedTokenRatesQuery},
     tx_manager::TransactionsManager,
     types::{
         config::Config,
@@ -162,13 +159,6 @@ pub async fn start() {
         .and(warp::body::json())
         .and_then(routes::tokens::update_whitelisted_token_rates);
 
-    let resolved_reimbursement_fee = v1_filter
-        .clone()
-        .and(warp::get())
-        .and(warp::path!("fees" / "reimbursement"))
-        .and(warp::query::<FetchReimbursementFeesQuery>())
-        .and_then(routes::fees::fetch_reimbursement_fees);
-
     let distribute_rewards = v1_filter
         .clone()
         .and(warp::post())
@@ -190,7 +180,6 @@ pub async fn start() {
                 .or(tokens_metadata)
                 .or(whitelisted_token_rates)
                 .or(update_whitelisted_token_rates)
-                .or(resolved_reimbursement_fee)
                 .or(distribute_rewards)
                 .with(cors)
                 .recover(handle_rejection)

@@ -5,10 +5,7 @@ use std::{
     time::Duration,
 };
 
-use alloy::{
-    hex::ToHexExt,
-    primitives::{B256, U256},
-};
+use alloy::hex::ToHexExt;
 use chrono::NaiveDateTime;
 use metrom_chain_adapter_commons::UpdateWhitelistedTokenRatesRequestBody;
 use metrom_commons::{
@@ -126,17 +123,6 @@ impl ChainAdapterClient {
                 fee_tokens: fee_token_updates,
             },
         )
-        .await
-    }
-
-    pub async fn fetch_reimbursement_fees(
-        &self,
-        campaign_ids: HashSet<B256>,
-    ) -> Result<HashMap<B256, U256>, ChainAdapterError> {
-        self.get(format!(
-            "/fees/reimbursements?{}",
-            encode_query_vector(campaign_ids)
-        ))
         .await
     }
 
