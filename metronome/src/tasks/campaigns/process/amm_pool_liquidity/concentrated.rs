@@ -3520,157 +3520,6 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_single_position_with_fixed_apr() {
-        let reward_token = Address::random();
-        let owner = "0x0000000000000000000000000000000000000001"
-            .parse::<Address>()
-            .unwrap();
-
-        test_concentrated_liquidity_updates_processor_scenario!({
-            position_type: ConcentratedAmmPoolLiquidityPosition,
-            update_type: ConcentratedAmmPoolUpdateEvent,
-            campaign: {
-                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
-                specification: Some(Specification {
-                    whitelist: None,
-                    blacklist: None,
-                    distribution: Some(Distribution::Fixed(FixedDistribution {
-                        apr: 3.1536,
-                    })),
-                    price_range: None,
-                    weighting: None
-                }),
-                pool: {
-                    amm: Amm::UniswapV3,
-                    tick: Some(0),
-                    sqrt_price_x96: Some("79228162514264337593543950336".parse().unwrap())
-                }
-            },
-            additional_whitelist_items: [],
-            additional_blacklist_items: [],
-            positions: [
-                ConcentratedAmmPoolLiquidityPosition {
-                    id: Bytes::from_static(&[0u8]),
-                    owner,
-                    liquidity: "1000".parse().unwrap(),
-                    lower_tick: -300,
-                    upper_tick: 300,
-                    tokenized_vault_id: None,
-                }
-            ],
-            tokenized_vault_positions: [],
-            points: None::<U256>,
-            rewards: [{
-                token_address: reward_token,
-                amount: "1000000000000000".parse().unwrap()
-            }],
-            mocked_average_tvl: None,
-            fixed_apr_data: Some(FixedAprData {
-                usd_tvl: 1_000.0,
-                remaining_rewards_usd_value: 0.001
-            }),
-            updates: [],
-            assertions: {
-                campaign_to: None,
-                kpi_measurement_percentage: None::<f64>,
-                rewards_distributions: {
-                    length: 1,
-                    matches: [
-                        {
-                            account: owner,
-                            token_address: Some(reward_token),
-                            amount: "1000000000000000".parse().unwrap()
-                        }
-                    ]
-                },
-                points_distributions: {
-                    length: 0,
-                    matches: []
-                }
-            }
-        });
-    }
-
-    #[tokio::test]
-    async fn test_success_single_position_with_fixed_apr_remaining_buffer_is_recoverable() {
-        let reward_token = Address::random();
-        let owner = "0x0000000000000000000000000000000000000001"
-            .parse::<Address>()
-            .unwrap();
-
-        test_concentrated_liquidity_updates_processor_scenario!({
-            position_type: ConcentratedAmmPoolLiquidityPosition,
-            update_type: ConcentratedAmmPoolUpdateEvent,
-            campaign: {
-                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
-                specification: Some(Specification {
-                    whitelist: None,
-                    blacklist: None,
-                    distribution: Some(Distribution::Fixed(FixedDistribution {
-                        apr: 3.1536,
-                    })),
-                    price_range: None,
-                    weighting: None
-                }),
-                pool: {
-                    amm: Amm::UniswapV3,
-                    tick: Some(0),
-                    sqrt_price_x96: Some("79228162514264337593543950336".parse().unwrap())
-                }
-            },
-            additional_whitelist_items: [],
-            additional_blacklist_items: [],
-            positions: [
-                ConcentratedAmmPoolLiquidityPosition {
-                    id: Bytes::from_static(&[0u8]),
-                    owner,
-                    liquidity: "1000".parse().unwrap(),
-                    lower_tick: -300,
-                    upper_tick: 300,
-                    tokenized_vault_id: None,
-                }
-            ],
-            tokenized_vault_positions: [],
-            points: None::<U256>,
-            rewards: [{
-                token_address: reward_token,
-                amount: "1000000000000000".parse().unwrap()
-            }],
-            mocked_average_tvl: None,
-            fixed_apr_data: Some(FixedAprData {
-                usd_tvl: 1_000.0,
-                remaining_rewards_usd_value: 0.01
-            }),
-            updates: [],
-            assertions: {
-                campaign_to: None,
-                kpi_measurement_percentage: None::<f64>,
-                rewards_distributions: {
-                    length: 2,
-                    matches: [
-                        {
-                            account: Address::ZERO_B160,
-                            token_address: Some(reward_token),
-                            amount: "900000000000000".parse().unwrap()
-                        },
-                        {
-                            account: owner,
-                            token_address: Some(reward_token),
-                            amount: "100000000000000".parse().unwrap()
-                        }
-                    ]
-                },
-                points_distributions: {
-                    length: 0,
-                    matches: []
-                }
-            }
-        });
-    }
-
-    #[tokio::test]
     async fn test_success_single_position_with_fixed_apr_shortened_campaign() {
         let reward_token = Address::random();
         let owner = "0x0000000000000000000000000000000000000001"
@@ -3719,6 +3568,7 @@ mod test {
             mocked_average_tvl: None,
             fixed_apr_data: Some(FixedAprData {
                 usd_tvl: 1_000.0,
+                total_rewards_usd_value: 0.1,
                 remaining_rewards_usd_value: 0.0005
             }),
             updates: [],
@@ -3732,6 +3582,85 @@ mod test {
                             account: owner,
                             token_address: Some(reward_token),
                             amount: "1000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_position_with_fixed_apr_buffered() {
+        let reward_token = Address::random();
+        let owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(86_400, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    distribution: Some(Distribution::Fixed(FixedDistribution {
+                        apr: 0.1,
+                    })),
+                    price_range: None,
+                    weighting: None
+                }),
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some(0),
+                    sqrt_price_x96: Some("79228162514264337593543950336".parse().unwrap())
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner,
+                    liquidity: "1000".parse().unwrap(),
+                    lower_tick: -300,
+                    upper_tick: 300,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "1000000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            fixed_apr_data: Some(FixedAprData {
+                usd_tvl: 1_000.0,
+                total_rewards_usd_value: 0.274,
+                remaining_rewards_usd_value: 0.274
+            }),
+            updates: [],
+            assertions: {
+                campaign_to: Some(DateTime::from_timestamp(86_400, 0).unwrap().naive_utc()),
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(reward_token),
+                            amount: "100000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: owner,
+                            token_address: Some(reward_token),
+                            amount: "999900000000000000000".parse().unwrap()
                         }
                     ]
                 },

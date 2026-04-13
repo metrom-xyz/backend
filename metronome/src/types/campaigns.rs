@@ -102,6 +102,7 @@ pub struct ProcessedBundle {
 #[derive(Debug)]
 pub struct FixedAprData {
     pub usd_tvl: f64,
+    pub total_rewards_usd_value: f64,
     pub remaining_rewards_usd_value: f64,
 }
 

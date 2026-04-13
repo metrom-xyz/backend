@@ -38,6 +38,13 @@ pub fn f64_to_ppm(value: f64) -> U256 {
     U256::from((value * 1_000_000.0).trunc() as u128)
 }
 
+pub fn ppm_to_f64(value: U256) -> anyhow::Result<f64> {
+    let value: f64 = value
+        .try_into()
+        .with_context(|| format!("Could not convert ppm value {value} to f64"))?;
+    Ok(value / 1_000_000.0)
+}
+
 pub fn get_elapsed_seconds(from: NaiveDateTime, to: NaiveDateTime) -> anyhow::Result<U256> {
     let duration = to - from;
     if duration < TimeDelta::zero() {

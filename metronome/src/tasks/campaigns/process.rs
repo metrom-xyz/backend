@@ -94,13 +94,18 @@ pub async fn process_campaigns(
                 && let Some(campaign_apr_data) =
                     get_nested!(apr_data.by_campaign, bundle.campaign.id)
             {
+                let mut total_rewards_usd_value = 0.0;
                 let mut remaining_rewards_usd_value = 0.0;
                 for distributable in &bundle.campaign.distributables {
                     if let Some(data) =
                         get_nested!(apr_data.distributable_datas, distributable.asset)
                     {
-                        let amount = humanize_u256(distributable.remaining, data.decimals as u8)?;
-                        remaining_rewards_usd_value += amount * data.usd_price;
+                        total_rewards_usd_value +=
+                            humanize_u256(distributable.amount, data.decimals as u8)?
+                                * data.usd_price;
+                        remaining_rewards_usd_value +=
+                            humanize_u256(distributable.remaining, data.decimals as u8)?
+                                * data.usd_price;
                     } else {
                         tracing::warn!(
                             "Missing USD price for asset {} while building fixed APR data, skipping processing of campaign with id {} in chain with type {} and id {}",
@@ -115,6 +120,7 @@ pub async fn process_campaigns(
 
                 Some(FixedAprData {
                     usd_tvl: campaign_apr_data.apr_adjusted_usd_tvl,
+                    total_rewards_usd_value,
                     remaining_rewards_usd_value,
                 })
             } else {

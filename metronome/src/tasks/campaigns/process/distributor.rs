@@ -25,7 +25,7 @@ use crate::{
         Campaign, DistributablePosition, DistributionPeriod, FixedAprData, KpiMeasurement,
         ProcessableCampaignTarget, ProcessablePositions, ProcessedBundle, UpdatedPositions,
     },
-    utils::{checked_mul_div, f64_to_ppm, get_elapsed_seconds},
+    utils::{checked_mul_div, f64_to_ppm, get_elapsed_seconds, ppm_to_f64},
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -442,9 +442,12 @@ pub async fn process_fixed_distribution_modifier(
 
         U256_1_000_000
     } else {
-        // Enough rewards, but scale distribution proportionally
+        // Enough rewards, but scale distribution proportionally compared to the base amount
 
-        f64_to_ppm((required_usd_for_period / remaining_usd).min(1.0))
+        let base_rewards = fixed_apr_data.total_rewards_usd_value
+            * ppm_to_f64(distribution_period.distributable_percentage)?;
+
+        f64_to_ppm(required_usd_for_period / base_rewards)
     };
 
     Ok(DistributionModifier {
