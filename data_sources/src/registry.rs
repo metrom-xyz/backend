@@ -32,7 +32,7 @@ use crate::{
                 BalancerV3BaseTokenSubgraphClient, BalancerV3GaugesSubgraphClient,
                 BalancerV3SubgraphClient,
             },
-            carbon::{CarbonPriceableSubgraphClient, CarbonSubgraphClient},
+            carbon::{CarbonBaseTokenSubgraphClient, CarbonSubgraphClient},
             croc::{CrocPriceableSubgraphClient, CrocSubgraphClient},
             curve::CurveBaseTokenSubgraphClient,
             izumi::{IzumiPriceableSubgraphClient, IzumiSubgraphClient},
@@ -346,16 +346,10 @@ impl DataSourcesRegistryBuilder {
                     dex.clone(),
                     Box::new(CarbonSubgraphClient::new(url.clone())?),
                 );
-                if let Some(config) = source.priceable {
-                    dexes.priceable.insert(
-                        dex.clone(),
-                        Box::new(CarbonPriceableSubgraphClient::new(
-                            dex,
-                            url,
-                            config.supports_get_all_pools_with_tvl,
-                        )?),
-                    );
-                }
+                dexes.base_tokens.insert(
+                    dex.clone(),
+                    Box::new(CarbonBaseTokenSubgraphClient::new(dex, url)?),
+                );
             }
             AugmentedAmm::Nuri => {
                 let url = extract_api_url_from_data_source(source.source)?;

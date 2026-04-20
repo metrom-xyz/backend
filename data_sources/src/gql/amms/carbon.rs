@@ -25,33 +25,27 @@ impl DataSource for CarbonSubgraphClient {
     }
 }
 
-pub struct CarbonPriceableSubgraphClient {
+pub struct CarbonBaseTokenSubgraphClient {
     dex: String,
     client: GqlClient,
-    supports_get_all_pools_with_tvl: bool,
 }
 
-impl CarbonPriceableSubgraphClient {
-    pub fn new(
-        dex: String,
-        url: String,
-        supports_get_all_pools_with_tvl: bool,
-    ) -> Result<Self, GqlClientError> {
+impl CarbonBaseTokenSubgraphClient {
+    pub fn new(dex: String, url: String) -> Result<Self, GqlClientError> {
         Ok(Self {
             dex,
             client: GqlClient::new(url)?,
-            supports_get_all_pools_with_tvl,
         })
     }
 }
 
 #[async_trait::async_trait]
-impl DataSource for CarbonPriceableSubgraphClient {
+impl DataSource for CarbonBaseTokenSubgraphClient {
     async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
         check_subgraph_ready(&self.client, timestamp).await
     }
 }
 
-mod priceable;
+mod base_token;
 mod processable;
 mod ticks;
