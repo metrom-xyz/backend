@@ -6,6 +6,7 @@ members = [
     "aptos_goblin_indexer",
     "aptos_hyperion_indexer",
     "aptos_thala_indexer",
+    "carbon_metrom_decoder",
     "aptos_indexer_sdk",
     "aptos_layer_zero_indexer",
     "aptos_metrom_indexer",

@@ -1,7 +1,6 @@
 use std::{collections::HashMap, net::IpAddr};
 
 use anchor_client::Cluster;
-use anchor_lang::prelude::Pubkey;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -24,7 +23,7 @@ pub struct ChainConfig {
     pub max_rps: u32,
     pub safe_block_offset: u64,
     pub transactions_manager: TransactionsManagerConfig,
-    pub metrom_address: Pubkey,
+    pub metrom_address: String,
 }
 
 #[derive(Debug, Deserialize)]

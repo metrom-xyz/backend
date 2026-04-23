@@ -1,0 +1,1 @@
+DROP TABLE create_points_campaign_events;

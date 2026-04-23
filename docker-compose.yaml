@@ -88,3 +88,11 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
       POSTGRES_DB: aptos-goblin-indexer
+  solana-metrom-indexer-pg:
+    image: postgres:latest
+    ports:
+      - 55444:5432
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: solana-metrom-indexer

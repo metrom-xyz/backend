@@ -1,0 +1,1 @@
+DROP TABLE create_rewards_campaign_events;

@@ -128,6 +128,12 @@ impl From<AmmPoolId> for Address {
     }
 }
 
+impl From<[u8; 32]> for Address {
+    fn from(value: [u8; 32]) -> Address {
+        Self::B256(value.into())
+    }
+}
+
 #[derive(Error, Debug)]
 pub enum AddressTryIntoHypersyncFormatError {
     #[error("Tried to convert a non 160 bit address to HyperSync format")]
