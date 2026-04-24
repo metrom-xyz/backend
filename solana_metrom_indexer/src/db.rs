@@ -125,11 +125,6 @@ impl BatchDb {
         Ok(())
     }
 
-    pub async fn delete_stale_data(&mut self, _: i32, _: NaiveDateTime) -> anyhow::Result<u64> {
-        // we do not delete stale data here
-        Ok(0)
-    }
-
     pub async fn commit(&mut self) -> anyhow::Result<()> {
         self.0.execute("COMMIT", &[]).await?;
         Ok(())

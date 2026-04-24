@@ -55,6 +55,7 @@ async fn main() -> Result<()> {
         .await
         .context("Could not fetch latest indexed slot")?
         .unwrap_or(config.start_slot);
+    tracing::info!("Starting slot: {start_slot}");
 
     let instruction_processor =
         MetromInstructionProcessor::new(config.chain_id, db.clone(), chain_adapter_client);
@@ -67,8 +68,8 @@ async fn main() -> Result<()> {
             None,
             None,
             RpcBlockConfig::new_with_encoding(&Some(UiTransactionEncoding::Binary)),
-            Some(10),
-            Some(10),
+            Some(5),
+            Some(1),
         ))
         .instruction(MetromDecoder, instruction_processor)
         .block_details(block_details_processor)
