@@ -6645,6 +6645,7 @@ dependencies = [
  "backoff",
  "bcs 0.1.3",
  "bigdecimal",
+ "bs58",
  "chrono",
  "cron",
  "deadpool-postgres",

@@ -27,6 +27,7 @@ async-trait = "0.1.89"
 backoff = { version = "0.4.0", features = ["tokio"] }
 bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "174354d917d0ed0ad5cac5b75135ad34ed2ae80a" }
 bigdecimal = "0.4.10"
+bs58 = "0.5.1"
 chrono = { version = "0.4.44", features = ["serde"] }
 cron = "0.15.0"
 deadpool-postgres = "0.14.1"

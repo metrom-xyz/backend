@@ -3729,17 +3729,12 @@ mod test {
                 campaign_to: Some(DateTime::from_timestamp(31_536_000, 0).unwrap().naive_utc()),
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
-                    length: 2,
+                    length: 1,
                     matches: [
-                        {
-                            account: Address::ZERO_B160,
-                            token_address: Some(reward_token),
-                            amount: "100000000000000000".parse().unwrap()
-                        },
                         {
                             account: owner,
                             token_address: Some(reward_token),
-                            amount: "999900000000000000000".parse().unwrap()
+                            amount: "100000000000000000000".parse().unwrap()
                         }
                     ]
                 },

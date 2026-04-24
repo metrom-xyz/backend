@@ -223,30 +223,42 @@ impl FromHex for Address {
 
 #[derive(Error, Debug)]
 pub enum AddressFromStrError {
-    #[error("Invalid hex provided: cannot convert to bytes")]
+    #[error("Invalid hex value provided: cannot convert to bytes")]
     Parse(#[from] FromHexError),
-    #[error("Invalid hex provided: cannot convert to address")]
-    Invalid(#[from] AddressTryFromBytesError),
+    #[error("Invalid hex value provided: cannot convert to address")]
+    InvalidHex(#[from] AddressTryFromBytesError),
+    #[error("Invalid format provided: cannot convert to address from neither hex nor base58")]
+    InvalidFormat,
 }
 
 impl FromStr for Address {
     type Err = AddressFromStrError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if let Ok(address) = B160Address::from_str(s) {
-            Ok(Self::B160(address))
-        } else if let Ok(b256) = B256Address::from_str(s) {
-            Ok(Self::B256(b256))
+        let normalized = if let Some(stripped) = s.strip_prefix("0x") {
+            Some(stripped)
+        } else if let Some(stripped) = s.strip_prefix("\\x") {
+            Some(stripped)
+        } else if let Some(stripped) = s.strip_prefix(r"\x") {
+            Some(stripped)
         } else {
-            let mut sanitized_value = s.replace("0x", "").replace("\\x", "");
-            if !sanitized_value.len().is_multiple_of(2) {
-                sanitized_value.insert(0, '0');
-            }
+            None
+        };
 
-            let bytes: Vec<u8> = Vec::from_hex(sanitized_value)?;
-            let bytes = bytes.as_slice();
-            Ok(bytes.try_into()?)
+        if let Some(hex) = normalized {
+            let mut hex = hex.to_string();
+            if !hex.len().is_multiple_of(2) {
+                hex.insert(0, '0');
+            }
+            let bytes = Vec::from_hex(hex)?;
+            return Ok(bytes.as_slice().try_into()?);
         }
+
+        if let Ok(decoded) = bs58::decode(s).into_vec() {
+            return Ok(decoded.as_slice().try_into()?);
+        }
+
+        Err(AddressFromStrError::InvalidFormat)
     }
 }
 
@@ -310,6 +322,28 @@ mod test {
         assert_eq!(
             Address::from_hex("0xa").unwrap(),
             "0x000000000000000000000000000000000000000000000000000000000000000a"
+                .parse::<Address>()
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn test_from_str_hex_no_prefix() {
+        assert!(
+            "000000000000000000000000000000000000000a"
+                .parse::<Address>()
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn test_from_str_base58() {
+        let parsed: Address = "CjVurumkimPq7vubn7zDtgZUoeNzF8ZF3oo8zJzcWykx"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            parsed,
+            "0xae53a3f010e832cc4d11ac32cbe8edaea6e97749a4ed0c30468e189c594515ed"
                 .parse::<Address>()
                 .unwrap()
         );
