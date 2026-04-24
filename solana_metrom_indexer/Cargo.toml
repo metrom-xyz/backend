@@ -1,0 +1,26 @@
+[package]
+name = "metrom-solana-indexer"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+alloy = { version = "1.8.3", features = ["postgres"] }
+anyhow = "1.0.102"
+async-trait = "0.1.89"
+deadpool-postgres = "0.14.1"
+metrom-commons = { path = "../commons" }
+metrom-chain-adapter-client = { path = "../chain_adapter_client" }
+serde = "1.0.228"
+serde_json = "1.0.149"
+tokio = "1.50.0"
+tracing = "0.1.44"
+tokio-postgres = { version = "0.7.17", features = ["with-chrono-0_4"] }
+chrono = "0.4.44"
+carbon-core = { git = "https://github.com/metrom-xyz/carbon.git" }
+carbon-metrom-decoder = { path = "../carbon_metrom_decoder" }
+solana-client = "3.1.12"
+carbon-rpc-block-crawler-datasource = { git = "https://github.com/metrom-xyz/carbon.git" }
+carbon-log-metrics = { git = "https://github.com/metrom-xyz/carbon.git" }
+solana-transaction-status = "3.1.12"
+clap = "4.6.0"

@@ -1,0 +1,164 @@
+use std::sync::Arc;
+
+use anyhow::Context;
+use carbon_core::{
+    datasource::BlockDetails,
+    error::{CarbonResult, Error},
+    instruction::{DecodedInstruction, InstructionMetadata, InstructionProcessorInputType},
+    metrics::MetricsCollection,
+    processor::Processor,
+};
+use carbon_metrom_decoder::instructions::MetromInstruction;
+use chrono::DateTime;
+use metrom_chain_adapter_client::ChainAdapterClient;
+use metrom_commons::types::address::Address;
+
+use crate::{
+    db::{BatchDb, Db},
+    instructions::{
+        accept_campaign_ownership::handle_accept_campaign_ownership,
+        claim_reward::handle_claim_reward, create_points_campaign::handle_create_points_campaign,
+        create_rewards_campaign::handle_create_rewards_campaign,
+        distribute_reward::handle_distribute_reward, initialize::handle_initialize,
+        whitelisted_tokens::handle_set_minimum_token_rate,
+    },
+};
+
+pub struct ProcessorContext<'a> {
+    pub chain_id: i32,
+    pub db: &'a BatchDb,
+    pub chain_adapter_client: &'a ChainAdapterClient,
+    pub metadata: InstructionMetadata,
+    pub instruction: DecodedInstruction<MetromInstruction>,
+    pub program_id: Address,
+}
+
+pub struct MetromInstructionProcessor {
+    chain_id: i32,
+    db: Arc<Db>,
+    chain_adapter_client: ChainAdapterClient,
+}
+
+impl MetromInstructionProcessor {
+    pub fn new(chain_id: i32, db: Arc<Db>, chain_adapter_client: ChainAdapterClient) -> Self {
+        Self {
+            chain_id,
+            db,
+            chain_adapter_client,
+        }
+    }
+
+    async fn process_inner(
+        &self,
+        input: InstructionProcessorInputType<MetromInstruction>,
+    ) -> anyhow::Result<()> {
+        let (metadata, instruction, _nested_instructions, _) = input;
+
+        let slot = metadata.transaction_metadata.slot;
+        let block_time =
+            DateTime::from_timestamp(metadata.transaction_metadata.block_time.unwrap(), 0)
+                .unwrap()
+                .naive_utc();
+
+        let mut batch_db = self.db.begin_indexing().await?;
+
+        let context = ProcessorContext {
+            chain_id: self.chain_id,
+            db: &batch_db,
+            chain_adapter_client: &self.chain_adapter_client,
+            metadata,
+            instruction: instruction.clone(),
+            program_id: Address::B256(instruction.program_id.to_bytes().into()),
+        };
+
+        match instruction.data {
+            MetromInstruction::Initialize(instruction) => {
+                handle_initialize(context, instruction).await?;
+            }
+            MetromInstruction::CreateRewardsCampaign(instruction) => {
+                handle_create_rewards_campaign(context, instruction).await?;
+            }
+            MetromInstruction::CreatePointsCampaign(instruction) => {
+                handle_create_points_campaign(context, instruction).await?;
+            }
+            MetromInstruction::SetMinimumRewardTokenRate(instruction) => {
+                handle_set_minimum_token_rate(context, instruction.minimum_rate, true).await?;
+            }
+            MetromInstruction::SetMinimumFeeTokenRate(instruction) => {
+                handle_set_minimum_token_rate(context, instruction.minimum_rate, false).await?;
+            }
+            MetromInstruction::AcceptCampaignOwnership(_) => {
+                handle_accept_campaign_ownership(context).await?;
+            }
+            MetromInstruction::ClaimReward(instruction) => {
+                handle_claim_reward(context, instruction).await?;
+            }
+            MetromInstruction::DistributeRewards(instruction) => {
+                handle_distribute_reward(context, instruction).await?;
+            }
+            _ => {}
+        }
+
+        batch_db
+            .update_checkpointing(self.chain_id, slot, block_time)
+            .await
+            .with_context(|| {
+                format!("Could not update checkpoint with slot {slot} and timestamp {block_time}",)
+            })?;
+
+        batch_db
+            .commit()
+            .await
+            .context("Could not commit batch DB")?;
+
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl Processor for MetromInstructionProcessor {
+    type InputType = InstructionProcessorInputType<MetromInstruction>;
+
+    async fn process(
+        &mut self,
+        input: Self::InputType,
+        _: Arc<MetricsCollection>,
+    ) -> CarbonResult<()> {
+        self.process_inner(input)
+            .await
+            .map_err(|err| Error::Custom(err.to_string()))
+    }
+}
+
+pub struct MetromBlockDetailsProcessor {
+    chain_id: i32,
+    db: Arc<Db>,
+}
+
+impl MetromBlockDetailsProcessor {
+    pub fn new(chain_id: i32, db: Arc<Db>) -> Self {
+        Self { chain_id, db }
+    }
+}
+
+#[async_trait::async_trait]
+impl Processor for MetromBlockDetailsProcessor {
+    type InputType = BlockDetails;
+
+    async fn process(
+        &mut self,
+        input: Self::InputType,
+        _: Arc<MetricsCollection>,
+    ) -> CarbonResult<()> {
+        self.db
+            .update_checkpointing(
+                self.chain_id,
+                input.slot,
+                DateTime::from_timestamp(input.block_time.unwrap(), 0)
+                    .unwrap()
+                    .naive_utc(),
+            )
+            .await
+            .map_err(|_| Error::Custom("Could not update checkpointing".to_string()))
+    }
+}

@@ -27,6 +27,7 @@ members = [
     "resolver_client",
     "resolver_commons",
     "resolver_server",
+    "solana_metrom_indexer",
 ]
 
 [workspace.package]

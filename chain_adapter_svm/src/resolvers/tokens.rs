@@ -6,14 +6,27 @@ use std::{
 
 use anchor_lang::prelude::{Pubkey, program_pack::Pack};
 use anyhow::Context;
+use borsh::BorshDeserialize;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use metrom_chain_adapter_commons::Token;
-use mpl_token_metadata::accounts::Metadata;
 use solana_client::nonblocking::rpc_client::RpcClient;
+use solana_program::pubkey;
 use spl_token_interface::{native_mint, state::Mint};
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
+
+const MPL_TOKEN_METADATA_ID: Pubkey = pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
+
+#[derive(BorshDeserialize, Debug)]
+#[allow(dead_code)]
+struct Metadata {
+    key: u8,
+    update_authority: Pubkey,
+    mint: Pubkey,
+    name: String,
+    symbol: String,
+}
 
 struct ResolvedMetadata {
     name: String,
@@ -64,7 +77,7 @@ impl TokensResolver {
             self.fetch_decimals(&unresolved_pubkeys),
             self.fetch_metadata(&unresolved_pubkeys)
         )
-        .context("Cannot resolve both decimals and metadadtas")?;
+        .context("Cannot resolve both decimals and metadatas")?;
 
         let mut decimals = decimals.into_iter();
         let mut metadatas = metadatas.into_iter();
@@ -136,13 +149,9 @@ impl TokensResolver {
     ) -> anyhow::Result<Vec<Option<ResolvedMetadata>>> {
         let mut metadata_pdas = Vec::with_capacity(pubkeys.len());
         for pubkey in pubkeys {
-            let program_id: Pubkey = mpl_token_metadata::ID.to_bytes().into();
+            let program_id: Pubkey = MPL_TOKEN_METADATA_ID.to_bytes().into();
             let (metadata_pda, _) = Pubkey::find_program_address(
-                &[
-                    b"metadata",
-                    mpl_token_metadata::ID.as_ref(),
-                    pubkey.as_ref(),
-                ],
+                &[b"metadata", MPL_TOKEN_METADATA_ID.as_ref(), pubkey.as_ref()],
                 &program_id,
             );
             metadata_pdas.push(metadata_pda);
@@ -158,7 +167,8 @@ impl TokensResolver {
         let mut out = Vec::with_capacity(metadata_pdas.len());
         for account in accounts {
             let metadata = if let Some(account) = account {
-                let metadata = Metadata::from_bytes(&account.data)?;
+                let mut data: &[u8] = &account.data;
+                let metadata = Metadata::deserialize(&mut data)?;
 
                 Some(ResolvedMetadata {
                     name: metadata.name.trim_matches('\0').to_string(),

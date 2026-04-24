@@ -1,0 +1,7 @@
+db:
+  connection_string: postgresql://user:password@127.0.0.1:55444/solana-metrom-indexer
+  pool_size: 2
+rpc_url: https://api.testnet.solana.com
+chain_adapter_url: http://localhost:56605
+chain_id: 101
+start_slot: 400668550

@@ -27,8 +27,9 @@ warp = { version = "0.4.2", features = ["server"] }
 solana-keypair = "3.1.2"
 solana-rpc-client = "3.1.12"
 spl-token-interface = "2.0.0"
-mpl-token-metadata = "5.1.1"
 solana-client = "3.1.12"
+solana-program = "4.0.0"
+borsh = "1.6.1"
 
 [dev-dependencies]
 mockall = "0.13.1"
