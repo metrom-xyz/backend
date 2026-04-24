@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -8,10 +10,14 @@ pub struct DbConfig {
 }
 
 #[derive(Deserialize)]
+pub struct ChainConfig {
+    pub rpc_url: String,
+    pub start_slot: u64,
+}
+
+#[derive(Deserialize)]
 pub struct Config {
     pub db: DbConfig,
-    pub rpc_url: String,
     pub chain_adapter_url: String,
-    pub chain_id: i32,
-    pub start_slot: u64,
+    pub chains: HashMap<i32, ChainConfig>,
 }
