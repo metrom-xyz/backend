@@ -86,5 +86,9 @@ async fn main() -> Result<()> {
         });
     }
 
+    if let Some(res) = tasks.join_next().await {
+        panic!("A task unexpectedly stopped, address immediately: {res:?}");
+    }
+
     Ok(())
 }
