@@ -25,11 +25,11 @@ pub async fn handle_create_rewards_campaign<'a>(
                 from: instruction.from,
                 to: instruction.to,
                 kind: instruction.kind as i32,
-                data: instruction.data.into(),
+                data: instruction.data,
                 specification_hash: instruction.specification_hash,
                 token: context.instruction.accounts[2].pubkey.to_bytes(),
                 reward_amount: instruction.reward_amount - fee_amount,
-                fee_amount: fee_amount,
+                fee_amount,
             },
         )
         .await

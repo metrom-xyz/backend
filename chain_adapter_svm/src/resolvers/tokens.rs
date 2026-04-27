@@ -66,7 +66,7 @@ impl TokensResolver {
 
         let unresolved_pubkeys = pubkeys
             .into_iter()
-            .filter(|pubkey| !resolved.contains_key(&pubkey))
+            .filter(|pubkey| !resolved.contains_key(pubkey))
             .collect::<Vec<Pubkey>>();
 
         if unresolved_pubkeys.is_empty() {
@@ -127,7 +127,7 @@ impl TokensResolver {
             .await
             .context("Could not get token decimals")?;
 
-        for (account, pubkey) in accounts.into_iter().zip(pubkeys.into_iter()) {
+        for (account, pubkey) in accounts.into_iter().zip(pubkeys.iter()) {
             let decimals = if *pubkey == native_mint::ID {
                 Some(9)
             } else if let Some(account) = account {

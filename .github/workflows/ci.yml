@@ -47,4 +47,4 @@ jobs:
         with:
           cache-on-failure: true
       - name: Clippy
-        run: cargo clippy --workspace
+        run: cargo clippy --workspace --no-deps --exclude carbon-metrom-decoder

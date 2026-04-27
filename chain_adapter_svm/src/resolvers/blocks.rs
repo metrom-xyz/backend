@@ -52,7 +52,7 @@ impl BlocksResolver {
             .fetch_latest_safe_block_and_calculate_average_block_time_millis()
             .await?;
 
-        let mut reference_block = latest_safe_block.clone();
+        let mut reference_block = latest_safe_block;
         let timestamp_unix = timestamp.and_utc().timestamp();
 
         loop {
@@ -96,7 +96,7 @@ impl BlocksResolver {
                     }
 
                     let block = BlockNumberAndTimestamp {
-                        number: block.number as i64,
+                        number: block.number,
                         timestamp: block.timestamp,
                     };
                     self.block_at_timestamp_cache.insert(timestamp, block).await;
@@ -212,7 +212,7 @@ impl BlocksResolver {
 
         let mut blocks = Vec::with_capacity((to_number - from_number) as usize);
         while let Some(result) = futures.next().await {
-            if let Some((slot, timestamp)) = result.ok() {
+            if let Ok((slot, timestamp)) = result {
                 blocks.push(BlockNumberAndTimestamp {
                     number: slot as i64,
                     timestamp,

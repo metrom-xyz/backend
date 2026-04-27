@@ -39,9 +39,7 @@ pub fn f64_to_ppm(value: f64) -> U256 {
 }
 
 pub fn ppm_to_f64(value: U256) -> anyhow::Result<f64> {
-    let value: f64 = value
-        .try_into()
-        .with_context(|| format!("Could not convert ppm value {value} to f64"))?;
+    let value: f64 = value.into();
     Ok(value / 1_000_000.0)
 }
 

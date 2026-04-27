@@ -239,10 +239,8 @@ impl FromStr for Address {
             Some(stripped)
         } else if let Some(stripped) = s.strip_prefix("\\x") {
             Some(stripped)
-        } else if let Some(stripped) = s.strip_prefix(r"\x") {
-            Some(stripped)
         } else {
-            None
+            s.strip_prefix(r"\x")
         };
 
         if let Some(hex) = normalized {

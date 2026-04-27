@@ -21,7 +21,7 @@ pub async fn handle_create_points_campaign<'a>(
                 from: instruction.from,
                 to: instruction.to,
                 kind: instruction.kind as i32,
-                data: instruction.data.into(),
+                data: instruction.data,
                 specification_hash: instruction.specification_hash,
                 points: instruction.points,
             },

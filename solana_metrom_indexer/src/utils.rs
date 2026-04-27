@@ -7,5 +7,5 @@ pub fn native_u64_to_wrapped_u64(value: u64) -> anyhow::Result<U64> {
 }
 
 pub fn get_instruction_id(slot: u64, index: u64) -> Vec<u8> {
-    ((slot << 40) + (index as u64)).to_be_bytes().to_vec()
+    ((slot << 40) + index).to_be_bytes().to_vec()
 }
