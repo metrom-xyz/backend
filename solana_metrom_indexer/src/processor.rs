@@ -150,17 +150,18 @@ impl Processor for MetromBlockDetailsProcessor {
         input: Self::InputType,
         _: Arc<MetricsCollection>,
     ) -> CarbonResult<()> {
+        let block_time = DateTime::from_timestamp(input.block_time.unwrap(), 0)
+            .unwrap()
+            .naive_utc();
         self.db
-            .update_checkpointing(
-                self.chain_id,
-                input.slot,
-                DateTime::from_timestamp(input.block_time.unwrap(), 0)
-                    .unwrap()
-                    .naive_utc(),
-            )
+            .update_checkpointing(self.chain_id, input.slot, block_time)
             .await
             .map_err(|_| Error::Custom("Could not update checkpointing".to_string()))?;
-        tracing::info!("Updated checkpoint to slot {}", input.slot);
+        tracing::info!(
+            "Updated checkpoint to slot {} and timestamp {}",
+            input.slot,
+            block_time
+        );
         Ok(())
     }
 }
