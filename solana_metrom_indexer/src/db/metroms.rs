@@ -12,8 +12,6 @@ impl BatchDb {
         address: Address,
         fee: u32,
     ) -> anyhow::Result<()> {
-        tracing::info!("ASDASD");
-
         self.insert_transaction(chain_id, transaction)
             .await
             .context("Could not insert transaction entity in the database")?;

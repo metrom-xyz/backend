@@ -159,6 +159,8 @@ impl Processor for MetromBlockDetailsProcessor {
                     .naive_utc(),
             )
             .await
-            .map_err(|_| Error::Custom("Could not update checkpointing".to_string()))
+            .map_err(|_| Error::Custom("Could not update checkpointing".to_string()))?;
+        tracing::info!("Updated checkpoint to slot {}", input.slot);
+        Ok(())
     }
 }
