@@ -10,7 +10,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use futures::FutureExt;
 use metrom_commons::{
     types::{ByChainTypeAndId, chain_type::ChainType},
-    warp::{handle_rejection, json_reply, trace_route},
+    warp::{handle_rejection, trace_route},
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
@@ -117,7 +117,7 @@ pub async fn start() {
     let openapi = ApiDoc::openapi();
     let get_swagger_json = warp::path("api-doc.json")
         .and(warp::get())
-        .map(move || json_reply(&openapi));
+        .map(move || warp::reply::json(&openapi));
 
     let get_swagger_ui = warp::path("swagger-ui")
         .and(warp::get())

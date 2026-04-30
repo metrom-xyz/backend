@@ -9,7 +9,6 @@ use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
     unwrap_or_api_error,
     utils::decode_vector_query,
-    warp::json_reply,
 };
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -222,7 +221,7 @@ pub async fn get_reward_campaigns(
         "Could not process reward campaigns"
     );
 
-    Ok(json_reply(&CampaignsResponse {
+    Ok(warp::reply::json(&CampaignsResponse {
         campaigns: processed_campaigns,
         total_items: paginated_campaigns.total_items,
     }))
@@ -411,7 +410,7 @@ pub async fn get_reward_campaign_items(
         "Could not process reward campaign items"
     );
 
-    Ok(json_reply(&CampaignItemsResponse {
+    Ok(warp::reply::json(&CampaignItemsResponse {
         campaigns: processed_campaign_items,
         total_items: paginated_campaigns.total_items,
     }))
