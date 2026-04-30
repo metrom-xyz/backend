@@ -10,7 +10,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use futures::FutureExt;
 use metrom_commons::{
     types::{ByChainTypeAndId, chain_type::ChainType},
-    warp::{handle_rejection, trace_route},
+    warp::{handle_rejection, json_reply, trace_route},
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
@@ -18,7 +18,7 @@ use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::Config as SwaggerUiConfig;
-use warp::Filter;
+use warp::{Filter, filters::compression::brotli};
 
 use crate::{
     clients::{turtle::TurtleApiClient, yield_seeker::YieldSeekerApiClient},
@@ -117,7 +117,7 @@ pub async fn start() {
     let openapi = ApiDoc::openapi();
     let get_swagger_json = warp::path("api-doc.json")
         .and(warp::get())
-        .map(move || warp::reply::json(&openapi));
+        .map(move || json_reply(&openapi));
 
     let get_swagger_ui = warp::path("swagger-ui")
         .and(warp::get())
@@ -146,6 +146,7 @@ pub async fn start() {
                 .or(get_swagger_ui)
                 .or(routes::v2::get_routes(global_filter))
                 .with(cors)
+                .with(brotli())
                 .recover(handle_rejection)
                 .with(trace_route()),
         )

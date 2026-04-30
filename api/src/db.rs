@@ -22,13 +22,13 @@ impl Db {
             metronome: db::connect(
                 metronome.connection_string,
                 metronome.ca_certificate_path,
-                2,
+                metronome.pool_size,
             )
             .await?,
             points_distributor: db::connect(
                 points_distributor.connection_string,
                 points_distributor.ca_certificate_path,
-                2,
+                points_distributor.pool_size,
             )
             .await?,
         })

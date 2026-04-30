@@ -9,16 +9,22 @@ use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
     unwrap_or_api_error,
     utils::decode_vector_query,
+    warp::json_reply,
 };
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
+use tokio::join;
 use utoipa::{IntoParams, ToSchema};
 use warp::{reject::Rejection, reply::Reply};
 
 use crate::{
-    db::campaigns::{
-        BaseCampaignsOrderBy, Campaign, CampaignFilters, CampaignStatus, Distributables,
-        PaginatedData, RewardCampaignsOrderBy,
+    clients::{turtle::TurtleApiClient, yield_seeker::YieldSeekerApiClient},
+    db::{
+        Db,
+        campaigns::{
+            BaseCampaignsOrderBy, Campaign, CampaignFilters, CampaignStatus, Distributables,
+            PaginatedData, RewardCampaignsOrderBy,
+        },
     },
     routes::v2::campaigns::{
         CampaignsResponse, MAX_PAGE_SIZE, ProcessedItemCampaign, TvlRangeQuery,
@@ -168,69 +174,38 @@ pub async fn get_reward_campaigns(
         None
     };
 
+    let filters = CampaignFilters {
+        ids: campaign_ids.clone(),
+        chain_types: chain_types.clone(),
+        chain_ids: chain_ids.clone(),
+        protocols: protocols.clone(),
+        statuses: statuses.clone(),
+        tvl_range,
+    };
+
+    let (campaigns_from_db, turtle_opportunities, yield_seeker_opportunities) = join!(
+        fetch_campaigns_from_db(
+            call_context.db.clone(),
+            page_index,
+            query.page_size,
+            order_by,
+            query.asc.unwrap_or_default(),
+            &filters
+        ),
+        fetch_turtle_opportunities(call_context.turtle.clone(), &filters),
+        fetch_yield_seeker_opportunities(call_context.yield_seeker.clone(), &filters)
+    );
+
     let mut campaigns = vec![unwrap_or_api_error!(
-        call_context
-            .db
-            .get_reward_campaigns(
-                page_index,
-                query.page_size,
-                query.order_by.unwrap_or(RewardCampaignsOrderBy::Apr),
-                query.asc.unwrap_or_default(),
-                CampaignFilters {
-                    ids: campaign_ids.clone(),
-                    chain_types: chain_types.clone(),
-                    chain_ids: chain_ids.clone(),
-                    protocols: protocols.clone(),
-                    statuses: statuses.clone(),
-                    tvl_range
-                },
-            )
-            .await,
+        campaigns_from_db,
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not read reward campaigns from the database"
     )];
-
-    if campaign_ids.is_none()
-        && protocols
-            .as_ref()
-            .is_none_or(|protocols| protocols.contains(&"turtle".into()))
-        && let Some(ref turtle) = call_context.turtle
-    {
-        match turtle
-            .fetch_opportunities_as_campaigns(
-                chain_types.clone(),
-                chain_ids.clone(),
-                statuses.clone(),
-                tvl_range,
-            )
-            .await
-        {
-            Ok(turtle_campaigns) => {
-                campaigns.push(turtle_campaigns);
-            }
-            Err(err) => {
-                tracing::warn!("Could not fetch Turtle campaigns, ignoring them: {err:?}");
-            }
-        }
+    if let Some(turtle) = turtle_opportunities {
+        campaigns.push(turtle);
     }
-
-    if campaign_ids.is_none()
-        && protocols
-            .as_ref()
-            .is_none_or(|protocols| protocols.contains(&"yield-seeker".into()))
-        && let Some(ref yield_seeker) = call_context.yield_seeker
-    {
-        match yield_seeker
-            .fetch_campaigns(chain_types, chain_ids, statuses, tvl_range)
-            .await
-        {
-            Ok(ys_campaigns) => {
-                campaigns.push(ys_campaigns);
-            }
-            Err(err) => {
-                tracing::warn!("Could not fetch YieldSeeker campaigns, ignoring them: {err:?}");
-            }
-        }
+    if let Some(yield_seeker) = yield_seeker_opportunities {
+        campaigns.push(yield_seeker);
     }
 
     let paginated_campaigns = merge_reward_campaigns(
@@ -247,10 +222,84 @@ pub async fn get_reward_campaigns(
         "Could not process reward campaigns"
     );
 
-    Ok(warp::reply::json(&CampaignsResponse {
+    Ok(json_reply(&CampaignsResponse {
         campaigns: processed_campaigns,
         total_items: paginated_campaigns.total_items,
     }))
+}
+
+async fn fetch_campaigns_from_db(
+    db: Arc<Db>,
+    page_index: i32,
+    page_size: i32,
+    order_by: RewardCampaignsOrderBy,
+    asc: bool,
+    filters: &CampaignFilters,
+) -> anyhow::Result<PaginatedData<Campaign>> {
+    db.get_reward_campaigns(page_index, page_size, order_by, asc, filters)
+        .await
+}
+
+async fn fetch_turtle_opportunities(
+    turtle: Option<Arc<TurtleApiClient>>,
+    filters: &CampaignFilters,
+) -> Option<PaginatedData<Campaign>> {
+    if filters.ids.is_none()
+        && filters
+            .protocols
+            .as_ref()
+            .is_none_or(|protocols| protocols.contains(&"turtle".into()))
+        && let Some(turtle) = turtle
+    {
+        match turtle
+            .fetch_opportunities_as_campaigns(
+                filters.chain_types.clone(),
+                filters.chain_ids.clone(),
+                filters.statuses.clone(),
+                filters.tvl_range,
+            )
+            .await
+        {
+            Ok(campaigns) => Some(campaigns),
+            Err(err) => {
+                tracing::warn!("Could not fetch Turtle campaigns, ignoring them: {err:?}");
+                None
+            }
+        }
+    } else {
+        None
+    }
+}
+
+async fn fetch_yield_seeker_opportunities(
+    yield_seeker: Option<Arc<YieldSeekerApiClient>>,
+    filters: &CampaignFilters,
+) -> Option<PaginatedData<Campaign>> {
+    if filters.ids.is_none()
+        && filters
+            .protocols
+            .as_ref()
+            .is_none_or(|protocols| protocols.contains(&"yield-seeker".into()))
+        && let Some(ref yield_seeker) = yield_seeker
+    {
+        match yield_seeker
+            .fetch_campaigns(
+                filters.chain_types.clone(),
+                filters.chain_ids.clone(),
+                filters.statuses.clone(),
+                filters.tvl_range,
+            )
+            .await
+        {
+            Ok(campaigns) => Some(campaigns),
+            Err(err) => {
+                tracing::warn!("Could not fetch YieldSeeker campaigns, ignoring them: {err:?}");
+                None
+            }
+        }
+    } else {
+        None
+    }
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -362,7 +411,7 @@ pub async fn get_reward_campaign_items(
         "Could not process reward campaign items"
     );
 
-    Ok(warp::reply::json(&CampaignItemsResponse {
+    Ok(json_reply(&CampaignItemsResponse {
         campaigns: processed_campaign_items,
         total_items: paginated_campaigns.total_items,
     }))

@@ -14,6 +14,7 @@ futures = "0.3.32"
 metrom-commons = { path = "../commons", features = ["utoipa"] }
 metrom-data-sources = { path = "../data_sources" }
 metrom-resolver-client = { path = "../resolver_client", features = ["utoipa"] }
+mimalloc = "0.1.50"
 moka = { version = "0.12.15", features = ["future"] }
 reqwest-middleware = { version = "0.5.1", features = ["json"] }
 serde = { version = "1.0.228", features = ["derive"] }
@@ -23,4 +24,4 @@ tokio-postgres = { version = "0.7.17", features = ["with-chrono-0_4"] }
 tracing = "0.1.44"
 utoipa = { version = "5.4.0", features = ["chrono"] }
 utoipa-swagger-ui = "9.0.2"
-warp = { version = "0.4.2", features = ["server"] }
+warp = { version = "0.4.2", features = ["server", "compression-brotli"] }

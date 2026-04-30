@@ -32,7 +32,7 @@ impl Db {
         page_size: i32,
         order_by: RewardCampaignsOrderBy,
         order_direction_asc: bool,
-        filters: CampaignFilters,
+        filters: &CampaignFilters,
     ) -> anyhow::Result<PaginatedData<Campaign>> {
         let mut where_clause: String = "c.valid = TRUE AND c.points = FALSE".into();
 
