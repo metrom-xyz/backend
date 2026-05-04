@@ -228,20 +228,33 @@ impl Db {
                         JOIN campaign_targets ct ON d.chain_type = ct.chain_type
                             AND d.chain_id = ct.chain_id
                             AND d.campaign_id = ct.campaign_id
-                    WHERE ct.group_key = c.group_key
+                        JOIN campaigns cmp ON cmp.chain_type = d.chain_type
+                            AND cmp.chain_id = d.chain_id
+                            AND cmp.id = d.campaign_id
+                            AND cmp.points = FALSE
+                    WHERE ct.chain_type = c.chain_type
+                        AND ct.chain_id = c.chain_id
+                        AND ct.group_key = c.group_key
                     GROUP BY
                         d.chain_type,
                         d.chain_id,
                         d.asset
                 ) d ON TRUE
                 LEFT JOIN LATERAL (
-                    SELECT usd_price
+                    SELECT dup.usd_price
                     FROM distributable_usd_prices dup
-                    WHERE c.chain_type = dup.chain_type
-                        AND c.chain_id = dup.chain_id
-                        AND c.id = dup.campaign_id
-                        AND d.asset = dup.asset
-                    ORDER BY inserted_at DESC
+                        JOIN campaign_targets ct ON dup.chain_type = ct.chain_type
+                            AND dup.chain_id = ct.chain_id
+                            AND dup.campaign_id = ct.campaign_id
+                        JOIN campaigns cmp ON cmp.chain_type = dup.chain_type
+                            AND cmp.chain_id = dup.chain_id
+                            AND cmp.id = dup.campaign_id
+                            AND cmp.points = FALSE
+                    WHERE ct.chain_type = c.chain_type
+                        AND ct.chain_id = c.chain_id
+                        AND ct.group_key = c.group_key
+                        AND dup.asset = d.asset
+                    ORDER BY dup.inserted_at DESC
                     LIMIT 1
                 ) ldup ON TRUE"
         );

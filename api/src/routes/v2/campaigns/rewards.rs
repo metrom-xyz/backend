@@ -198,7 +198,7 @@ pub async fn get_reward_campaigns(
     let mut campaigns = vec![unwrap_or_api_error!(
         campaigns_from_db,
         StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not read reward campaigns from the database"
+        "Could not read campaigns from the database"
     )];
     if let Some(turtle) = turtle_opportunities {
         campaigns.push(turtle);
