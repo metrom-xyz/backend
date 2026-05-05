@@ -407,11 +407,14 @@ impl Db {
 
         let query = if aggregate {
             "WITH group_key_of_campaign AS (
-                SELECT group_key
-                FROM campaign_targets
-                WHERE chain_type = $1
-                    AND chain_id = $2
-                    AND campaign_id = $3
+                SELECT t.group_key, c.points
+                FROM campaign_targets t
+                    JOIN campaigns c ON c.chain_type = t.chain_type
+                        AND c.chain_id = t.chain_id
+                        AND c.id = t.campaign_id
+                WHERE t.chain_type = $1
+                    AND t.chain_id = $2
+                    AND t.campaign_id = $3
             ),
             grouped_campaign AS (
                 SELECT
@@ -426,6 +429,7 @@ impl Db {
                     MIN(c.snapshotted_at) AS snapshotted_at,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.apr) FILTER (WHERE c.\"to\" >= NOW()) END AS apr,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.daily_usd_rewards) FILTER (WHERE c.\"to\" >= NOW()) END AS daily_usd_rewards,
+                    CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE SUM(lad.daily_points_per_1k) FILTER (WHERE c.\"to\" >= NOW()) END AS daily_points_per_1k,
                     CASE WHEN MAX(c.\"to\") < NOW() THEN NULL ELSE lutpg.usd_tvl END AS usd_tvl,
                     COUNT(DISTINCT c.id) FILTER (WHERE c.\"to\" >= NOW()) AS opportunities_amount,
                     BOOL_OR(s.body->'distribution'->>'type' = 'kpi') FILTER (WHERE c.\"to\" >= NOW()) AS has_kpi
@@ -434,6 +438,7 @@ impl Db {
                         AND c.chain_id = t.chain_id
                         AND c.id = t.campaign_id
                     JOIN group_key_of_campaign gkoc ON t.group_key = gkoc.group_key
+                        AND c.points = gkoc.points
                     LEFT JOIN specifications s ON s.chain_type = c.chain_type
                         AND s.chain_id = c.chain_id
                         AND s.campaign_id = c.id
@@ -471,7 +476,7 @@ impl Db {
                 c.daily_usd_rewards,
                 c.opportunities_amount,
                 c.has_kpi,
-                NULL::DOUBLE PRECISION AS daily_points_per_1k,
+                c.daily_points_per_1k,
                 NULL::DOUBLE PRECISION AS kpi_measurement,
                 NULL::INT AS distinct_accounts_with_claims,
                 NULL::JSONB AS specification
@@ -487,20 +492,33 @@ impl Db {
                         JOIN campaign_targets ct ON d.chain_type = ct.chain_type
                             AND d.chain_id = ct.chain_id
                             AND d.campaign_id = ct.campaign_id
-                    WHERE ct.group_key = c.group_key
+                        JOIN campaigns cmp ON cmp.chain_type = d.chain_type
+                            AND cmp.chain_id = d.chain_id
+                            AND cmp.id = d.campaign_id
+                        JOIN group_key_of_campaign gkoc ON cmp.points = gkoc.points
+                    WHERE ct.chain_type = c.chain_type
+                        AND ct.chain_id = c.chain_id
+                        AND ct.group_key = c.group_key
                     GROUP BY
                         d.chain_type,
                         d.chain_id,
                         d.asset
                 ) d ON TRUE
                 LEFT JOIN LATERAL (
-                    SELECT usd_price
+                    SELECT dup.usd_price
                     FROM distributable_usd_prices dup
-                    WHERE c.chain_type = dup.chain_type
-                        AND c.chain_id = dup.chain_id
-                        AND c.id = dup.campaign_id
-                        AND d.asset = dup.asset
-                    ORDER BY inserted_at DESC
+                        JOIN campaign_targets ct ON dup.chain_type = ct.chain_type
+                            AND dup.chain_id = ct.chain_id
+                            AND dup.campaign_id = ct.campaign_id
+                        JOIN campaigns cmp ON cmp.chain_type = dup.chain_type
+                            AND cmp.chain_id = dup.chain_id
+                            AND cmp.id = dup.campaign_id
+                        JOIN group_key_of_campaign gkoc ON cmp.points = gkoc.points
+                    WHERE ct.chain_type = c.chain_type
+                        AND ct.chain_id = c.chain_id
+                        AND ct.group_key = c.group_key
+                        AND dup.asset = d.asset
+                    ORDER BY dup.inserted_at DESC
                     LIMIT 1
                 ) ldup ON TRUE"
         } else {
@@ -520,12 +538,12 @@ impl Db {
                 ldup.usd_price AS distributable_usd_price,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
+                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_points_per_1k END AS daily_points_per_1k,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lutpg.usd_tvl END AS usd_tvl,
                 s.body AS specification,
                 dawc.count AS distinct_accounts_with_claims,
                 NULL::BIGINT AS opportunities_amount,
                 NULL::BOOL AS has_kpi,
-                NULL::DOUBLE PRECISION AS daily_points_per_1k,
                 NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
