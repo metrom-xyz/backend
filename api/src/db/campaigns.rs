@@ -541,7 +541,7 @@ impl Db {
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_points_per_1k END AS daily_points_per_1k,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lutpg.usd_tvl END AS usd_tvl,
                 s.body AS specification,
-                kpi.percentage AS kpi_measurement
+                kpi.percentage AS kpi_measurement,
                 dawc.count AS distinct_accounts_with_claims,
                 NULL::BIGINT AS opportunities_amount,
                 NULL::BOOL AS has_kpi
