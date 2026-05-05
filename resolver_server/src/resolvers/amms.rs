@@ -373,6 +373,12 @@ impl AmmResolver {
                         .or_default()
                         .insert(address, liquidity);
                 } else {
+                    // still set a default value for these addresses
+                    resolved
+                        .entry(pool_id)
+                        .or_default()
+                        .insert(address, U256::ZERO);
+
                     unresolved_addresses
                         .entry(pool_id)
                         .or_default()
