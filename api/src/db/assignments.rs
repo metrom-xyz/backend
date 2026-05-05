@@ -87,7 +87,7 @@ impl Db {
                 "SELECT
                     c.updated_at,
                     c.snapshotted_at,
-                    BOOL_OR(d.asset = '\\x0000000000000000000000000000000000000000'::BYTEA) AS points
+                    c.points
                 FROM campaigns c
                     JOIN distributables d
                         ON c.chain_type = d.chain_type
