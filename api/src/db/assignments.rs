@@ -233,7 +233,7 @@ impl Db {
                         WHERE chain_type = $1
                             AND chain_id = $2
                             AND campaign_id = $3
-                            AND asset = '\\x0000000000000000000000000000000000000000'::BYTEA
+                            AND asset IS NULL
                             AND account != '\\x0000000000000000000000000000000000000000'::BYTEA
                             AND account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                     ),
@@ -247,7 +247,7 @@ impl Db {
                         WHERE a.chain_type = $1
                             AND a.chain_id = $2
                             AND a.campaign_id = $3
-                            AND asset = '\\x0000000000000000000000000000000000000000'::BYTEA
+                            AND asset IS NULL
                             AND a.account != '\\x0000000000000000000000000000000000000000'::BYTEA
                             AND a.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                     )
