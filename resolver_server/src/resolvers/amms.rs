@@ -399,14 +399,19 @@ impl AmmResolver {
 
         let mut resolved = HashMap::new();
         while let Some(result) = futures.next().await {
-            if let Ok((pool_id, liquidities_by_owner)) = result {
-                for (address, liquidity) in &liquidities_by_owner {
-                    self.liquidities_by_addresses_cache
-                        .insert((pool_id, *address), *liquidity)
-                        .await;
-                }
+            match result {
+                Ok((pool_id, liquidities_by_owner)) => {
+                    for (address, liquidity) in &liquidities_by_owner {
+                        self.liquidities_by_addresses_cache
+                            .insert((pool_id, *address), *liquidity)
+                            .await;
+                    }
 
-                resolved.insert(pool_id, liquidities_by_owner);
+                    resolved.insert(pool_id, liquidities_by_owner);
+                }
+                Err(err) => {
+                    tracing::error!("Error while fetching liquidities by owners: {err:?}");
+                }
             }
         }
 
