@@ -84,19 +84,11 @@ impl Db {
             .get()
             .await?
             .query_opt(
-                "SELECT
-                    c.updated_at,
-                    c.snapshotted_at,
-                    c.points
+                "SELECT c.updated_at, c.snapshotted_at, c.points
                 FROM campaigns c
-                    JOIN distributables d
-                        ON c.chain_type = d.chain_type
-                        AND c.chain_id = d.chain_id
-                        AND c.id = d.campaign_id
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
-                    AND c.id = $3
-                GROUP BY c.updated_at, c.snapshotted_at",
+                    AND c.id = $3",
                 &[&chain_type, &chain_id, &campaign_id],
             )
             .await?;
