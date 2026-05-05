@@ -412,7 +412,12 @@ impl AmmResolver {
                             .await;
                     }
 
-                    resolved.insert(pool_id, liquidities_by_owner);
+                    for (owner, liquidity) in liquidities_by_owner {
+                        resolved
+                            .entry(pool_id)
+                            .or_default()
+                            .insert(owner, liquidity);
+                    }
                 }
                 Err(err) => {
                     tracing::error!("Error while fetching liquidities by owners: {err:?}");
