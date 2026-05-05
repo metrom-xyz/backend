@@ -79,7 +79,7 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                 .specification
                 .and_then(|specification| specification.distribution)
             {
-                Some(fixed.apr)
+                Some(fixed.apr * 100.0)
             } else {
                 campaign_apr_data.apr
             };
