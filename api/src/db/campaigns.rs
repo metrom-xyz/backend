@@ -541,10 +541,10 @@ impl Db {
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_points_per_1k END AS daily_points_per_1k,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lutpg.usd_tvl END AS usd_tvl,
                 s.body AS specification,
+                kpi.percentage AS kpi_measurement
                 dawc.count AS distinct_accounts_with_claims,
                 NULL::BIGINT AS opportunities_amount,
-                NULL::BOOL AS has_kpi,
-                NULL::DOUBLE PRECISION AS kpi_measurement
+                NULL::BOOL AS has_kpi
             FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id
@@ -555,12 +555,21 @@ impl Db {
                 LEFT JOIN specifications s ON s.chain_type = c.chain_type
                     AND s.chain_id = c.chain_id
                     AND s.campaign_id = c.id
+                LEFT JOIN (
+                    SELECT
+                        AVG(LEAST(km.percentage, 1)) AS percentage
+                    FROM kpi_measurements km
+                    WHERE km.chain_type = $1
+                        AND km.chain_id = $2
+                        AND km.campaign_id = $3
+                    GROUP BY km.campaign_id
+                ) kpi ON TRUE
                 LEFT JOIN latest_api_datas lad ON lad.chain_type = c.chain_type
                     AND lad.chain_id = c.chain_id
                     AND lad.campaign_id = c.id
                 LEFT JOIN latest_usd_tvl_per_group lutpg ON lutpg.chain_type = t.chain_type
-                        AND lutpg.chain_id = t.chain_id
-                        AND lutpg.group_key = t.group_key
+                    AND lutpg.chain_id = t.chain_id
+                    AND lutpg.group_key = t.group_key
                 LEFT JOIN LATERAL (
                     SELECT usd_price
                     FROM distributable_usd_prices dup
