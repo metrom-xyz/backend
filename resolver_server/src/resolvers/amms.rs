@@ -403,7 +403,6 @@ impl AmmResolver {
             })
             .collect();
 
-        let mut resolved = HashMap::new();
         while let Some(result) = futures.next().await {
             match result {
                 Ok((pool_id, liquidities_by_owner)) => {
