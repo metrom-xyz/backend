@@ -71,6 +71,12 @@ pub struct OdysseyTarget {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Erc4626VaultTarget {
+    pub brand: String,
+    pub vault: Address,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum CampaignTarget {
     Empty(EmptyTarget),
@@ -83,6 +89,7 @@ pub enum CampaignTarget {
     AaveV3NetSupply(AaveV3NetSupplyTarget),
     HoldFungibleAsset(HoldFungibleAssetTarget),
     Odyssey(OdysseyTarget),
+    Erc4626Vault(Erc4626VaultTarget),
 }
 
 impl CampaignTarget {
@@ -97,7 +104,8 @@ impl CampaignTarget {
             | Self::AaveV3Borrow(_)
             | Self::AaveV3NetSupply(_)
             | Self::HoldFungibleAsset(_)
-            | Self::Odyssey(_) => self.clone(),
+            | Self::Odyssey(_)
+            | Self::Erc4626Vault(_) => self.clone(),
 
             // group keys != target
             Self::AmmPoolLiquidity(target) => {
@@ -124,4 +132,5 @@ impl_from_to_sql_serde!(AaveV3BaseTarget);
 impl_from_to_sql_serde!(AaveV3SupplyTarget);
 impl_from_to_sql_serde!(AaveV3BorrowTarget);
 impl_from_to_sql_serde!(HoldFungibleAssetTarget);
+impl_from_to_sql_serde!(Erc4626VaultTarget);
 impl_from_to_sql_serde!(CampaignTarget);

@@ -7,10 +7,10 @@ use metrom_data_sources::registry::{DataSourceConfig, DexDataSourceConfig};
 use serde::Deserialize;
 
 use crate::resolvers::{
-    aave_v3::AaveV3Resolver, amms::AmmResolver, apr_data::AprDataResolver,
-    coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, gmx_v1::GmxV1Resolver,
-    liquity_v2::LiquityV2Resolver, multisigs::MultisigsResolver, odyssey::OdysseyResolver,
-    prices::PricesResolver, tokens::TokensResolver,
+    aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
+    apr_data::AprDataResolver, coingecko::CoingeckoResolver, defillama::DefiLlamaResolver,
+    erc4626_vaults::Erc4626VaultsResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver,
+    odyssey::OdysseyResolver, prices::PricesResolver, tokens::TokensResolver,
 };
 
 #[derive(Deserialize)]
@@ -41,6 +41,7 @@ pub struct CachingConfig {
     pub aave_v3_usd_net_supplies_cache_duration_seconds: u64,
     pub token_usd_price_and_total_supply_cache_ttl: u64,
     pub odyssey_strategy_assets_cache_ttl: u64,
+    pub erc4626_vaults_cache_ttl: u64,
 }
 
 #[derive(Deserialize)]
@@ -52,6 +53,7 @@ pub struct DataSourcesConfig {
     pub fungible_assets: Option<DataSourceConfig>,
     pub multisigs: Option<Vec<DataSourceConfig>>,
     pub odysseys: HashMap<String, DataSourceConfig>,
+    pub erc4626_vaults: HashMap<String, DataSourceConfig>,
 }
 
 #[derive(Deserialize)]
@@ -84,9 +86,10 @@ pub struct Resolvers {
     pub gmx_v1: GmxV1Resolver,
     pub aave_v3: AaveV3Resolver,
     pub tokens: TokensResolver,
-    pub multisigs: MultisigsResolver,
+    pub addresses: AddressesResolver,
     pub odyssey: OdysseyResolver,
     pub apr_data: AprDataResolver,
+    pub erc4626_vaults: Erc4626VaultsResolver,
 }
 
 pub struct ChainCallContext {

@@ -16,8 +16,11 @@ use tokio::task::JoinSet;
 use warp::Filter;
 
 use crate::{
-    resolvers::{blocks::BlocksResolver, tokens::TokensResolver},
-    routes::tokens::{FetchTokensMetadataQuery, FetchWhitelistedTokenRatesQuery},
+    resolvers::{addresses::AddressesResolver, blocks::BlocksResolver, tokens::TokensResolver},
+    routes::{
+        addresses::FetchIsContractBatchQuery,
+        tokens::{FetchTokensMetadataQuery, FetchWhitelistedTokenRatesQuery},
+    },
     tx_manager::TransactionsManager,
     types::{
         config::Config,
@@ -86,6 +89,11 @@ pub async fn start() {
                         rpc_client.clone(),
                         chain_config.max_rps,
                     ),
+                    addresses: AddressesResolver::new(
+                        chain_id,
+                        rpc_client.clone(),
+                        chain_config.max_rps,
+                    ),
                 },
                 rpc_client,
                 metrom,
@@ -118,6 +126,13 @@ pub async fn start() {
         .and(warp::path!("tokens" / "metadata"))
         .and(warp::query::<FetchTokensMetadataQuery>())
         .and_then(routes::tokens::fetch_metadata);
+
+    let is_contract_batch = v1_filter
+        .clone()
+        .and(warp::get())
+        .and(warp::path!("addresses" / "is-contract"))
+        .and(warp::query::<FetchIsContractBatchQuery>())
+        .and_then(routes::addresses::fetch_is_contract_batch);
 
     let whitelisted_token_rates = v1_filter
         .clone()
@@ -153,6 +168,7 @@ pub async fn start() {
             latest_safe_block
                 .or(block_at_timestamp)
                 .or(tokens_metadata)
+                .or(is_contract_batch)
                 .or(whitelisted_token_rates)
                 .or(update_whitelisted_token_rates)
                 .or(distribute_rewards)

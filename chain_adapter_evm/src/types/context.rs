@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
-    resolvers::{blocks::BlocksResolver, tokens::TokensResolver},
+    resolvers::{addresses::AddressesResolver, blocks::BlocksResolver, tokens::TokensResolver},
     tx_manager::TransactionsManager,
     types::contracts::{MetromClient, Multicall3Client},
 };
@@ -9,6 +9,7 @@ use crate::{
 pub struct Resolvers {
     pub tokens: TokensResolver,
     pub blocks: BlocksResolver,
+    pub addresses: AddressesResolver,
 }
 
 pub struct ChainContext {

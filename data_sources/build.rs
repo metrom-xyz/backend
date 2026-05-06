@@ -51,10 +51,6 @@ fn main() {
         .from_sdl_file("gql-schemas/amms/swaps.graphql")
         .unwrap();
 
-    cynic_codegen::register_schema("aptos-indexer-api")
-        .from_sdl_file("gql-schemas/aptos-indexer-api.graphql")
-        .unwrap();
-
     cynic_codegen::register_schema("ichi-alm-subgraph")
         .from_sdl_file("gql-schemas/alms/ichi.graphql")
         .unwrap();

@@ -23,9 +23,10 @@ use warp::Filter;
 use crate::{
     db::Db,
     resolvers::{
-        aave_v3::AaveV3Resolver, amms::AmmResolver, apr_data::AprDataResolver,
-        coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, multisigs::MultisigsResolver,
-        odyssey::OdysseyResolver, prices::PricesResolver, tokens::TokensResolver,
+        aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
+        apr_data::AprDataResolver, coingecko::CoingeckoResolver, defillama::DefiLlamaResolver,
+        erc4626_vaults::Erc4626VaultsResolver, odyssey::OdysseyResolver, prices::PricesResolver,
+        tokens::TokensResolver,
     },
     types::{CallContext, ChainCallContext, Config, Resolvers},
 };
@@ -62,6 +63,8 @@ pub async fn start() {
         Duration::from_secs(config.caching.token_usd_price_and_total_supply_cache_ttl);
     let odyssey_strategy_assets_cache_ttl =
         Duration::from_secs(config.caching.odyssey_strategy_assets_cache_ttl);
+    let erc4626_vaults_cache_ttl =
+        Duration::from_secs(config.caching.erc4626_vaults_cache_ttl);
 
     let coingecko_client = CoingeckoClient::new(config.coingecko_api_key)
         .expect("Could not instantiate Coingecko client");
@@ -125,6 +128,12 @@ pub async fn start() {
                 }
             }
 
+            for (brand, source) in chain_config.data_sources.erc4626_vaults {
+                data_sources_builder
+                    .with_erc4626_vault(chain_type, chain_id, brand, source)
+                    .expect("Could not add ERC-4626 vault data source");
+            }
+
             for (brand, source) in chain_config.data_sources.odysseys {
                 data_sources_builder
                     .with_odyssey(chain_type, chain_id, brand, source)
@@ -182,8 +191,15 @@ pub async fn start() {
                 data_sources.clone(),
             );
 
-            let multisigs_resolver =
-                MultisigsResolver::new(chain_type, chain_id, db.clone(), data_sources.clone());
+            let addresses_resolver =
+                AddressesResolver::new(chain_type, chain_id, db.clone(), data_sources.clone());
+
+            let erc4626_vaults_resolver = Erc4626VaultsResolver::new(
+                chain_type,
+                chain_id,
+                erc4626_vaults_cache_ttl,
+                data_sources.clone(),
+            );
 
             let odyssey_resolver = OdysseyResolver::new(
                 chain_type,
@@ -215,9 +231,10 @@ pub async fn start() {
                         gmx_v1: gmx_v1_resolver,
                         aave_v3: aave_v3_resolver,
                         tokens: tokens_resolver,
-                        multisigs: multisigs_resolver,
+                        addresses: addresses_resolver,
                         odyssey: odyssey_resolver,
                         apr_data: apr_data_resolver,
+                        erc4626_vaults: erc4626_vaults_resolver,
                     },
                 },
             );
@@ -367,13 +384,38 @@ pub async fn start() {
         .and(warp::path!("blocks" / ChainType / i32 / i64))
         .and_then(routes::blocks::resolve_at);
 
-    let multisigs_resolver = v1_resolvers_filter
+    let address_classifications_resolver = v1_resolvers_filter
         .clone()
         .and(warp::post())
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("multisigs"))
+        .and(warp::path!("address-classifications"))
         .and(warp::body::json())
-        .and_then(routes::multisigs::resolve);
+        .and_then(routes::address_classifications::resolve);
+
+    let v1_erc4626_resolvers_filter =
+        v1_resolvers_filter.clone().and(warp::path("erc4626-vaults"));
+
+    let erc4626_brands_resolver = v1_erc4626_resolvers_filter
+        .clone()
+        .and(warp::get())
+        .and(warp::path!(ChainType / i32 / "brands"))
+        .and_then(routes::erc4626_vaults::resolve_brands);
+
+    let erc4626_vaults_resolver_route = v1_erc4626_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("vaults"))
+        .and(warp::body::json())
+        .and_then(routes::erc4626_vaults::resolve_vaults);
+
+    let erc4626_vault_resolver = v1_erc4626_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("vault"))
+        .and(warp::body::json())
+        .and_then(routes::erc4626_vaults::resolve_vault);
 
     let odyssey_strategy_assets_resolver = v1_resolvers_filter
         .clone()
@@ -409,7 +451,10 @@ pub async fn start() {
             .or(aave_v3_usd_net_supplies_resolver)
             .or(latest_safe_blocks_resolver)
             .or(blocks_at_timestamp_resolver)
-            .or(multisigs_resolver)
+            .or(address_classifications_resolver)
+            .or(erc4626_brands_resolver)
+            .or(erc4626_vaults_resolver_route)
+            .or(erc4626_vault_resolver)
             .or(odyssey_strategy_assets_resolver)
             .or(apr_data_resolver)
             .recover(handle_rejection)

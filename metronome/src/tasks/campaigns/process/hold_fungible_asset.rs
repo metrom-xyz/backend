@@ -1,11 +1,10 @@
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 use alloy::{hex::ToHexExt, primitives::U256};
 use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
-        address::Address,
         campaign_target::{CampaignTarget, HoldFungibleAssetTarget},
         chain_type::ChainType,
         positions::{BaseWeightedPosition, BaseWeightedPositions},
@@ -15,6 +14,7 @@ use metrom_commons::{
 use crate::{
     tasks::campaigns::process::{
         ProcessedWhitelistAndBlacklist, enforce_data_source_ready, process_whitelist_and_blacklist,
+        retain_eoas_and_multisigs,
     },
     types::campaigns::{
         Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod,
@@ -26,8 +26,6 @@ use crate::{
 use crate::db::Db;
 
 use super::distributor::Distributor;
-
-const ACCOUNTS_CHUNK_SIZE: usize = 200;
 
 impl DistributablePosition<HoldFungibleAssetTarget, 1> for BaseWeightedPosition {
     fn weights(
@@ -94,42 +92,28 @@ impl CampaignProcessor for HoldFungibleAssetTarget {
             campaign.updated_at = Some(campaign.from);
         };
 
-        let mut holders = data_source.fetch_current_positions(self.asset).await?;
+        let block_number = resolver_client
+            .resolve_block_at(chain_type, chain_id, distribution_period.to)
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not resolve block at {} for chain with type {chain_type} and id {chain_id}",
+                    distribution_period.to
+                )
+            })?
+            .number;
 
-        let mut contracts = vec![];
-        for (account, position) in &holders {
-            if position.is_contract {
-                contracts.push(*account);
-            }
-        }
+        let mut holders = data_source
+            .fetch_positions(self.asset, block_number)
+            .await?;
 
-        let chunks: Vec<HashSet<Address>> = contracts
-            .chunks(ACCOUNTS_CHUNK_SIZE)
-            .map(|contracts| contracts.iter().cloned().collect())
-            .collect();
-        for chunk in chunks {
-            let resolved = resolver_client
-                .resolve_multisigs_in_chain(chain_type, chain_id, chunk)
-                .await
-                .context("Could not resolve chunked multisigs status")?;
-
-            // if the contract is not a multisig, we remove it from the holders list
-            for (contract, multisig) in resolved {
-                if !multisig {
-                    holders.remove(&contract);
-                }
-            }
-        }
+        retain_eoas_and_multisigs(&mut holders, resolver_client.as_ref(), chain_type, chain_id)
+            .await?;
 
         let positions: BaseWeightedPositions = holders
             .into_iter()
-            .map(|(account, position)| {
-                BaseWeightedPosition::new_non_negative(
-                    account.into(),
-                    account,
-                    position.balance,
-                    None,
-                )
+            .map(|(account, balance)| {
+                BaseWeightedPosition::new_non_negative(account.into(), account, balance, None)
             })
             .collect::<Vec<BaseWeightedPosition>>()
             .into();

@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fmt::Display, sync::LazyLock};
+use std::{collections::HashMap, fmt::Display, sync::Arc, sync::LazyLock};
 
 use metrom_commons::{
     db::DbConnectError,
@@ -19,8 +19,9 @@ use crate::{
         metrom::MetromAptosIndexerClient,
         thala::{ThalaAptosIndexerClient, ThalaPriceableAptosIndexerClient},
     },
-    blockscout::BlockscoutApiClient,
     clients::gql::GqlClientError,
+    covalent::CovalentApiClient,
+    erc4626::yearn::YearnApiClient,
     gql::{
         aave_v3::AaveV3SubgraphClient,
         alms::{ichi::IchiSubgraphClient, steer::SteerSubgraphClient},
@@ -45,7 +46,6 @@ use crate::{
             uniswap_v4::{UniswapV4PriceableSubgraphClient, UniswapV4SubgraphClient},
             velodrome::{VelodromePriceableSubgraphClient, VelodromeSubgraphClient},
         },
-        aptos_indexer_api::AptosIndexerApiClient,
         gmx_v1::GmxV1SubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
         metrom::MetromSubgraphClient,
@@ -62,6 +62,7 @@ use crate::{
             mixed_liquidity::MixedLiquidityProcessableAmmDataSource, ticks::TicksAmmDataSource,
         },
         bridge::BridgeDataSource,
+        erc4626_vault::Erc4626VaultDataSource,
         fungible_assets::FungibleAssetsDataSource,
         gmx_v1::GmxV1DataSource,
         liquity_v2::LiquityV2DataSource,
@@ -160,6 +161,8 @@ pub enum DataSourcesRegistryBuilderError {
     Unsupported,
     #[error("Missing API key")]
     MissingApiKey,
+    #[error("Fungible assets data source must be configured before this one")]
+    MissingFungibleAssets,
     #[error("Could not build GQL client")]
     GqlClient(#[from] GqlClientError),
     #[error("Could not build Reqwest client")]
@@ -193,7 +196,8 @@ pub struct DataSourcesRegistryBuilder {
     gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
     aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
     bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
-    fungible_assets: ByChainTypeAndId<Box<dyn FungibleAssetsDataSource>>,
+    fungible_assets: ByChainTypeAndId<Arc<dyn FungibleAssetsDataSource>>,
+    erc4626_vaults: ByChainTypeAndId<HashMap<String, Box<dyn Erc4626VaultDataSource>>>,
     odysseys: ByChainTypeAndId<HashMap<String, Box<dyn OdysseyDataSource>>>,
     multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
 }
@@ -747,24 +751,55 @@ impl DataSourcesRegistryBuilder {
         chain_id: i32,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
-        let data_source: Box<dyn FungibleAssetsDataSource> = match source {
-            DataSourceConfig::Api { url, api_key } => match chain_type {
-                ChainType::Evm => Box::new(BlockscoutApiClient::new(url, api_key)?),
-                ChainType::Aptos => Box::new(AptosIndexerApiClient::new(
+        let data_source: Arc<dyn FungibleAssetsDataSource> = match (chain_type, source) {
+            (ChainType::Evm, DataSourceConfig::Api { url, api_key }) => Arc::new(
+                CovalentApiClient::new(
+                    chain_id,
                     url,
                     api_key.ok_or(DataSourcesRegistryBuilderError::MissingApiKey)?,
-                )?),
-                ChainType::Solana => return Err(DataSourcesRegistryBuilderError::Unsupported),
-            },
-            DataSourceConfig::Db { .. } => {
-                return Err(DataSourcesRegistryBuilderError::Unsupported);
-            }
+                )?,
+            ),
+            _ => return Err(DataSourcesRegistryBuilderError::Unsupported),
         };
 
         self.fungible_assets
             .entry(chain_type)
             .or_default()
             .insert(chain_id, data_source);
+
+        Ok(())
+    }
+
+    pub fn with_erc4626_vault(
+        &mut self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: String,
+        source: DataSourceConfig,
+    ) -> Result<(), DataSourcesRegistryBuilderError> {
+        // Vault shares are ERC-20s, so the data source for fungible assets on
+        // this chain is the canonical at-block share-supply oracle. The
+        // builder requires `with_fungible_assets` to have been called first.
+        let fungible_assets = self
+            .fungible_assets
+            .get(&chain_type)
+            .and_then(|by_chain_id| by_chain_id.get(&chain_id))
+            .cloned()
+            .ok_or(DataSourcesRegistryBuilderError::MissingFungibleAssets)?;
+
+        let client: Box<dyn Erc4626VaultDataSource> = match (brand.as_str(), source) {
+            ("yearn", DataSourceConfig::Api { url, .. }) => {
+                Box::new(YearnApiClient::new(chain_id, url, fungible_assets)?)
+            }
+            _ => return Err(DataSourcesRegistryBuilderError::Unsupported),
+        };
+
+        self.erc4626_vaults
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default()
+            .insert(brand, client);
 
         Ok(())
     }
@@ -829,6 +864,7 @@ impl DataSourcesRegistryBuilder {
             aave_v3s: self.aave_v3s,
             bridges: self.bridges,
             fungible_assets: self.fungible_assets,
+            erc4626_vaults: self.erc4626_vaults,
             multisigs: self.multisigs,
             odysseys: self.odysseys,
         }
@@ -874,6 +910,8 @@ pub enum DataSourcesRegistryError {
     Bridge(String),
     #[error("No fungible asset data source is in the registry")]
     FungibleAsset,
+    #[error("No {0} ERC-4626 vault data source is in the registry")]
+    Erc4626Vault(String),
     #[error("No {0} Odyssey data source is in the registry")]
     Odyssey(String),
 }
@@ -885,7 +923,8 @@ pub struct DataSourcesRegistry {
     pub gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
     pub aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
     pub bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
-    pub fungible_assets: ByChainTypeAndId<Box<dyn FungibleAssetsDataSource>>,
+    pub fungible_assets: ByChainTypeAndId<Arc<dyn FungibleAssetsDataSource>>,
+    pub erc4626_vaults: ByChainTypeAndId<HashMap<String, Box<dyn Erc4626VaultDataSource>>>,
     pub multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
     pub odysseys: ByChainTypeAndId<HashMap<String, Box<dyn OdysseyDataSource>>>,
 }
@@ -899,7 +938,8 @@ impl DataSourcesRegistry {
         gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
         aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
         bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
-        fungible_assets: ByChainTypeAndId<Box<dyn FungibleAssetsDataSource>>,
+        fungible_assets: ByChainTypeAndId<Arc<dyn FungibleAssetsDataSource>>,
+        erc4626_vaults: ByChainTypeAndId<HashMap<String, Box<dyn Erc4626VaultDataSource>>>,
         multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
         odysseys: ByChainTypeAndId<HashMap<String, Box<dyn OdysseyDataSource>>>,
     ) -> Self {
@@ -911,6 +951,7 @@ impl DataSourcesRegistry {
             aave_v3s,
             bridges,
             fungible_assets,
+            erc4626_vaults,
             multisigs,
             odysseys,
         }
@@ -1274,6 +1315,38 @@ impl DataSourcesRegistry {
             .ok_or(DataSourcesRegistryError::FungibleAsset)?
             .get(&chain_id)
             .ok_or(DataSourcesRegistryError::FungibleAsset)?
+            .as_ref())
+    }
+
+    pub fn erc4626_vaults(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> impl Iterator<Item = (&String, &Box<dyn Erc4626VaultDataSource>)> {
+        static EMPTY: LazyLock<HashMap<String, Box<dyn Erc4626VaultDataSource>>> =
+            LazyLock::new(HashMap::new);
+
+        self.erc4626_vaults
+            .get(&chain_type)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .unwrap_or(&*EMPTY)
+            .iter()
+    }
+
+    pub fn try_get_erc4626_vault(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: &String,
+    ) -> Result<&dyn Erc4626VaultDataSource, DataSourcesRegistryError> {
+        Ok(self
+            .erc4626_vaults
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::Erc4626Vault(brand.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::Erc4626Vault(brand.clone()))?
+            .get(brand)
+            .ok_or(DataSourcesRegistryError::Erc4626Vault(brand.clone()))?
             .as_ref())
     }
 

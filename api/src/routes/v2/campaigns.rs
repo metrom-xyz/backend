@@ -113,6 +113,13 @@ pub enum ProcessedCampaignTargetPayload {
         asset: TokenWithAddress,
     },
     #[serde(rename_all = "camelCase")]
+    Erc4626Vault {
+        /// The targeted brand (e.g. "yearn")
+        brand: String,
+        /// The targeted vault (an ERC-20 share token resolved with metadata)
+        vault: TokenWithAddress,
+    },
+    #[serde(rename_all = "camelCase")]
     ChateauNetMint {
         /// The targeted brand
         brand: String,
@@ -505,6 +512,10 @@ pub async fn process_campaigns(
                     nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
                         .insert(target.asset);
                 }
+                CampaignTarget::Erc4626Vault(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.vault);
+                }
             },
             ExtendedCampaignTarget::AmmPoolNetSwapVolume {
                 pool_id,
@@ -733,6 +744,10 @@ fn process_target(
                 brand: target.brand,
                 strategy_id: target.strategy_id,
                 asset: resolve_token_with_address(tokens, chain_type, chain_id, target.asset)?,
+            },
+            CampaignTarget::Erc4626Vault(target) => ProcessedCampaignTargetPayload::Erc4626Vault {
+                brand: target.brand,
+                vault: resolve_token_with_address(tokens, chain_type, chain_id, target.vault)?,
             },
         },
         ExtendedCampaignTarget::AmmPoolNetSwapVolume {

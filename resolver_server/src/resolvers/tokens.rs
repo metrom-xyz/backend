@@ -204,11 +204,20 @@ impl TokensResolver {
             self.chain_id
         );
 
+        let block_number = unwrap_or_api_error!(
+            chain_adapter_client.fetch_latest_safe_block().await,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not fetch latest safe block from chain adapter for chain with type {} and id {}",
+            self.chain_type,
+            self.chain_id
+        )
+        .number;
+
         let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
         for unresolved_address in unresolved_addresses.clone() {
             futures.push(
                 data_source
-                    .fetch_total_supply(unresolved_address)
+                    .fetch_total_supply(unresolved_address, block_number)
                     .map_ok(move |supply| (unresolved_address, supply)),
             );
         }

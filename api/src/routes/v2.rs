@@ -4,6 +4,7 @@ pub mod amm_pools;
 pub mod campaigns;
 pub mod claims;
 pub mod data_hashes;
+pub mod erc4626_vaults;
 pub mod fee_tokens;
 pub mod fungible_assets;
 pub mod gmx_v1;
@@ -50,6 +51,9 @@ use crate::types::call_context::CallContext;
     fungible_assets::get_fungible_asset_data,
     projects::get_projects,
     odyssey::get_assets,
+    erc4626_vaults::get_protocols,
+    erc4626_vaults::get_vaults,
+    erc4626_vaults::get_vault,
 ))]
 pub struct ApiDoc;
 
@@ -247,6 +251,28 @@ pub fn get_routes(
         .and_then(odyssey::get_assets)
         .boxed();
 
+    let get_erc4626_protocols = v2_filter
+        .clone()
+        .and(warp::path!("erc4626-protocols" / ChainType / i32))
+        .and_then(erc4626_vaults::get_protocols)
+        .boxed();
+
+    let get_erc4626_vaults = v2_filter
+        .clone()
+        .and(warp::path!(
+            "erc4626-protocols" / ChainType / i32 / String / "vaults"
+        ))
+        .and_then(erc4626_vaults::get_vaults)
+        .boxed();
+
+    let get_erc4626_vault = v2_filter
+        .clone()
+        .and(warp::path!(
+            "erc4626-protocols" / ChainType / i32 / String / "vaults" / Address
+        ))
+        .and_then(erc4626_vaults::get_vault)
+        .boxed();
+
     get_reward_campaigns
         .or(get_point_campaigns)
         .or(get_reward_campaign_items)
@@ -272,5 +298,8 @@ pub fn get_routes(
         .or(get_fungible_assets_data)
         .or(get_projects)
         .or(get_odyssey_assets)
+        .or(get_erc4626_protocols)
+        .or(get_erc4626_vaults)
+        .or(get_erc4626_vault)
         .boxed()
 }

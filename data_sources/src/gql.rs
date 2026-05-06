@@ -1,17 +1,14 @@
 pub mod aave_v3;
 pub mod alms;
 pub mod amms;
-pub mod aptos_indexer_api;
 pub mod gmx_v1;
 pub mod liquity_v2;
 pub mod metrom;
 pub mod odyssey;
 pub mod utils;
 
-use chrono::NaiveDateTime;
 use metrom_commons::types::serde::{
     SerdeAddress, SerdeAmmPoolId, SerdeB256, SerdeBytes, SerdeF64, SerdeI256, SerdeU256,
-    SerdeU256Native,
 };
 
 pub const PAGE_SIZE: usize = 1000;
@@ -54,9 +51,6 @@ pub mod steer_subgraph_schema {}
 
 #[cynic::schema("swaps-subgraph")]
 pub mod swaps_subgraph_schema {}
-
-#[cynic::schema("aptos-indexer-api")]
-pub mod aptos_indexer_api_schema {}
 
 #[cynic::schema("ichi-alm-subgraph")]
 pub mod ichi_subgraph_schema {}
@@ -114,7 +108,3 @@ impl_subgraph_scalars!(lithos_amm_subgraph_schema);
 impl_subgraph_scalars!(odyssey_subgraph_schema);
 impl_subgraph_scalars!(stabull_amm_subgraph_schema);
 impl_subgraph_scalars!(aave_v3_subgraph_schema);
-
-cynic::impl_scalar!(u64, aptos_indexer_api_schema::numeric);
-cynic::impl_scalar!(SerdeU256Native, aptos_indexer_api_schema::numeric);
-cynic::impl_scalar!(NaiveDateTime, aptos_indexer_api_schema::timestamp);

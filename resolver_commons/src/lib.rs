@@ -29,6 +29,53 @@ pub struct TokenWithAddress {
     pub name: String,
 }
 
+#[derive(Serialize, Deserialize, Copy, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct AddressClassification {
+    /// True if the address has on-chain code (smart contract).
+    pub is_contract: bool,
+    /// True if the address is a known multisig (e.g. Safe). Implies `is_contract`.
+    pub is_multisig: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct Erc4626VaultSummary {
+    /// The vault's share token address.
+    pub address: Address,
+    /// The vault's name.
+    pub name: String,
+    /// The vault's symbol.
+    pub symbol: String,
+    /// The vault's underlying asset address.
+    pub underlying: Address,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct Erc4626VaultMetadata {
+    /// The vault's share token address.
+    pub address: Address,
+    /// The underlying asset address.
+    pub underlying: Address,
+    /// Decimals of the underlying asset.
+    pub underlying_decimals: u8,
+    /// Decimals of the share token.
+    pub share_decimals: u8,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "100288918"))]
+    /// Total assets currently held by the vault, in underlying units.
+    pub total_assets: U256,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "100288918"))]
+    /// Total share token supply.
+    pub total_supply: U256,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "1000000000000000000"))]
+    /// Assets per `10^share_decimals` shares.
+    pub price_per_share: U256,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]

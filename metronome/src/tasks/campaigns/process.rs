@@ -2,14 +2,18 @@ mod aave_v3;
 mod amm_pool_liquidity;
 mod distributor;
 mod empty;
+mod erc4626_vault;
 mod gmx_v1_liquidity;
 mod hold_fungible_asset;
 mod liquity_v2;
 mod odyssey;
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
-use alloy::primitives::B256;
+use alloy::primitives::{B256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
@@ -223,6 +227,7 @@ pub async fn process_bundle(
         CampaignTarget::AaveV3NetSupply(target) => target.process(context).await,
         CampaignTarget::HoldFungibleAsset(target) => target.process(context).await,
         CampaignTarget::Odyssey(target) => target.process(context).await,
+        CampaignTarget::Erc4626Vault(target) => target.process(context).await,
     }
     .with_context(|| format!("Could not process campaign with id {campaign_id}"))?;
 
@@ -327,4 +332,41 @@ fn process_whitelist_and_blacklist(
             Some(blacklist)
         },
     }
+}
+
+const ADDRESS_CLASSIFICATION_CHUNK_SIZE: usize = 200;
+
+/// Drop holders that are smart contracts but not multisigs. EOAs and multisigs
+/// stay. The resolver caches classifications, so the warm-path cost is a single
+/// DB read per call.
+pub async fn retain_eoas_and_multisigs(
+    holders: &mut HashMap<Address, U256>,
+    resolver_client: &ResolverClient,
+    chain_type: ChainType,
+    chain_id: i32,
+) -> anyhow::Result<()> {
+    if holders.is_empty() {
+        return Ok(());
+    }
+
+    let addresses: Vec<Address> = holders.keys().copied().collect();
+    for chunk in addresses.chunks(ADDRESS_CLASSIFICATION_CHUNK_SIZE) {
+        let chunk: HashSet<Address> = chunk.iter().copied().collect();
+        let classifications = resolver_client
+            .resolve_address_classifications_in_chain(chain_type, chain_id, chunk)
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not resolve address classifications on chain with type {chain_type} and id {chain_id}"
+                )
+            })?;
+
+        for (address, classification) in classifications {
+            if classification.is_contract && !classification.is_multisig {
+                holders.remove(&address);
+            }
+        }
+    }
+
+    Ok(())
 }

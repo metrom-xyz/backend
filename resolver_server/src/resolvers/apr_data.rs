@@ -221,6 +221,9 @@ impl AprDataResolver {
                     )
                     .insert(target.asset);
                 }
+                CampaignTarget::Erc4626Vault(_) => {
+                    // APR data wiring for ERC-4626 vaults lands in step 12
+                }
             }
         }
 
@@ -558,6 +561,10 @@ impl AprDataResolver {
                         strategy_asset.usd_total_deposited,
                         strategy_asset.usd_total_deposited,
                     )
+                }
+                CampaignTarget::Erc4626Vault(_) => {
+                    // ERC-4626 USD/TVL plumbing lands in step 12
+                    (0.0, 0.0)
                 }
             };
 

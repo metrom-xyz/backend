@@ -229,6 +229,7 @@ mod test {
                 HashMap::new(),
                 HashMap::new(),
                 HashMap::new(),
+                HashMap::new(),
             );
 
             let pool_id_key = pool_id.encode_hex_with_prefix();

@@ -473,6 +473,7 @@ mod test {
                 HashMap::new(),
                 HashMap::new(),
                 HashMap::new(),
+                HashMap::new(),
             );
 
             let mut processed = process_liquity_v2_campaign(

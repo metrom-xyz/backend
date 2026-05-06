@@ -16,8 +16,11 @@ use tracing::{Instrument, error_span};
 use warp::Filter;
 
 use crate::{
-    resolvers::{blocks::BlocksResolver, tokens::TokensResolver},
-    routes::tokens::{FetchTokensMetadataQuery, FetchWhitelistedTokenRatesQuery},
+    resolvers::{addresses::AddressesResolver, blocks::BlocksResolver, tokens::TokensResolver},
+    routes::{
+        addresses::FetchIsContractBatchQuery,
+        tokens::{FetchTokensMetadataQuery, FetchWhitelistedTokenRatesQuery},
+    },
     tx_manager::TransactionsManager,
     types::{
         config::Config,
@@ -105,12 +108,18 @@ pub async fn start() {
                 resolvers: Resolvers {
                     blocks: BlocksResolver::new(
                         chain_id,
-                        rpc_provider,
+                        rpc_provider.clone(),
                         chain_config.rpc.max_rps,
                         chain_config.safe_block_offset,
                         chain_config.rpc.max_batch_call_size,
                     ),
                     tokens: TokensResolver::new(chain_id, db.clone(), multicall3.clone()),
+                    addresses: AddressesResolver::new(
+                        chain_id,
+                        rpc_provider,
+                        chain_config.rpc.max_rps,
+                        chain_config.rpc.max_batch_call_size,
+                    ),
                 },
                 multicall3,
                 metrom,
@@ -143,6 +152,13 @@ pub async fn start() {
         .and(warp::path!("tokens" / "metadata"))
         .and(warp::query::<FetchTokensMetadataQuery>())
         .and_then(routes::tokens::fetch_metadata);
+
+    let is_contract_batch = v1_filter
+        .clone()
+        .and(warp::get())
+        .and(warp::path!("addresses" / "is-contract"))
+        .and(warp::query::<FetchIsContractBatchQuery>())
+        .and_then(routes::addresses::fetch_is_contract_batch);
 
     let whitelisted_token_rates = v1_filter
         .clone()
@@ -178,6 +194,7 @@ pub async fn start() {
             latest_safe_block
                 .or(block_at_timestamp)
                 .or(tokens_metadata)
+                .or(is_contract_batch)
                 .or(whitelisted_token_rates)
                 .or(update_whitelisted_token_rates)
                 .or(distribute_rewards)

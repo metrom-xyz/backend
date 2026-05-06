@@ -17,19 +17,15 @@ pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 4] = [
     ))),
 ];
 
-pub struct FungibleAssetsPosition {
-    pub is_contract: bool,
-    pub balance: U256,
-}
-
 #[async_trait::async_trait]
 pub trait FungibleAssetsDataSource: DataSource {
-    async fn fetch_current_positions(
+    async fn fetch_positions(
         &self,
         asset: Address,
-    ) -> anyhow::Result<HashMap<Address, FungibleAssetsPosition>>;
+        block_number: i64,
+    ) -> anyhow::Result<HashMap<Address, U256>>;
 
-    async fn fetch_total_supply(&self, asset: Address) -> anyhow::Result<U256>;
+    async fn fetch_total_supply(&self, asset: Address, block_number: i64) -> anyhow::Result<U256>;
 }
 
 mockall::mock! {
@@ -37,12 +33,17 @@ mockall::mock! {
 
     #[async_trait::async_trait]
     impl FungibleAssetsDataSource for FungibleAssets {
-        async fn fetch_current_positions(
+        async fn fetch_positions(
             &self,
             asset: Address,
-        ) -> anyhow::Result<HashMap<Address, FungibleAssetsPosition>>;
+            block_number: i64,
+        ) -> anyhow::Result<HashMap<Address, U256>>;
 
-        async fn fetch_total_supply(&self, asset: Address) -> anyhow::Result<U256>;
+        async fn fetch_total_supply(
+            &self,
+            asset: Address,
+            block_number: i64,
+        ) -> anyhow::Result<U256>;
     }
 
     #[async_trait::async_trait]

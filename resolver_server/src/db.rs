@@ -1,4 +1,4 @@
-pub mod multisigs;
+pub mod contract_addresses;
 pub mod pools;
 
 use metrom_commons::db::DbConnectError;

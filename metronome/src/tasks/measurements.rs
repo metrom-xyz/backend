@@ -107,7 +107,8 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
                 }
                 CampaignTarget::Empty(_)
                 | CampaignTarget::GmxV1Liquidity(_)
-                | CampaignTarget::HoldFungibleAsset(_) => {}
+                | CampaignTarget::HoldFungibleAsset(_)
+                | CampaignTarget::Erc4626Vault(_) => {}
             },
         };
     }

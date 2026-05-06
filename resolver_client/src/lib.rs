@@ -22,7 +22,8 @@ use thiserror::Error;
 // reexport this stuff
 pub use metrom_resolver_commons::{
     AaveV3Collateral, AaveV3UsdNetSupplySelector, ActiveTick, ActiveTickAndLiquidityInRange,
-    AmmPool, AprData, CampaignAprDataSelector, GmxV1Collateral, LiquityV2Collateral, PricedToken,
+    AddressClassification, AmmPool, AprData, CampaignAprDataSelector, Erc4626VaultMetadata,
+    Erc4626VaultSummary, GmxV1Collateral, LiquityV2Collateral, PricedToken,
     PricedTokenWithTotalSupply, Tick, TickRange, Token, TokenWithAddress,
 };
 
@@ -1007,14 +1008,14 @@ impl ResolverClient {
             .await
     }
 
-    pub async fn resolve_multisigs_in_chain(
+    pub async fn resolve_address_classifications_in_chain(
         &self,
         chain_type: ChainType,
         chain_id: i32,
         addresses: HashSet<Address>,
-    ) -> Result<HashMap<Address, bool>, ResolveError> {
-        self.resolve_single::<_, HashMap<Address, bool>, ()>(
-            "multisigs",
+    ) -> Result<HashMap<Address, AddressClassification>, ResolveError> {
+        self.resolve_single::<_, HashMap<Address, AddressClassification>, ()>(
+            "address-classifications",
             chain_type,
             chain_id,
             addresses,
@@ -1112,6 +1113,89 @@ impl ResolverClient {
             .json::<BlockNumberAndTimestamp>()
             .await
             .map_err(ResolveError::Deserialize)
+    }
+
+    pub async fn resolve_erc4626_brands_in_chain(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> Result<Vec<String>, ResolveError> {
+        self.client
+            .get(format!(
+                "{}/erc4626-vaults/{}/{}/brands",
+                self.base_url, chain_type, chain_id
+            ))
+            .send()
+            .await
+            .map_err(ResolveError::Network)?
+            .json::<Vec<String>>()
+            .await
+            .map_err(ResolveError::Deserialize)
+    }
+
+    pub async fn resolve_erc4626_vaults(
+        &self,
+        brands: ByChainTypeAndId<HashSet<String>>,
+    ) -> Result<ByChainTypeAndId<HashMap<String, Vec<Erc4626VaultSummary>>>, ResolveError> {
+        self.resolve_multiple("erc4626-vaults/vaults", brands, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_erc4626_vaults_in_chain_for_brand(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: String,
+    ) -> Result<Vec<Erc4626VaultSummary>, ResolveError> {
+        let mut brands = HashSet::new();
+        brands.insert(brand.clone());
+        self.resolve_single::<_, HashMap<String, Vec<Erc4626VaultSummary>>, ()>(
+            "erc4626-vaults/vaults",
+            chain_type,
+            chain_id,
+            brands,
+            None::<()>,
+        )
+        .await?
+        .remove(&brand)
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_erc4626_vaults_metadata(
+        &self,
+        selector: ByChainTypeAndId<HashMap<String, HashSet<Address>>>,
+    ) -> Result<
+        ByChainTypeAndId<HashMap<String, HashMap<Address, Erc4626VaultMetadata>>>,
+        ResolveError,
+    > {
+        self.resolve_multiple("erc4626-vaults/vault", selector, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_erc4626_vault_in_chain_for_brand(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: String,
+        vault: Address,
+    ) -> Result<Erc4626VaultMetadata, ResolveError> {
+        let mut vaults = HashSet::new();
+        vaults.insert(vault);
+        let mut by_brand = HashMap::new();
+        by_brand.insert(brand.clone(), vaults);
+
+        self.resolve_single::<_, HashMap<String, HashMap<Address, Erc4626VaultMetadata>>, ()>(
+            "erc4626-vaults/vault",
+            chain_type,
+            chain_id,
+            by_brand,
+            None::<()>,
+        )
+        .await?
+        .remove(&brand)
+        .ok_or(ResolveError::Missing)?
+        .remove(&vault)
+        .ok_or(ResolveError::Missing)
     }
 }
 

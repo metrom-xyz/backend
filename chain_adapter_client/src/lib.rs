@@ -98,6 +98,20 @@ impl ChainAdapterClient {
         .await
     }
 
+    pub async fn fetch_is_contract_batch(
+        &self,
+        addresses: HashSet<Address>,
+    ) -> Result<HashMap<Address, bool>, ChainAdapterError> {
+        if addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+        self.get(format!(
+            "/addresses/is-contract?addresses={}",
+            encode_query_vector(addresses)
+        ))
+        .await
+    }
+
     pub async fn fetch_whitelisted_token_rates(
         &self,
         reward_token_addresses: HashSet<Address>,

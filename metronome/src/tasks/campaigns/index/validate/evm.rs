@@ -9,8 +9,9 @@ use metrom_commons::types::{
     campaign_kind::CampaignKind,
     campaign_target::{
         AaveV3BaseTarget, AaveV3BorrowTarget, AaveV3NetSupplyTarget, AaveV3SupplyTarget,
-        AmmPoolLiquidityTarget, CampaignTarget, EmptyTarget, GmxV1Target, HoldFungibleAssetTarget,
-        LiquityV2BaseTarget, LiquityV2DebtTarget, LiquityV2StabilityPoolTarget, OdysseyTarget,
+        AmmPoolLiquidityTarget, CampaignTarget, EmptyTarget, Erc4626VaultTarget, GmxV1Target,
+        HoldFungibleAssetTarget, LiquityV2BaseTarget, LiquityV2DebtTarget,
+        LiquityV2StabilityPoolTarget, OdysseyTarget,
     },
     chain_type::ChainType,
     specification::Specification,
@@ -70,6 +71,11 @@ alloy::sol! {
         bytes32 brand;
         int32 strategy_id;
         address asset_address;
+    }
+
+    struct Erc4626VaultData {
+        bytes32 brand;
+        address vault;
     }
 }
 
@@ -144,6 +150,11 @@ pub async fn extract_target(
             )
             .await
             .context("Could not validate Odyssey campaign")?,
+        ),
+        CampaignKind::Erc4626Vault => CampaignTarget::Erc4626Vault(
+            validate_erc4626_vault_campaign(chain_id, data_sources_registry.clone(), data)
+                .await
+                .context("Could not validate ERC-4626 vault campaign")?,
         ),
     })
 }
@@ -314,6 +325,40 @@ async fn validate_hold_fungible_asset_campaign(
     )
     .await
     .context("Could not validate hold fungible asset data")
+}
+
+async fn validate_erc4626_vault_campaign(
+    chain_id: i32,
+    data_sources_registry: Arc<DataSourcesRegistry>,
+    data: &Bytes,
+) -> anyhow::Result<Erc4626VaultTarget> {
+    let data =
+        Erc4626VaultData::abi_decode_params_validate(data).context("Could not decode data")?;
+
+    let brand: String = str::from_utf8(&data.brand.0)
+        .context("Could not decode brand from raw bytes to UTF-8")?
+        .trim_end_matches('\0')
+        .into();
+    let vault: Address = data.vault.into();
+
+    let data_source = data_sources_registry
+        .try_get_erc4626_vault(ChainType::Evm, chain_id, &brand)
+        .with_context(|| {
+            format!(
+                "No registered ERC-4626 vault data source for brand {brand} on EVM chain {chain_id}"
+            )
+        })?;
+
+    data_source
+        .fetch_vault(vault, None)
+        .await
+        .with_context(|| {
+            format!(
+                "Could not fetch ERC-4626 vault {vault} metadata for brand {brand} on EVM chain {chain_id}"
+            )
+        })?;
+
+    Ok(Erc4626VaultTarget { brand, vault })
 }
 
 async fn validate_odyssey_campaign(

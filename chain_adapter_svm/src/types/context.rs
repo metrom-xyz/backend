@@ -5,13 +5,14 @@ use solana_client::nonblocking::rpc_client::RpcClient;
 use solana_keypair::Keypair;
 
 use crate::{
-    resolvers::{blocks::BlocksResolver, tokens::TokensResolver},
+    resolvers::{addresses::AddressesResolver, blocks::BlocksResolver, tokens::TokensResolver},
     tx_manager::TransactionsManager,
 };
 
 pub struct Resolvers {
     pub tokens: TokensResolver,
     pub blocks: BlocksResolver,
+    pub addresses: AddressesResolver,
 }
 
 pub struct ChainContext {
