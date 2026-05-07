@@ -28,8 +28,9 @@ use warp::reject::Rejection;
 
 use crate::resolvers::{
     aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
-    defillama::DefiLlamaResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver,
-    odyssey::OdysseyResolver, prices::PricesResolver, tokens::TokensResolver,
+    defillama::DefiLlamaResolver, erc4626_vaults::Erc4626VaultsResolver, gmx_v1::GmxV1Resolver,
+    liquity_v2::LiquityV2Resolver, odyssey::OdysseyResolver, prices::PricesResolver,
+    tokens::TokensResolver,
 };
 
 const F64_SECONDS_IN_DAY: f64 = 86_400.0;
@@ -70,6 +71,7 @@ impl AprDataResolver {
         gmx_v1_resolver: &GmxV1Resolver,
         aave_v3_resolver: &AaveV3Resolver,
         odyssey_resolver: &OdysseyResolver,
+        erc4626_vaults_resolver: &Erc4626VaultsResolver,
     ) -> Result<AprData, Rejection> {
         let mut resolved = AprData::default();
 
@@ -108,6 +110,7 @@ impl AprDataResolver {
             aave_v3_usd_net_supplies:
                 HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>>,
             odyssey_strategy_assets: HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>>,
+            erc4626_vaults: HashMap<String, HashSet<Address>>,
         }
 
         let mut selectors = ResolverSelectors::default();
@@ -221,8 +224,9 @@ impl AprDataResolver {
                     )
                     .insert(target.asset);
                 }
-                CampaignTarget::Erc4626Vault(_) => {
-                    // APR data wiring for ERC-4626 vaults lands in step 12
+                CampaignTarget::Erc4626Vault(ref target) => {
+                    nested_entry_or_default!(selectors.erc4626_vaults, target.brand.clone())
+                        .insert(target.vault);
                 }
             }
         }
@@ -238,6 +242,7 @@ impl AprDataResolver {
             aave_v3_collaterals,
             aave_v3_net_supplies,
             odyssey_strategy_assets,
+            erc4626_vault_usd_tvls,
         ) = try_join!(
             tokens_resolver.resolve_priced(
                 selectors.priced_tokens,
@@ -295,6 +300,7 @@ impl AprDataResolver {
                 defillama_resolver,
                 prices_resolver
             ),
+            erc4626_vaults_resolver.resolve_vault_usd_tvls(selectors.erc4626_vaults),
         )?;
 
         'outer: for (campaign_id, selector) in unresolved_apr_data {
@@ -562,9 +568,22 @@ impl AprDataResolver {
                         strategy_asset.usd_total_deposited,
                     )
                 }
-                CampaignTarget::Erc4626Vault(_) => {
-                    // ERC-4626 USD/TVL plumbing lands in step 12
-                    (0.0, 0.0)
+                CampaignTarget::Erc4626Vault(ref target) => {
+                    let usd_tvl = match get_nested!(erc4626_vault_usd_tvls, target.vault) {
+                        Some(resolved) => *resolved,
+                        None => {
+                            tracing::warn!(
+                                "Missing resolved ERC-4626 vault USD TVL in chain with type {}, id {}, for brand {} and vault {}, skipping",
+                                self.chain_type,
+                                self.chain_id,
+                                target.brand,
+                                target.vault,
+                            );
+                            continue 'outer;
+                        }
+                    };
+
+                    (usd_tvl, usd_tvl)
                 }
             };
 

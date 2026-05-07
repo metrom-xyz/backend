@@ -1,13 +1,23 @@
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::Context;
-use metrom_commons::types::{address::Address, chain_type::ChainType};
+use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
+use metrom_commons::{
+    types::{address::Address, chain_type::ChainType},
+    unwrap_or_api_error,
+};
 use metrom_data_sources::{
     registry::DataSourcesRegistry,
     traits::erc4626_vault::{VaultMetadata, VaultSummary},
 };
 use metrom_resolver_commons::{Erc4626VaultMetadata, Erc4626VaultSummary};
 use moka::future::Cache;
+use reqwest_middleware::reqwest::StatusCode;
+use warp::reject::Rejection;
 
 pub struct Erc4626VaultsResolver {
     chain_type: ChainType,
@@ -15,6 +25,7 @@ pub struct Erc4626VaultsResolver {
     data_sources: Arc<DataSourcesRegistry>,
     vaults_cache: Cache<String, Arc<Vec<Erc4626VaultSummary>>>,
     metadata_cache: Cache<(String, Address), Erc4626VaultMetadata>,
+    usd_tvl_cache: Cache<Address, f64>,
 }
 
 impl Erc4626VaultsResolver {
@@ -30,6 +41,7 @@ impl Erc4626VaultsResolver {
             data_sources,
             vaults_cache: Cache::builder().time_to_live(cache_ttl).build(),
             metadata_cache: Cache::builder().time_to_live(cache_ttl).build(),
+            usd_tvl_cache: Cache::builder().time_to_live(cache_ttl).build(),
         }
     }
 
@@ -112,6 +124,66 @@ impl Erc4626VaultsResolver {
         self.metadata_cache.insert(key, metadata.clone()).await;
 
         Ok(metadata)
+    }
+
+    pub async fn resolve_vault_usd_tvls(
+        &self,
+        selector: HashMap<String, HashSet<Address>>,
+    ) -> Result<HashMap<Address, f64>, Rejection> {
+        let mut resolved: HashMap<Address, f64> = HashMap::new();
+
+        if selector.is_empty() {
+            return Ok(resolved);
+        }
+
+        let mut unresolved: HashMap<String, HashSet<Address>> = HashMap::new();
+        for (brand, vaults) in selector {
+            for vault in vaults {
+                if let Some(cached) = self.usd_tvl_cache.get(&vault).await {
+                    resolved.insert(vault, cached);
+                } else {
+                    unresolved
+                        .entry(brand.clone())
+                        .or_default()
+                        .insert(vault);
+                }
+            }
+        }
+
+        if unresolved.is_empty() {
+            return Ok(resolved);
+        }
+
+        let mut futures = FuturesUnordered::new();
+        for (brand, data_source) in self
+            .data_sources
+            .erc4626_vaults(self.chain_type, self.chain_id)
+        {
+            if let Some(vaults) = unresolved.remove(brand) {
+                for vault in vaults {
+                    futures.push(
+                        data_source
+                            .fetch_vault_usd_value(vault, None)
+                            .map_ok(move |usd_tvl| (vault, usd_tvl)),
+                    );
+                }
+            }
+        }
+
+        while let Some(result) = futures.next().await {
+            let (vault, usd_tvl) = unwrap_or_api_error!(
+                result,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not fetch USD TVL for ERC-4626 vault on chain with type {} and id {}",
+                self.chain_type,
+                self.chain_id
+            );
+
+            resolved.insert(vault, usd_tvl);
+            self.usd_tvl_cache.insert(vault, usd_tvl).await;
+        }
+
+        Ok(resolved)
     }
 }
 
