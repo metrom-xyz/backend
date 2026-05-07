@@ -4,23 +4,27 @@ mod routes;
 mod tx_manager;
 pub mod types; // public to make tests work
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use alloy::{
     network::{Ethereum, EthereumWallet, NetworkWallet},
     signers::local::PrivateKeySigner,
 };
-use metrom_commons::warp::{handle_rejection, trace_route};
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    http::{Method, header},
+    routing::{get, post},
+};
 use tokio::task::JoinSet;
+use tower_http::{
+    cors::{Any, CorsLayer},
+    trace::TraceLayer,
+};
 use tracing::{Instrument, error_span};
-use warp::Filter;
 
 use crate::{
     resolvers::{addresses::AddressesResolver, blocks::BlocksResolver, tokens::TokensResolver},
-    routes::{
-        addresses::FetchIsContractBatchQuery,
-        tokens::{FetchTokensMetadataQuery, FetchWhitelistedTokenRatesQuery},
-    },
     tx_manager::TransactionsManager,
     types::{
         config::Config,
@@ -32,7 +36,7 @@ use crate::{
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-const MAX_BODY_SIZE_BYTES: u64 = 1024 * 32;
+const MAX_BODY_SIZE_BYTES: usize = 1024 * 32;
 
 pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
@@ -130,80 +134,50 @@ pub async fn start() {
 
     let call_context = Arc::new(CallContext { chain_context });
 
-    let global_filter = warp::any().map(move || call_context.clone());
-
-    let v1_filter = global_filter.and(warp::path("v1")).and(warp::path::param());
-
-    let latest_safe_block = v1_filter
-        .clone()
-        .and(warp::get())
-        .and(warp::path!("blocks" / "latest-safe"))
-        .and_then(routes::blocks::fetch_latest_safe);
-
-    let block_at_timestamp = v1_filter
-        .clone()
-        .and(warp::get())
-        .and(warp::path!("blocks" / i64))
-        .and_then(routes::blocks::fetch_at_timestamp);
-
-    let tokens_metadata = v1_filter
-        .clone()
-        .and(warp::get())
-        .and(warp::path!("tokens" / "metadata"))
-        .and(warp::query::<FetchTokensMetadataQuery>())
-        .and_then(routes::tokens::fetch_metadata);
-
-    let is_contract_batch = v1_filter
-        .clone()
-        .and(warp::get())
-        .and(warp::path!("addresses" / "is-contract"))
-        .and(warp::query::<FetchIsContractBatchQuery>())
-        .and_then(routes::addresses::fetch_is_contract_batch);
-
-    let whitelisted_token_rates = v1_filter
-        .clone()
-        .and(warp::get())
-        .and(warp::path!("tokens" / "whitelisted" / "rates"))
-        .and(warp::query::<FetchWhitelistedTokenRatesQuery>())
-        .and_then(routes::tokens::fetch_whitelisted_token_rates);
-
-    let update_whitelisted_token_rates = v1_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("tokens" / "whitelisted" / "rates"))
-        .and(warp::body::json())
-        .and_then(routes::tokens::update_whitelisted_token_rates);
-
-    let distribute_rewards = v1_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("campaigns" / "distributions"))
-        .and(warp::body::json())
-        .and_then(routes::campaigns::distribute_rewards);
-
-    let cors = warp::cors()
-        .allow_any_origin()
-        .allow_method(warp::http::Method::GET)
-        .allow_header("Content-Type")
-        .max_age(600);
-
-    join_set.spawn(
-        warp::serve(
-            latest_safe_block
-                .or(block_at_timestamp)
-                .or(tokens_metadata)
-                .or(is_contract_batch)
-                .or(whitelisted_token_rates)
-                .or(update_whitelisted_token_rates)
-                .or(distribute_rewards)
-                .with(cors)
-                .recover(handle_rejection)
-                .with(trace_route()),
+    let v1_router = Router::new()
+        .route("/blocks/latest-safe", get(routes::blocks::fetch_latest_safe))
+        .route(
+            "/blocks/{timestamp}",
+            get(routes::blocks::fetch_at_timestamp),
         )
-        .run((config.host, config.port)),
-    );
+        .route("/tokens/metadata", get(routes::tokens::fetch_metadata))
+        .route(
+            "/addresses/is-contract",
+            get(routes::addresses::fetch_is_contract_batch),
+        )
+        .route(
+            "/tokens/whitelisted/rates",
+            get(routes::tokens::fetch_whitelisted_token_rates)
+                .post(routes::tokens::update_whitelisted_token_rates),
+        )
+        .route(
+            "/campaigns/distributions",
+            post(routes::campaigns::distribute_rewards),
+        );
+
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods([Method::GET])
+        .allow_headers([header::CONTENT_TYPE])
+        .max_age(Duration::from_secs(600));
+
+    let app = Router::new()
+        .nest("/v1/{chain_id}", v1_router)
+        .layer(DefaultBodyLimit::max(MAX_BODY_SIZE_BYTES))
+        .layer(TraceLayer::new_for_http())
+        .layer(cors)
+        .with_state(call_context);
+
+    let host = config.host;
+    let port = config.port;
+    join_set.spawn(async move {
+        let listener = tokio::net::TcpListener::bind((host, port))
+            .await
+            .expect("Could not bind to address");
+        axum::serve(listener, app)
+            .await
+            .expect("Server crashed");
+    });
 
     if let Some(res) = join_set.join_next().await {
         match res {

@@ -6704,6 +6704,7 @@ version = "1.8.0"
 dependencies = [
  "alloy",
  "anyhow",
+ "axum 0.8.9",
  "chrono",
  "deadpool-postgres",
  "futures",
@@ -6720,9 +6721,9 @@ dependencies = [
  "testcontainers-modules",
  "tokio",
  "tokio-postgres",
+ "tower-http",
  "tracing",
  "url",
- "warp",
  "wiremock",
 ]
 

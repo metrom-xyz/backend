@@ -1,11 +1,19 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::{primitives::U256, sol_types::SolCall};
-use metrom_chain_adapter_commons::{UpdateWhitelistedTokenRatesRequestBody, WhitelistedTokenRates};
-use metrom_commons::{types::address::Address, unwrap_or_api_error, utils::decode_vector_query};
-use reqwest::StatusCode;
+use alloy::{
+    primitives::{Address, U256},
+    sol_types::SolCall,
+};
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+    http::StatusCode,
+};
+use metrom_chain_adapter_commons::{
+    Token, UpdateWhitelistedTokenRatesRequestBody, WhitelistedTokenRates,
+};
+use metrom_commons::{http::ApiError, utils::decode_vector_query};
 use serde::Deserialize;
-use warp::{Rejection, Reply};
 
 use crate::types::{
     context::CallContext,
@@ -21,33 +29,39 @@ pub struct FetchTokensMetadataQuery {
 }
 
 pub async fn fetch_metadata(
-    call_context: Arc<CallContext>,
-    chain_id: i32,
-    query: FetchTokensMetadataQuery,
-) -> Result<impl Reply, Rejection> {
-    let chain_context = unwrap_or_api_error!(
-        call_context.chain_context.get(&chain_id),
-        StatusCode::BAD_REQUEST,
-        "Unsupported chain with id {chain_id}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path(chain_id): Path<i32>,
+    Query(query): Query<FetchTokensMetadataQuery>,
+) -> Result<Json<HashMap<Address, Token>>, ApiError> {
+    let chain_context = call_context
+        .chain_context
+        .get(&chain_id)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Unsupported chain with id {chain_id}"),
+            cause: None,
+        })?;
 
-    let addresses = unwrap_or_api_error!(
-        decode_vector_query(query.addresses),
-        StatusCode::BAD_REQUEST,
-        "Could not decode addresses query"
-    );
+    let addresses = decode_vector_query::<Address>(query.addresses).map_err(|cause| ApiError {
+        status: StatusCode::BAD_REQUEST,
+        message: "Could not decode addresses query".into(),
+        cause: Some(cause.into()),
+    })?;
 
-    let tokens = unwrap_or_api_error!(
-        chain_context
-            .resolvers
-            .tokens
-            .resolve(addresses.clone())
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not resolve ERC20 tokens in chain with id {chain_id} for addresses {addresses:?}"
-    );
+    let tokens = chain_context
+        .resolvers
+        .tokens
+        .resolve(addresses.clone())
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not resolve ERC20 tokens in chain with id {chain_id} for addresses {addresses:?}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
-    Ok(warp::reply::json(&tokens))
+    Ok(Json(tokens))
 }
 
 #[derive(Deserialize)]
@@ -58,28 +72,39 @@ pub struct FetchWhitelistedTokenRatesQuery {
 }
 
 pub async fn fetch_whitelisted_token_rates(
-    call_context: Arc<CallContext>,
-    chain_id: i32,
-    query: FetchWhitelistedTokenRatesQuery,
-) -> Result<impl Reply, Rejection> {
-    let chain_context = unwrap_or_api_error!(
-        call_context.chain_context.get(&chain_id),
-        StatusCode::BAD_REQUEST,
-        "Unsupported chain with id {chain_id}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path(chain_id): Path<i32>,
+    Query(query): Query<FetchWhitelistedTokenRatesQuery>,
+) -> Result<Json<WhitelistedTokenRates>, ApiError> {
+    let chain_context = call_context
+        .chain_context
+        .get(&chain_id)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Unsupported chain with id {chain_id}"),
+            cause: None,
+        })?;
 
-    let reward_token_addresses = unwrap_or_api_error!(
-        decode_vector_query(query.reward_token_addresses.clone()),
-        StatusCode::BAD_REQUEST,
-        "Could not decode reward token addresses {} in query",
-        query.reward_token_addresses
-    );
-    let fee_token_addresses = unwrap_or_api_error!(
-        decode_vector_query(query.fee_token_addresses.clone()),
-        StatusCode::BAD_REQUEST,
-        "Could not decode fee token addresses {} in query",
-        query.fee_token_addresses
-    );
+    let reward_token_addresses =
+        decode_vector_query::<Address>(query.reward_token_addresses.clone()).map_err(|cause| {
+            ApiError {
+                status: StatusCode::BAD_REQUEST,
+                message: format!(
+                    "Could not decode reward token addresses {} in query",
+                    query.reward_token_addresses
+                ),
+                cause: Some(cause.into()),
+            }
+        })?;
+    let fee_token_addresses = decode_vector_query::<Address>(query.fee_token_addresses.clone())
+        .map_err(|cause| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "Could not decode fee token addresses {} in query",
+                query.fee_token_addresses
+            ),
+            cause: Some(cause.into()),
+        })?;
 
     let mut current_rate_calls = vec![];
 
@@ -103,74 +128,88 @@ pub async fn fetch_whitelisted_token_rates(
         });
     }
 
-    let raw_current_rates = unwrap_or_api_error!(
-        chain_context
-            .multicall3
-            .aggregate3(current_rate_calls)
-            .call()
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not fetch current rates using multicall"
-    );
+    let raw_current_rates = chain_context
+        .multicall3
+        .aggregate3(current_rate_calls)
+        .call()
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not fetch current rates using multicall".into(),
+            cause: Some(cause.into()),
+        })?;
     let mut raw_current_rates = raw_current_rates.into_iter();
 
-    let mut reward_token_rates: HashMap<Address, U256> = HashMap::new();
+    let mut reward_token_rates: HashMap<metrom_commons::types::address::Address, U256> =
+        HashMap::new();
     for address in reward_token_addresses.into_iter() {
-        let response = unwrap_or_api_error!(
-            raw_current_rates.next(),
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "No encoded response"
-        );
-        let current_rate = unwrap_or_api_error!(
-            minimumRewardTokenRateCall::abi_decode_returns_validate(&response.returnData),
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not ABI-decode rates response"
-        );
+        let response = raw_current_rates.next().ok_or_else(|| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "No encoded response".into(),
+            cause: None,
+        })?;
+        let current_rate = minimumRewardTokenRateCall::abi_decode_returns_validate(
+            &response.returnData,
+        )
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not ABI-decode rates response".into(),
+            cause: Some(cause.into()),
+        })?;
 
         reward_token_rates.insert(address.into(), current_rate);
     }
 
-    let mut fee_token_rates: HashMap<Address, U256> = HashMap::new();
+    let mut fee_token_rates: HashMap<metrom_commons::types::address::Address, U256> =
+        HashMap::new();
     for address in fee_token_addresses.into_iter() {
-        let response = unwrap_or_api_error!(
-            raw_current_rates.next(),
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "No encoded response"
-        );
-        let current_rate = unwrap_or_api_error!(
-            minimumFeeTokenRateCall::abi_decode_returns_validate(&response.returnData),
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not ABI-decode rates response"
-        );
+        let response = raw_current_rates.next().ok_or_else(|| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "No encoded response".into(),
+            cause: None,
+        })?;
+        let current_rate = minimumFeeTokenRateCall::abi_decode_returns_validate(
+            &response.returnData,
+        )
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not ABI-decode rates response".into(),
+            cause: Some(cause.into()),
+        })?;
 
         fee_token_rates.insert(address.into(), current_rate);
     }
 
-    Ok(warp::reply::json(&WhitelistedTokenRates {
+    Ok(Json(WhitelistedTokenRates {
         reward_tokens: reward_token_rates,
         fee_tokens: fee_token_rates,
     }))
 }
 
 pub async fn update_whitelisted_token_rates(
-    call_context: Arc<CallContext>,
-    chain_id: i32,
-    body: UpdateWhitelistedTokenRatesRequestBody,
-) -> Result<impl Reply, Rejection> {
-    let chain_context = unwrap_or_api_error!(
-        call_context.chain_context.get(&chain_id),
-        StatusCode::BAD_REQUEST,
-        "Unsupported chain with id {chain_id}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path(chain_id): Path<i32>,
+    Json(body): Json<UpdateWhitelistedTokenRatesRequestBody>,
+) -> Result<StatusCode, ApiError> {
+    let chain_context = call_context
+        .chain_context
+        .get(&chain_id)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Unsupported chain with id {chain_id}"),
+            cause: None,
+        })?;
 
-    unwrap_or_api_error!(
-        chain_context
-            .tx_manager
-            .update_token_rates(body.reward_tokens, body.fee_tokens)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not broadcast the whitelisted token rate updates transaction on-chain"
-    );
+    chain_context
+        .tx_manager
+        .update_token_rates(body.reward_tokens, body.fee_tokens)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not broadcast the whitelisted token rate updates transaction on-chain"
+                .into(),
+            cause: Some(cause.into()),
+        })?;
 
-    Ok(warp::reply::reply())
+    Ok(StatusCode::OK)
 }

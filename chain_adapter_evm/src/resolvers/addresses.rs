@@ -63,15 +63,12 @@ impl AddressesResolver {
             }
 
             self.rate_limiter.until_ready().await;
-            batch
-                .send()
-                .await
-                .with_context(|| {
-                    format!(
-                        "Could not send eth_getCode batch on chain with id {}",
-                        self.chain_id
-                    )
-                })?;
+            batch.send().await.with_context(|| {
+                format!(
+                    "Could not send eth_getCode batch on chain with id {}",
+                    self.chain_id
+                )
+            })?;
 
             for (address, call) in calls {
                 let code = call.await.with_context(|| {
