@@ -6460,7 +6460,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-api"
-version = "2.74.6"
+version = "2.75.0"
 dependencies = [
  "alloy",
  "anyhow",
@@ -6715,7 +6715,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-evm-chain-adapter"
-version = "1.7.6"
+version = "1.8.0"
 dependencies = [
  "alloy",
  "anyhow",
@@ -6822,7 +6822,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-metronome"
-version = "1.88.8"
+version = "1.89.0"
 dependencies = [
  "alloy",
  "anyhow",
@@ -6950,7 +6950,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-server"
-version = "2.70.7"
+version = "2.71.0"
 dependencies = [
  "alloy",
  "anyhow",
@@ -7003,7 +7003,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-svm-chain-adapter"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "alloy",
  "anchor-client",
