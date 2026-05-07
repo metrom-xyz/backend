@@ -1,28 +1,38 @@
 use std::sync::Arc;
 
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
 use metrom_chain_adapter_commons::DistributeRewardsBundle;
-use metrom_commons::unwrap_or_api_error;
-use reqwest::StatusCode;
-use warp::{reject::Rejection, reply::Reply};
+use metrom_commons::http::ApiError;
 
 use crate::types::context::CallContext;
 
 pub async fn distribute_rewards(
-    call_context: Arc<CallContext>,
-    chain_id: i32,
-    body: Vec<DistributeRewardsBundle>,
-) -> Result<impl Reply, Rejection> {
-    let chain_context = unwrap_or_api_error!(
-        call_context.chain_context.get(&chain_id),
-        StatusCode::BAD_REQUEST,
-        "Unsupported chain with id {chain_id}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path(chain_id): Path<i32>,
+    Json(body): Json<Vec<DistributeRewardsBundle>>,
+) -> Result<StatusCode, ApiError> {
+    let chain_context = call_context
+        .chain_context
+        .get(&chain_id)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Unsupported chain with id {chain_id}"),
+            cause: None,
+        })?;
 
-    unwrap_or_api_error!(
-        chain_context.tx_manager.update_campaigns(body).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not broadcast the campaigns update transaction on-chain"
-    );
+    chain_context
+        .tx_manager
+        .update_campaigns(body)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not broadcast the campaigns update transaction on-chain".into(),
+            cause: Some(cause.into()),
+        })?;
 
-    Ok(warp::reply::reply())
+    Ok(StatusCode::OK)
 }
