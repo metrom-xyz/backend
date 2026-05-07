@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
+use axum::{Json, extract::State};
 use chrono::Utc;
-use metrom_commons::{types::address::Address, unwrap_or_api_error};
+use metrom_commons::{http::ApiError, types::address::Address};
 use metrom_points_commons::LiquidityLandPosition;
 use reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
-use warp::{Rejection, Reply};
 
-use crate::db::Db;
+use crate::types::AppState;
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -28,41 +28,42 @@ pub struct AccountsResponse {
     )
 )]
 pub async fn get_accounts(
-    _db: Arc<Db>,
-    _brand: String,
-    liquidity_land_endpoint: Option<String>,
-) -> Result<impl Reply, Rejection> {
-    if let Some(liquidity_land_endpoint) = liquidity_land_endpoint {
-        let response = unwrap_or_api_error!(
-            reqwest::get(liquidity_land_endpoint.clone()).await,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not fetch Liquidity Land positions from endpoint {}",
-            liquidity_land_endpoint
-        );
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<AccountsResponse>, ApiError> {
+    let Some(liquidity_land_endpoint) = state.liquidity_land_endpoint.clone() else {
+        return Ok(Json(AccountsResponse { accounts: vec![] }));
+    };
 
-        let response: Vec<LiquidityLandPosition> = unwrap_or_api_error!(
-            response.json().await,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not deserialize Liquidity Land positions from endpoint {}",
-            liquidity_land_endpoint
-        );
+    let response = reqwest::get(liquidity_land_endpoint.clone())
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not fetch Liquidity Land positions from endpoint {liquidity_land_endpoint}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
-        let now = Utc::now();
-        let mut accounts = vec![];
-        for position in response.into_iter() {
-            if position.date <= now {
-                let address = match position.wallet_address.parse::<Address>() {
-                    Ok(address) => address,
-                    Err(_) => {
-                        continue;
-                    }
-                };
-                accounts.push(address);
-            }
+    let response: Vec<LiquidityLandPosition> =
+        response.json().await.map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not deserialize Liquidity Land positions from endpoint {liquidity_land_endpoint}"
+            ),
+            cause: Some(cause.into()),
+        })?;
+
+    let now = Utc::now();
+    let mut accounts = vec![];
+    for position in response.into_iter() {
+        if position.date <= now {
+            let address = match position.wallet_address.parse::<Address>() {
+                Ok(address) => address,
+                Err(_) => continue,
+            };
+            accounts.push(address);
         }
-
-        Ok(warp::reply::json(&AccountsResponse { accounts }))
-    } else {
-        Ok(warp::reply::json(&AccountsResponse { accounts: vec![] }))
     }
+
+    Ok(Json(AccountsResponse { accounts }))
 }

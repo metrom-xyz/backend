@@ -1,13 +1,19 @@
 use std::{collections::HashMap, sync::Arc};
 
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+};
 use chrono::DateTime;
-use metrom_commons::{api_error, types::address::Address, unwrap_or_api_error};
+use metrom_commons::{http::ApiError, types::address::Address};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use warp::{Rejection, Reply};
 
-use crate::db::{Db, Leaderboard, PointsBreakdown};
+use crate::{
+    db::{Leaderboard, PointsBreakdown},
+    types::AppState,
+};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -31,22 +37,27 @@ pub struct UserPointsResponse {
     )
 )]
 pub async fn get_user_points(
-    db: Arc<Db>,
-    brand: String,
-    user: Address,
-) -> Result<impl Reply, Rejection> {
-    let breakdown = unwrap_or_api_error!(
-        db.get_user_distribution_breakdown(brand.clone(), user)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not get points breakdown for brand {brand} and user {user}"
-    );
+    State(state): State<Arc<AppState>>,
+    Path(user): Path<Address>,
+) -> Result<Json<UserPointsResponse>, ApiError> {
+    let breakdown = state
+        .db
+        .get_user_distribution_breakdown(state.brand.clone(), user)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not get points breakdown for brand {} and user {user}",
+                state.brand
+            ),
+            cause: Some(cause),
+        })?;
 
     let total = breakdown
         .iter()
         .fold(0.0, |total, item| total + item.amount);
 
-    Ok(warp::reply::json(&UserPointsResponse { breakdown, total }))
+    Ok(Json(UserPointsResponse { breakdown, total }))
 }
 
 #[derive(Serialize, Deserialize, IntoParams)]
@@ -76,29 +87,32 @@ pub struct CampaignPointsResponse {
     )
 )]
 pub async fn get_campaign_distributions(
-    db: Arc<Db>,
-    brand: String,
-    query: GetCampaignPointsQuery,
-) -> Result<impl Reply, Rejection> {
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<GetCampaignPointsQuery>,
+) -> Result<Json<CampaignPointsResponse>, ApiError> {
     let mut ids = vec![];
     for id in query.ids.split(",") {
-        ids.push(unwrap_or_api_error!(
-            id.parse::<i32>(),
-            StatusCode::BAD_REQUEST,
-            "Could not parse {} to i32",
-            id
-        ));
+        ids.push(id.parse::<i32>().map_err(|cause| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Could not parse {id} to i32"),
+            cause: Some(cause.into()),
+        })?);
     }
 
-    let distributions = unwrap_or_api_error!(
-        db.get_campaign_distributions(brand.clone(), &ids).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not get distributions list for campaign with ids {:?} on brand {}",
-        ids,
-        brand
-    );
+    let distributions = state
+        .db
+        .get_campaign_distributions(state.brand.clone(), &ids)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not get distributions list for campaign with ids {ids:?} on brand {}",
+                state.brand
+            ),
+            cause: Some(cause),
+        })?;
 
-    Ok(warp::reply::json(&CampaignPointsResponse { distributions }))
+    Ok(Json(CampaignPointsResponse { distributions }))
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -126,22 +140,23 @@ pub struct GetLeaderboardQuery {
     )
 )]
 pub async fn get_leaderboard(
-    db: Arc<Db>,
-    brand: String,
-    query: GetLeaderboardQuery,
-) -> Result<impl Reply, Rejection> {
-    let response = unwrap_or_api_error!(
-        db.get_points_leaderboard(brand.clone(), query.page, query.page_size, query.account)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not get points leaderboard for brand {} at page {} with size {} and with specific account {:?}",
-        brand,
-        query.page,
-        query.page_size,
-        query.account
-    );
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<GetLeaderboardQuery>,
+) -> Result<Json<Leaderboard>, ApiError> {
+    let response = state
+        .db
+        .get_points_leaderboard(state.brand.clone(), query.page, query.page_size, query.account)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not get points leaderboard for brand {} at page {} with size {} and with specific account {:?}",
+                state.brand, query.page, query.page_size, query.account
+            ),
+            cause: Some(cause),
+        })?;
 
-    Ok(warp::reply::json(&response))
+    Ok(Json(response))
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -169,40 +184,45 @@ pub struct GetDistributionsInRangeQuery {
     )
 )]
 pub async fn get_distributions_in_range(
-    db: Arc<Db>,
-    brand: String,
-    query: GetDistributionsInRangeQuery,
-) -> Result<impl Reply, Rejection> {
-    let from = unwrap_or_api_error!(
-        DateTime::from_timestamp(query.from as i64, 0),
-        StatusCode::BAD_REQUEST,
-        "Invalid from timestamp {}",
-        query.from
-    )
-    .naive_utc();
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<GetDistributionsInRangeQuery>,
+) -> Result<Json<HashMap<Address, f64>>, ApiError> {
+    let from = DateTime::from_timestamp(query.from as i64, 0)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Invalid from timestamp {}", query.from),
+            cause: None,
+        })?
+        .naive_utc();
 
-    let to = unwrap_or_api_error!(
-        DateTime::from_timestamp(query.to as i64, 0),
-        StatusCode::BAD_REQUEST,
-        "Invalid from timestamp {}",
-        query.from
-    )
-    .naive_utc();
+    let to = DateTime::from_timestamp(query.to as i64, 0)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Invalid to timestamp {}", query.to),
+            cause: None,
+        })?
+        .naive_utc();
 
     if to <= from {
-        api_error!(StatusCode::BAD_REQUEST, "Invalid time range specified");
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: "Invalid time range specified".into(),
+            cause: None,
+        });
     }
 
-    let response = unwrap_or_api_error!(
-        db.get_distributions_in_range(brand.clone(), from, to, query.chain_id)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not get distributed points for brand {} in time range {} to {} for chain with id {:?}",
-        brand,
-        from,
-        to,
-        query.chain_id
-    );
+    let response = state
+        .db
+        .get_distributions_in_range(state.brand.clone(), from, to, query.chain_id)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not get distributed points for brand {} in time range {from} to {to} for chain with id {:?}",
+                state.brand, query.chain_id
+            ),
+            cause: Some(cause),
+        })?;
 
-    Ok(warp::reply::json(&response))
+    Ok(Json(response))
 }

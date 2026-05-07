@@ -1,6 +1,8 @@
-use std::net::IpAddr;
+use std::{net::IpAddr, sync::Arc};
 
 use serde::Deserialize;
+
+use crate::db::Db;
 
 #[derive(Debug, Deserialize)]
 pub struct DbConfig {
@@ -21,4 +23,10 @@ pub struct Config {
     pub host: IpAddr,
     pub port: u16,
     pub brand: BrandConfig,
+}
+
+pub struct AppState {
+    pub db: Arc<Db>,
+    pub brand: String,
+    pub liquidity_land_endpoint: Option<String>,
 }

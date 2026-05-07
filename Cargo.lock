@@ -6822,6 +6822,7 @@ version = "2.5.2"
 dependencies = [
  "alloy",
  "anyhow",
+ "axum 0.8.9",
  "chrono",
  "deadpool-postgres",
  "metrom-commons",
@@ -6831,11 +6832,11 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-postgres",
+ "tower-http",
  "tracing",
  "tracing-subscriber",
  "utoipa",
  "utoipa-swagger-ui",
- "warp",
 ]
 
 [[package]]
@@ -13296,6 +13297,7 @@ version = "9.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d047458f1b5b65237c2f6dc6db136945667f40a7668627b3490b9513a3d43a55"
 dependencies = [
+ "axum 0.8.9",
  "base64 0.22.1",
  "mime_guess",
  "regex",
