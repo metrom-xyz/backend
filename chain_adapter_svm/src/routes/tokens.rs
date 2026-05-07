@@ -159,6 +159,68 @@ pub async fn fetch_whitelisted_token_rates(
     }))
 }
 
+#[derive(Deserialize)]
+pub struct FetchCirculatingSuppliesQuery {
+    addresses: String,
+}
+
+pub async fn fetch_circulating_supplies(
+    State(call_context): State<Arc<CallContext>>,
+    Path(chain_id): Path<i32>,
+    Query(query): Query<FetchCirculatingSuppliesQuery>,
+) -> Result<Json<HashMap<Pubkey, U256>>, ApiError> {
+    let chain_context = call_context
+        .chain_context
+        .get(&chain_id)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Unsupported chain with id {chain_id}"),
+            cause: None,
+        })?;
+
+    let addresses = decode_vector_query::<Pubkey>(query.addresses).map_err(|cause| ApiError {
+        status: StatusCode::BAD_REQUEST,
+        message: "Could not decode addresses query".into(),
+        cause: Some(cause.into()),
+    })?;
+
+    if addresses.is_empty() {
+        return Ok(Json(HashMap::new()));
+    }
+
+    // SPL `burn` instruction decreases `mint.supply` directly, so the on-chain
+    // supply already reflects circulating tokens — no per-burn-address
+    // subtraction is needed. Per-mint failures are logged and skipped so that
+    // one bad mint doesn't take down the whole batch.
+    let mut futures = FuturesUnordered::new();
+    for pubkey in &addresses {
+        let pubkey = *pubkey;
+        let rpc_client = chain_context.rpc_client.clone();
+        futures.push(async move {
+            let amount = rpc_client.get_token_supply(&pubkey).await?;
+            let supply: U256 = amount
+                .amount
+                .parse()
+                .map_err(|err| anyhow::anyhow!("Invalid supply amount {}: {err:?}", amount.amount))?;
+            anyhow::Ok((pubkey, supply))
+        });
+    }
+
+    let mut out: HashMap<Pubkey, U256> = HashMap::new();
+    while let Some(result) = futures.next().await {
+        match result {
+            Ok((pubkey, supply)) => {
+                out.insert(pubkey, supply);
+            }
+            Err(err) => {
+                tracing::warn!("Could not fetch token mint supply, skipping: {err:?}");
+            }
+        }
+    }
+
+    Ok(Json(out))
+}
+
 pub async fn update_whitelisted_token_rates(
     State(call_context): State<Arc<CallContext>>,
     Path(chain_id): Path<i32>,

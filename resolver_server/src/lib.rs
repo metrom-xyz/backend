@@ -190,7 +190,6 @@ pub async fn start() {
                 chain_type,
                 chain_id,
                 token_usd_price_and_total_supply_cache_ttl,
-                chain_config.coingecko_id,
             );
 
             let addresses_resolver =

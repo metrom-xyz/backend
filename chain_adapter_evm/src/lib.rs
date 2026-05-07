@@ -142,6 +142,10 @@ pub async fn start() {
         )
         .route("/tokens/metadata", get(routes::tokens::fetch_metadata))
         .route(
+            "/tokens/circulating-supplies",
+            get(routes::tokens::fetch_circulating_supplies),
+        )
+        .route(
             "/addresses/is-contract",
             get(routes::addresses::fetch_is_contract_batch),
         )

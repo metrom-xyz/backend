@@ -98,6 +98,20 @@ impl ChainAdapterClient {
         .await
     }
 
+    pub async fn fetch_circulating_supplies(
+        &self,
+        addresses: HashSet<Address>,
+    ) -> Result<HashMap<Address, alloy::primitives::U256>, ChainAdapterError> {
+        if addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+        self.get(format!(
+            "/tokens/circulating-supplies?addresses={}",
+            encode_query_vector(addresses)
+        ))
+        .await
+    }
+
     pub async fn fetch_is_contract_batch(
         &self,
         addresses: HashSet<Address>,

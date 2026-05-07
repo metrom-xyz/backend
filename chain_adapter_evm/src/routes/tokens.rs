@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use alloy::{
-    primitives::{Address, U256},
+    primitives::{Address, U256, address},
     sol_types::SolCall,
 };
 use axum::{
@@ -18,10 +18,19 @@ use serde::Deserialize;
 use crate::types::{
     context::CallContext,
     contracts::{
+        Erc20::{balanceOfCall, totalSupplyCall},
         Metrom::{minimumFeeTokenRateCall, minimumRewardTokenRateCall},
         Multicall3::Call3,
     },
 };
+
+/// Burn-address balances are subtracted from `totalSupply` to derive
+/// circulating supply. Mirrors `data_sources::traits::fungible_assets::DEFAULT_BLACKLISTED_ADDRESSES`
+/// for EVM (B160) entries.
+const BURN_ADDRESSES: [Address; 2] = [
+    address!("0000000000000000000000000000000000000000"),
+    address!("000000000000000000000000000000000000dead"),
+];
 
 #[derive(Deserialize)]
 pub struct FetchTokensMetadataQuery {
@@ -184,6 +193,155 @@ pub async fn fetch_whitelisted_token_rates(
         reward_tokens: reward_token_rates,
         fee_tokens: fee_token_rates,
     }))
+}
+
+#[derive(Deserialize)]
+pub struct FetchCirculatingSuppliesQuery {
+    addresses: String,
+}
+
+pub async fn fetch_circulating_supplies(
+    State(call_context): State<Arc<CallContext>>,
+    Path(chain_id): Path<i32>,
+    Query(query): Query<FetchCirculatingSuppliesQuery>,
+) -> Result<Json<HashMap<metrom_commons::types::address::Address, U256>>, ApiError> {
+    let chain_context = call_context
+        .chain_context
+        .get(&chain_id)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Unsupported chain with id {chain_id}"),
+            cause: None,
+        })?;
+
+    let addresses = decode_vector_query::<Address>(query.addresses).map_err(|cause| ApiError {
+        status: StatusCode::BAD_REQUEST,
+        message: "Could not decode addresses query".into(),
+        cause: Some(cause.into()),
+    })?;
+
+    if addresses.is_empty() {
+        return Ok(Json(HashMap::new()));
+    }
+
+    // Per address: 1 `totalSupply()` + N `balanceOf(burn_addr)` calls,
+    // batched in a single Multicall3 `aggregate3` call. `allowFailure: true`
+    // so a single broken token (e.g. non-standard / reverting `totalSupply`)
+    // doesn't take down the rest of the batch — failing tokens are simply
+    // omitted from the response.
+    let addresses: Vec<Address> = addresses.into_iter().collect();
+    let calls_per_token = 1 + BURN_ADDRESSES.len();
+    let mut calls = Vec::with_capacity(addresses.len() * calls_per_token);
+    for token in addresses.iter() {
+        calls.push(Call3 {
+            target: *token,
+            callData: totalSupplyCall::new(()).abi_encode().into(),
+            allowFailure: true,
+        });
+        for burn in BURN_ADDRESSES.iter() {
+            calls.push(Call3 {
+                target: *token,
+                callData: balanceOfCall::new((*burn,)).abi_encode().into(),
+                allowFailure: true,
+            });
+        }
+    }
+
+    let raw_results = chain_context
+        .multicall3
+        .aggregate3(calls)
+        .call()
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not fetch circulating supplies using multicall".into(),
+            cause: Some(cause.into()),
+        })?;
+
+    if raw_results.len() != addresses.len() * calls_per_token {
+        return Err(ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Multicall returned {} results, expected {}",
+                raw_results.len(),
+                addresses.len() * calls_per_token,
+            ),
+            cause: None,
+        });
+    }
+
+    let mut iter = raw_results.into_iter();
+    let mut out: HashMap<metrom_commons::types::address::Address, U256> = HashMap::new();
+    'tokens: for token in addresses {
+        let total_supply_response = iter.next().ok_or_else(|| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Missing totalSupply response".into(),
+            cause: None,
+        })?;
+
+        if !total_supply_response.success {
+            tracing::warn!("totalSupply() reverted for token {token}, skipping");
+            // skip this token's burn-balance results
+            for _ in BURN_ADDRESSES.iter() {
+                iter.next();
+            }
+            continue 'tokens;
+        }
+
+        let mut circulating = match totalSupplyCall::abi_decode_returns_validate(
+            &total_supply_response.returnData,
+        ) {
+            Ok(value) => value,
+            Err(err) => {
+                tracing::warn!(
+                    "Could not ABI-decode totalSupply for token {token}, skipping: {err:?}"
+                );
+                for _ in BURN_ADDRESSES.iter() {
+                    iter.next();
+                }
+                continue 'tokens;
+            }
+        };
+
+        let mut all_burns_ok = true;
+        for burn in BURN_ADDRESSES.iter() {
+            let response = match iter.next() {
+                Some(r) => r,
+                None => {
+                    return Err(ApiError {
+                        status: StatusCode::INTERNAL_SERVER_ERROR,
+                        message: format!("Missing balanceOf response for burn {burn}"),
+                        cause: None,
+                    });
+                }
+            };
+            if !response.success {
+                tracing::warn!(
+                    "balanceOf({burn}) reverted for token {token}, skipping token"
+                );
+                all_burns_ok = false;
+                continue;
+            }
+            let burn_balance =
+                match balanceOfCall::abi_decode_returns_validate(&response.returnData) {
+                    Ok(value) => value,
+                    Err(err) => {
+                        tracing::warn!(
+                            "Could not ABI-decode balanceOf({burn}) for token {token}, skipping token: {err:?}"
+                        );
+                        all_burns_ok = false;
+                        continue;
+                    }
+                };
+            circulating = circulating.saturating_sub(burn_balance);
+        }
+
+        if all_burns_ok {
+            out.insert(token.into(), circulating);
+        }
+    }
+
+    Ok(Json(out))
 }
 
 pub async fn update_whitelisted_token_rates(

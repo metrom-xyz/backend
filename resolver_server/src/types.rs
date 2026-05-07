@@ -59,7 +59,6 @@ pub struct DataSourcesConfig {
 #[derive(Deserialize)]
 pub struct ChainConfig {
     pub defillama_id: Option<String>,
-    pub coingecko_id: Option<String>,
     pub pricing: PricingConfig,
     pub data_sources: DataSourcesConfig,
     pub base_tokens: HashMap<Address, String>,
