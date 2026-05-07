@@ -1,39 +1,44 @@
 use std::{collections::HashMap, sync::Arc};
 
+use axum::{Json, extract::State};
 use futures::{
     TryFutureExt,
     stream::{FuturesUnordered, StreamExt},
 };
 use metrom_commons::{
+    http::ApiError,
     types::{ByChainTypeAndId, address::Address},
-    unwrap_or_api_error,
 };
 use reqwest_middleware::reqwest::StatusCode;
-use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
 pub async fn resolve(
-    call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<Vec<Address>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Json(body): Json<ByChainTypeAndId<Vec<Address>>>,
+) -> Result<Json<ByChainTypeAndId<HashMap<Address, f64>>>, ApiError> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, addresses) in chains {
+            let chain_call_context = call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?;
             futures.push(
-                unwrap_or_api_error!(
-                    call_context.by_chain_type_and_id(chain_type, chain_id),
-                    StatusCode::BAD_REQUEST,
-                    "Unsupported chain with type {chain_type} and id {chain_id}"
-                )
-                .resolvers
-                .prices
-                .resolve(
-                    addresses.into_iter().collect(),
-                    &call_context.coingecko_resolver,
-                    &call_context.defillama_resolver,
-                )
-                .map_ok(move |prices| (chain_type, chain_id, prices)),
+                chain_call_context
+                    .resolvers
+                    .prices
+                    .resolve(
+                        addresses.into_iter().collect(),
+                        &call_context.coingecko_resolver,
+                        &call_context.defillama_resolver,
+                    )
+                    .map_ok(move |prices| (chain_type, chain_id, prices)),
             );
         }
     }
@@ -49,5 +54,5 @@ pub async fn resolve(
             .extend(resolved_prices.into_iter());
     }
 
-    Ok(warp::reply::json(&prices))
+    Ok(Json(prices))
 }

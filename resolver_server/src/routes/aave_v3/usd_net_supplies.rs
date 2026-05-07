@@ -3,33 +3,43 @@ use std::{
     sync::Arc,
 };
 
+use axum::{Json, extract::State};
 use futures::{
     TryFutureExt,
     stream::{FuturesUnordered, StreamExt},
 };
 use metrom_commons::{
+    http::ApiError,
     types::{ByChainTypeAndId, address::Address},
-    unwrap_or_api_error,
 };
 use metrom_resolver_commons::AaveV3UsdNetSupplySelector;
 use reqwest_middleware::reqwest::StatusCode;
-use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
+#[allow(clippy::type_complexity)]
 pub async fn resolve(
-    call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Json(body): Json<
+        ByChainTypeAndId<HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>>>,
+    >,
+) -> Result<
+    Json<ByChainTypeAndId<HashMap<String, HashMap<Address, HashMap<AaveV3UsdNetSupplySelector, f64>>>>>,
+    ApiError,
+> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, filters) in chains {
-            let chain_resolvers = &unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            )
-            .resolvers;
+            let chain_resolvers = &call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?
+                .resolvers;
 
             futures.push(
                 chain_resolvers
@@ -45,7 +55,6 @@ pub async fn resolve(
         }
     }
 
-    #[allow(clippy::type_complexity)]
     let mut usd_net_supplies: ByChainTypeAndId<
         HashMap<String, HashMap<Address, HashMap<AaveV3UsdNetSupplySelector, f64>>>,
     > = HashMap::new();
@@ -59,5 +68,5 @@ pub async fn resolve(
             .extend(resolved_usd_net_supplies.into_iter());
     }
 
-    Ok(warp::reply::json(&usd_net_supplies))
+    Ok(Json(usd_net_supplies))
 }

@@ -6,10 +6,7 @@ use std::{
 
 use anyhow::Context;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
-use metrom_commons::{
-    types::{address::Address, chain_type::ChainType},
-    unwrap_or_api_error,
-};
+use metrom_commons::types::{address::Address, chain_type::ChainType};
 use metrom_data_sources::{
     registry::DataSourcesRegistry,
     traits::erc4626_vault::{VaultMetadata, VaultSummary},
@@ -17,7 +14,7 @@ use metrom_data_sources::{
 use metrom_resolver_commons::{Erc4626VaultMetadata, Erc4626VaultSummary};
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
-use warp::reject::Rejection;
+use metrom_commons::http::ApiError;
 
 pub struct Erc4626VaultsResolver {
     chain_type: ChainType,
@@ -129,7 +126,7 @@ impl Erc4626VaultsResolver {
     pub async fn resolve_vault_usd_tvls(
         &self,
         selector: HashMap<String, HashSet<Address>>,
-    ) -> Result<HashMap<Address, f64>, Rejection> {
+    ) -> Result<HashMap<Address, f64>, ApiError> {
         let mut resolved: HashMap<Address, f64> = HashMap::new();
 
         if selector.is_empty() {
@@ -171,13 +168,14 @@ impl Erc4626VaultsResolver {
         }
 
         while let Some(result) = futures.next().await {
-            let (vault, usd_tvl) = unwrap_or_api_error!(
-                result,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not fetch USD TVL for ERC-4626 vault on chain with type {} and id {}",
-                self.chain_type,
-                self.chain_id
-            );
+            let (vault, usd_tvl) = result.map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "Could not fetch USD TVL for ERC-4626 vault on chain with type {} and id {}",
+                    self.chain_type, self.chain_id,
+                ),
+                cause: Some(cause),
+            })?;
 
             resolved.insert(vault, usd_tvl);
             self.usd_tvl_cache.insert(vault, usd_tvl).await;

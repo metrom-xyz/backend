@@ -3,49 +3,57 @@ use std::{
     sync::Arc,
 };
 
+use axum::{
+    Json,
+    extract::{Path, State},
+};
 use futures::{
     TryFutureExt,
     stream::{FuturesUnordered, StreamExt},
 };
 use metrom_commons::{
+    http::ApiError,
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType},
-    unwrap_or_api_error,
 };
 use metrom_resolver_commons::{Erc4626VaultMetadata, Erc4626VaultSummary};
 use reqwest_middleware::reqwest::StatusCode;
-use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
 pub async fn resolve_brands(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-) -> Result<impl Reply, Rejection> {
-    let chain_call_context = unwrap_or_api_error!(
-        call_context.by_chain_type_and_id(chain_type, chain_id),
-        StatusCode::BAD_REQUEST,
-        "Unsupported chain with type {chain_type} and id {chain_id}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id)): Path<(ChainType, i32)>,
+) -> Result<Json<Vec<String>>, ApiError> {
+    let chain_call_context = call_context
+        .by_chain_type_and_id(chain_type, chain_id)
+        .map_err(|cause| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Unsupported chain with type {chain_type} and id {chain_id}"),
+            cause: Some(cause),
+        })?;
 
-    Ok(warp::reply::json(
-        &chain_call_context.resolvers.erc4626_vaults.resolve_brands(),
+    Ok(Json(
+        chain_call_context.resolvers.erc4626_vaults.resolve_brands(),
     ))
 }
 
 pub async fn resolve_vaults(
-    call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<HashSet<String>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Json(body): Json<ByChainTypeAndId<HashSet<String>>>,
+) -> Result<Json<ByChainTypeAndId<HashMap<String, Vec<Erc4626VaultSummary>>>>, ApiError> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, brands) in chains {
-            let chain_resolvers = &unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            )
-            .resolvers;
+            let chain_resolvers = &call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?
+                .resolvers;
 
             for brand in brands {
                 futures.push(
@@ -60,11 +68,11 @@ pub async fn resolve_vaults(
 
     let mut resolved: ByChainTypeAndId<HashMap<String, Vec<Erc4626VaultSummary>>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, brand, summaries) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve ERC-4626 vaults"
-        );
+        let (chain_type, chain_id, brand, summaries) = result.map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not resolve ERC-4626 vaults".into(),
+            cause: Some(cause),
+        })?;
         resolved
             .entry(chain_type)
             .or_default()
@@ -73,22 +81,29 @@ pub async fn resolve_vaults(
             .insert(brand, summaries.as_ref().clone());
     }
 
-    Ok(warp::reply::json(&resolved))
+    Ok(Json(resolved))
 }
 
 pub async fn resolve_vault(
-    call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<HashMap<String, HashSet<Address>>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Json(body): Json<ByChainTypeAndId<HashMap<String, HashSet<Address>>>>,
+) -> Result<
+    Json<ByChainTypeAndId<HashMap<String, HashMap<Address, Erc4626VaultMetadata>>>>,
+    ApiError,
+> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, brands) in chains {
-            let chain_resolvers = &unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            )
-            .resolvers;
+            let chain_resolvers = &call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?
+                .resolvers;
 
             for (brand, vaults) in brands {
                 for vault in vaults {
@@ -107,11 +122,11 @@ pub async fn resolve_vault(
     let mut resolved: ByChainTypeAndId<HashMap<String, HashMap<Address, Erc4626VaultMetadata>>> =
         HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, brand, vault, metadata) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve ERC-4626 vault metadata"
-        );
+        let (chain_type, chain_id, brand, vault, metadata) = result.map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not resolve ERC-4626 vault metadata".into(),
+            cause: Some(cause),
+        })?;
         resolved
             .entry(chain_type)
             .or_default()
@@ -122,5 +137,5 @@ pub async fn resolve_vault(
             .insert(vault, metadata);
     }
 
-    Ok(warp::reply::json(&resolved))
+    Ok(Json(resolved))
 }

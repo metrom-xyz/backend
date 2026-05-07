@@ -7,14 +7,13 @@ use std::{
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
-    unwrap_or_api_error,
     utils::humanize_u256,
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_commons::GmxV1Collateral;
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
-use warp::reject::Rejection;
+use metrom_commons::http::ApiError;
 
 use crate::resolvers::{
     coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
@@ -48,7 +47,7 @@ impl GmxV1Resolver {
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
         prices_resolver: &PricesResolver,
-    ) -> Result<HashMap<String, HashMap<Address, GmxV1Collateral>>, Rejection> {
+    ) -> Result<HashMap<String, HashMap<Address, GmxV1Collateral>>, ApiError> {
         let mut resolved = HashMap::new();
 
         if brands_and_collaterals.is_empty() {
@@ -95,13 +94,14 @@ impl GmxV1Resolver {
 
         let mut partially_resolved_by_brand = HashMap::new();
         while let Some(result) = futures.next().await {
-            let (brand, collaterals) = unwrap_or_api_error!(
-                result,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not fetch collaterals from data source on chain with type {} and id {}",
-                self.chain_type,
-                self.chain_id
-            );
+            let (brand, collaterals) = result.map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "Could not fetch collaterals from data source on chain with type {} and id {}",
+                    self.chain_type, self.chain_id,
+                ),
+                cause: Some(cause),
+            })?;
 
             partially_resolved_by_brand.insert(brand, collaterals);
         }
@@ -122,23 +122,27 @@ impl GmxV1Resolver {
 
         for (brand, partial_collaterals) in partially_resolved_by_brand {
             for (address, partial_collateral) in partial_collaterals {
-                let resolved_price = *unwrap_or_api_error!(
-                    resolved_prices.get(&address),
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "No resolved price for address {} in chain with type {} and id {}",
-                    address,
-                    self.chain_type,
-                    self.chain_id
-                );
+                let resolved_price = *resolved_prices.get(&address).ok_or_else(|| ApiError {
+                    status: StatusCode::INTERNAL_SERVER_ERROR,
+                    message: format!(
+                        "No resolved price for address {} in chain with type {} and id {}",
+                        address, self.chain_type, self.chain_id,
+                    ),
+                    cause: None,
+                })?;
 
-                let humanized_tvl = unwrap_or_api_error!(
-                    humanize_u256(partial_collateral.tvl, partial_collateral.decimals as u8),
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Could not humanize TVL for collateral with address {} in chain with type {} and id {}",
-                    address,
-                    self.chain_type,
-                    self.chain_id
-                );
+                let humanized_tvl = humanize_u256(
+                    partial_collateral.tvl,
+                    partial_collateral.decimals as u8,
+                )
+                .map_err(|cause| ApiError {
+                    status: StatusCode::INTERNAL_SERVER_ERROR,
+                    message: format!(
+                        "Could not humanize TVL for collateral with address {} in chain with type {} and id {}",
+                        address, self.chain_type, self.chain_id,
+                    ),
+                    cause: Some(cause),
+                })?;
 
                 let collateral = GmxV1Collateral {
                     decimals: partial_collateral.decimals,

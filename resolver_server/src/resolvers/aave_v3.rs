@@ -7,14 +7,13 @@ use std::{
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
-    unwrap_or_api_error,
     utils::humanize_u256,
 };
 use metrom_data_sources::{registry::DataSourcesRegistry, traits::aave_v3::AaaveV3NetPosition};
 use metrom_resolver_commons::{AaveV3Collateral, AaveV3UsdNetSupplySelector};
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
-use warp::reject::Rejection;
+use metrom_commons::http::ApiError;
 
 use crate::resolvers::{
     coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
@@ -53,7 +52,7 @@ impl AaveV3Resolver {
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
         prices_resolver: &PricesResolver,
-    ) -> Result<HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>, Rejection>
+    ) -> Result<HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>, ApiError>
     {
         let mut resolved: HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>> =
             HashMap::new();
@@ -122,12 +121,14 @@ impl AaveV3Resolver {
             >,
         > = HashMap::new();
         while let Some(result) = futures.next().await {
-            let (brand, market, collaterals) = unwrap_or_api_error!(
-                result,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not fetch collaterals from data source on chain with id {}",
-                self.chain_id
-            );
+            let (brand, market, collaterals) = result.map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "Could not fetch collaterals from data source on chain with id {}",
+                    self.chain_id,
+                ),
+                cause: Some(cause),
+            })?;
 
             collateral_addresses.extend(collaterals.keys());
             partially_resolved
@@ -143,29 +144,38 @@ impl AaveV3Resolver {
         for (brand, markets) in partially_resolved {
             for (market, partial_collaterals) in markets {
                 for (address, partial_collateral) in partial_collaterals {
-                    let resolved_price = *unwrap_or_api_error!(
-                        resolved_prices.get(&address),
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "No resolved price for address {address}"
-                    );
+                    let resolved_price =
+                        *resolved_prices.get(&address).ok_or_else(|| ApiError {
+                            status: StatusCode::INTERNAL_SERVER_ERROR,
+                            message: format!("No resolved price for address {address}"),
+                            cause: None,
+                        })?;
 
-                    let humanized_supply = unwrap_or_api_error!(
-                        humanize_u256(partial_collateral.supply, partial_collateral.decimals as u8,),
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "Could not humanize supply for collateral with address {} in chain with type {} and id {}",
-                        address,
-                        self.chain_type,
-                        self.chain_id
-                    );
+                    let humanized_supply = humanize_u256(
+                        partial_collateral.supply,
+                        partial_collateral.decimals as u8,
+                    )
+                    .map_err(|cause| ApiError {
+                        status: StatusCode::INTERNAL_SERVER_ERROR,
+                        message: format!(
+                            "Could not humanize supply for collateral with address {} in chain with type {} and id {}",
+                            address, self.chain_type, self.chain_id,
+                        ),
+                        cause: Some(cause),
+                    })?;
 
-                    let humanized_debt = unwrap_or_api_error!(
-                        humanize_u256(partial_collateral.debt, partial_collateral.decimals as u8,),
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "Could not humanize debt for collateral with address {} in chain with type {} and id {}",
-                        address,
-                        self.chain_type,
-                        self.chain_id
-                    );
+                    let humanized_debt = humanize_u256(
+                        partial_collateral.debt,
+                        partial_collateral.decimals as u8,
+                    )
+                    .map_err(|cause| ApiError {
+                        status: StatusCode::INTERNAL_SERVER_ERROR,
+                        message: format!(
+                            "Could not humanize debt for collateral with address {} in chain with type {} and id {}",
+                            address, self.chain_type, self.chain_id,
+                        ),
+                        cause: Some(cause),
+                    })?;
 
                     let collateral = AaveV3Collateral {
                         decimals: partial_collateral.decimals,
@@ -202,7 +212,7 @@ impl AaveV3Resolver {
         prices_resolver: &PricesResolver,
     ) -> Result<
         HashMap<String, HashMap<Address, HashMap<AaveV3UsdNetSupplySelector, f64>>>,
-        Rejection,
+        ApiError,
     > {
         let mut resolved: HashMap<
             String,
@@ -282,12 +292,14 @@ impl AaveV3Resolver {
             >,
         > = HashMap::new();
         while let Some(result) = futures.next().await {
-            let (brand, market, filter, net_positions) = unwrap_or_api_error!(
-                result,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not fetch net positions from data source on chain with id {}",
-                self.chain_id
-            );
+            let (brand, market, filter, net_positions) = result.map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "Could not fetch net positions from data source on chain with id {}",
+                    self.chain_id,
+                ),
+                cause: Some(cause),
+            })?;
 
             collateral_addresses.insert(filter.address);
             collateral_addresses.extend(filter.blacklisted_cross_borrow_collaterals.clone());
@@ -309,12 +321,16 @@ impl AaveV3Resolver {
                 for (filter, net_positions) in selector {
                     let mut usd_net_supply = 0.0;
 
-                    let resolved_targeted_collateral_price = *unwrap_or_api_error!(
-                        resolved_prices.get(&filter.address),
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "No resolved price for targeted collateral {}",
-                        filter.address
-                    );
+                    let resolved_targeted_collateral_price = *resolved_prices
+                        .get(&filter.address)
+                        .ok_or_else(|| ApiError {
+                            status: StatusCode::INTERNAL_SERVER_ERROR,
+                            message: format!(
+                                "No resolved price for targeted collateral {}",
+                                filter.address,
+                            ),
+                            cause: None,
+                        })?;
 
                     for (_, net_position) in net_positions {
                         // extra safety check, we ignore all accounts that have no supply
@@ -325,11 +341,15 @@ impl AaveV3Resolver {
                         usd_net_supply += net_position.supply * resolved_targeted_collateral_price;
 
                         for (token_address, debt) in net_position.debts {
-                            let resolved_price = *unwrap_or_api_error!(
-                                resolved_prices.get(&token_address),
-                                StatusCode::INTERNAL_SERVER_ERROR,
-                                "No resolved price for address {token_address}"
-                            );
+                            let resolved_price = *resolved_prices
+                                .get(&token_address)
+                                .ok_or_else(|| ApiError {
+                                    status: StatusCode::INTERNAL_SERVER_ERROR,
+                                    message: format!(
+                                        "No resolved price for address {token_address}",
+                                    ),
+                                    cause: None,
+                                })?;
                             usd_net_supply -= debt * resolved_price;
                         }
                     }

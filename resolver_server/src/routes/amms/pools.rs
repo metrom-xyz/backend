@@ -4,37 +4,44 @@ use std::{
 };
 
 use alloy::primitives::U256;
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+};
 use futures::{
     TryFutureExt,
     stream::{FuturesUnordered, StreamExt},
 };
 use metrom_commons::{
+    http::ApiError,
     types::{ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
-    unwrap_or_api_error,
 };
 use metrom_resolver_commons::{
     ActiveTick, ActiveTickAndLiquidityInRange, AmmPool, LiquidityInRange, ResolveAmmPoolsQuery,
     Tick, TickRange,
 };
 use reqwest_middleware::reqwest::StatusCode;
-use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
 pub async fn resolve(
-    call_context: Arc<CallContext>,
-    query: ResolveAmmPoolsQuery,
-    body: ByChainTypeAndId<Vec<AmmPoolId>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Query(query): Query<ResolveAmmPoolsQuery>,
+    Json(body): Json<ByChainTypeAndId<Vec<AmmPoolId>>>,
+) -> Result<Json<ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>>, ApiError> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, addresses) in chains {
-            let chain_resolvers = &unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            )
-            .resolvers;
+            let chain_resolvers = &call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?
+                .resolvers;
 
             futures.push(
                 chain_resolvers
@@ -62,47 +69,51 @@ pub async fn resolve(
             .extend(resolved_pools.into_iter());
     }
 
-    Ok(warp::reply::json(&pools))
+    Ok(Json(pools))
 }
 
 pub async fn get_all_with_usd_tvls(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    dex: String,
-) -> Result<impl Reply, Rejection> {
-    let chain_context = unwrap_or_api_error!(
-        call_context.by_chain_type_and_id(chain_type, chain_id),
-        StatusCode::BAD_REQUEST,
-        "Unsupported chain with type {chain_type} and id {chain_id}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, dex)): Path<(ChainType, i32, String)>,
+) -> Result<Json<HashMap<AmmPoolId, AmmPool>>, ApiError> {
+    let chain_context = call_context
+        .by_chain_type_and_id(chain_type, chain_id)
+        .map_err(|cause| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Unsupported chain with type {chain_type} and id {chain_id}"),
+            cause: Some(cause),
+        })?;
 
-    Ok(warp::reply::json(
-        &chain_context
-            .resolvers
-            .amm
-            .resolve_all_pools_with_usd_tvl(
-                dex,
-                &call_context.coingecko_resolver,
-                &chain_context.resolvers.prices,
-            )
-            .await?,
-    ))
+    let pools = chain_context
+        .resolvers
+        .amm
+        .resolve_all_pools_with_usd_tvl(
+            dex,
+            &call_context.coingecko_resolver,
+            &chain_context.resolvers.prices,
+        )
+        .await?;
+
+    Ok(Json(pools))
 }
 
 pub async fn get_liquidities_by_addresses(
-    call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<HashMap<AmmPoolId, Vec<Address>>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Json(body): Json<ByChainTypeAndId<HashMap<AmmPoolId, Vec<Address>>>>,
+) -> Result<Json<ByChainTypeAndId<HashMap<AmmPoolId, HashMap<Address, U256>>>>, ApiError> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, addresses_by_pool_id) in chains {
-            let chain_resolvers = &unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            )
-            .resolvers;
+            let chain_resolvers = &call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?
+                .resolvers;
 
             let addresses_by_pool_id: HashMap<AmmPoolId, HashSet<Address>> = addresses_by_pool_id
                 .into_iter()
@@ -133,22 +144,29 @@ pub async fn get_liquidities_by_addresses(
             .extend(resolved_liquidities_by_addresses.into_iter());
     }
 
-    Ok(warp::reply::json(&liquidities_by_addresses))
+    Ok(Json(liquidities_by_addresses))
 }
 
 pub async fn get_active_tick_and_liquidities_in_ranges(
-    call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<HashMap<AmmPoolId, Vec<TickRange>>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Json(body): Json<ByChainTypeAndId<HashMap<AmmPoolId, Vec<TickRange>>>>,
+) -> Result<
+    Json<ByChainTypeAndId<HashMap<AmmPoolId, HashMap<TickRange, ActiveTickAndLiquidityInRange>>>>,
+    ApiError,
+> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, ranges) in chains {
-            let chain_resolvers = &unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            )
-            .resolvers;
+            let chain_resolvers = &call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?
+                .resolvers;
 
             let ranges_by_pool_id: HashMap<AmmPoolId, HashSet<TickRange>> = ranges
                 .into_iter()
@@ -203,22 +221,26 @@ pub async fn get_active_tick_and_liquidities_in_ranges(
         }
     }
 
-    Ok(warp::reply::json(&active_tick_and_liquidities_by_ranges))
+    Ok(Json(active_tick_and_liquidities_by_ranges))
 }
 
 pub async fn get_active_ticks(
-    call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<Vec<AmmPoolId>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Json(body): Json<ByChainTypeAndId<Vec<AmmPoolId>>>,
+) -> Result<Json<ByChainTypeAndId<HashMap<AmmPoolId, ActiveTick>>>, ApiError> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, pools) in chains {
-            let chain_resolvers = &unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            )
-            .resolvers;
+            let chain_resolvers = &call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?
+                .resolvers;
 
             futures.push(
                 chain_resolvers
@@ -248,22 +270,26 @@ pub async fn get_active_ticks(
             }));
     }
 
-    Ok(warp::reply::json(&resolved))
+    Ok(Json(resolved))
 }
 
 pub async fn get_ticks_in_ranges(
-    call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<HashMap<AmmPoolId, Vec<TickRange>>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Json(body): Json<ByChainTypeAndId<HashMap<AmmPoolId, Vec<TickRange>>>>,
+) -> Result<Json<ByChainTypeAndId<HashMap<AmmPoolId, HashMap<TickRange, Vec<Tick>>>>>, ApiError> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, ranges) in chains {
-            let chain_resolvers = &unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            )
-            .resolvers;
+            let chain_resolvers = &call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?
+                .resolvers;
 
             let ranges_by_pool_id: HashMap<AmmPoolId, HashSet<TickRange>> = ranges
                 .into_iter()
@@ -309,5 +335,5 @@ pub async fn get_ticks_in_ranges(
         }
     }
 
-    Ok(warp::reply::json(&ticks_in_ranges))
+    Ok(Json(ticks_in_ranges))
 }

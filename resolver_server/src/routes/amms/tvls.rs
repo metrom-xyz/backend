@@ -1,31 +1,35 @@
 use std::{collections::HashMap, sync::Arc};
 
+use axum::{Json, extract::State};
 use futures::{
     TryFutureExt,
     stream::{FuturesUnordered, StreamExt},
 };
 use metrom_commons::{
+    http::ApiError,
     types::{ByChainTypeAndId, amm_pool_id::AmmPoolId},
-    unwrap_or_api_error,
 };
 use reqwest_middleware::reqwest::StatusCode;
-use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
 pub async fn resolve(
-    call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<Vec<AmmPoolId>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Json(body): Json<ByChainTypeAndId<Vec<AmmPoolId>>>,
+) -> Result<Json<ByChainTypeAndId<HashMap<AmmPoolId, f64>>>, ApiError> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, ids) in chains {
-            let chain_resolvers = &unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            )
-            .resolvers;
+            let chain_resolvers = &call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?
+                .resolvers;
 
             futures.push(
                 chain_resolvers
@@ -60,5 +64,5 @@ pub async fn resolve(
             .extend(resolved_tvls.into_iter());
     }
 
-    Ok(warp::reply::json(&tvls))
+    Ok(Json(tvls))
 }

@@ -1,31 +1,35 @@
 use std::{collections::HashMap, sync::Arc};
 
+use axum::{Json, extract::State};
 use futures::{
     TryFutureExt,
     stream::{FuturesUnordered, StreamExt},
 };
 use metrom_commons::{
+    http::ApiError,
     types::{ByChainTypeAndId, address::Address},
-    unwrap_or_api_error,
 };
 use metrom_resolver_commons::AddressClassification;
 use reqwest_middleware::reqwest::StatusCode;
-use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
 pub async fn resolve(
-    call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<Vec<Address>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Json(body): Json<ByChainTypeAndId<Vec<Address>>>,
+) -> Result<Json<ByChainTypeAndId<HashMap<Address, AddressClassification>>>, ApiError> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, addresses) in chains {
-            let chain_context = unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            );
+            let chain_context = call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?;
 
             futures.push(
                 chain_context
@@ -42,11 +46,11 @@ pub async fn resolve(
 
     let mut resolved: ByChainTypeAndId<HashMap<Address, AddressClassification>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, classifications) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not classify addresses"
-        );
+        let (chain_type, chain_id, classifications) = result.map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not classify addresses".into(),
+            cause: Some(cause),
+        })?;
         resolved
             .entry(chain_type)
             .or_default()
@@ -55,5 +59,5 @@ pub async fn resolve(
             .extend(classifications);
     }
 
-    Ok(warp::reply::json(&resolved))
+    Ok(Json(resolved))
 }

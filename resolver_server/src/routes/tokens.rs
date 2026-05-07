@@ -3,16 +3,20 @@ use std::{
     sync::Arc,
 };
 
+use axum::{
+    Json,
+    extract::{Query, State},
+    response::IntoResponse,
+};
 use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_chain_adapter_client::Token;
 use metrom_commons::{
+    http::ApiError,
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType},
-    unwrap_or_api_error,
 };
 use metrom_resolver_commons::{PricedToken, PricedTokenWithTotalSupply, ResolveTokensQuery};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
-use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
@@ -25,25 +29,29 @@ enum ResolvedTokens {
 }
 
 pub async fn resolve(
-    call_context: Arc<CallContext>,
-    query: ResolveTokensQuery,
-    body: ByChainTypeAndId<Vec<Address>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Query(query): Query<ResolveTokensQuery>,
+    Json(body): Json<ByChainTypeAndId<Vec<Address>>>,
+) -> Result<impl IntoResponse, ApiError> {
     let coingecko_resolver = &call_context.coingecko_resolver;
     let defillama_resolver = &call_context.defillama_resolver;
 
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, addresses) in chains {
-            let call_context = unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            );
+            let chain_call_context = call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?;
             let addresses: HashSet<Address> = addresses.into_iter().collect();
 
             futures.push(async move {
-                Ok::<(ChainType, i32, ResolvedTokens), Rejection>((
+                Ok::<(ChainType, i32, ResolvedTokens), ApiError>((
                     chain_type,
                     chain_id,
                     if query
@@ -51,15 +59,15 @@ pub async fn resolve(
                         .is_some_and(|with_usd_prices| with_usd_prices)
                     {
                         ResolvedTokens::Priced(
-                            call_context
+                            chain_call_context
                                 .resolvers
                                 .tokens
                                 .resolve_priced(
                                     addresses,
-                                    &call_context.chain_adapter_client,
+                                    &chain_call_context.chain_adapter_client,
                                     coingecko_resolver,
                                     defillama_resolver,
-                                    &call_context.resolvers.prices,
+                                    &chain_call_context.resolvers.prices,
                                 )
                                 .await?,
                         )
@@ -68,24 +76,27 @@ pub async fn resolve(
                         .is_some_and(|with_usd_tvls| with_usd_tvls)
                     {
                         ResolvedTokens::PricedWithTvl(
-                            call_context
+                            chain_call_context
                                 .resolvers
                                 .tokens
                                 .resolve_priced_with_usd_total_supply(
                                     addresses,
-                                    &call_context.chain_adapter_client,
+                                    &chain_call_context.chain_adapter_client,
                                     coingecko_resolver,
                                     defillama_resolver,
-                                    &call_context.resolvers.prices,
+                                    &chain_call_context.resolvers.prices,
                                 )
                                 .await?,
                         )
                     } else {
                         ResolvedTokens::Simple(
-                            call_context
+                            chain_call_context
                                 .resolvers
                                 .tokens
-                                .resolve_unpriced(addresses, &call_context.chain_adapter_client)
+                                .resolve_unpriced(
+                                    addresses,
+                                    &chain_call_context.chain_adapter_client,
+                                )
                                 .await?,
                         )
                     },
@@ -103,5 +114,5 @@ pub async fn resolve(
             .insert_entry(tokens);
     }
 
-    Ok(warp::reply::json(&out))
+    Ok(Json(out))
 }

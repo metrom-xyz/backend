@@ -7,7 +7,6 @@ use std::{
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     types::{address::Address, chain_type::ChainType, serde::SerdeNativeI32},
-    unwrap_or_api_error,
     utils::humanize_u256,
 };
 use metrom_data_sources::{
@@ -17,7 +16,7 @@ use metrom_data_sources::{
 use metrom_resolver_commons::OdysseyStrategyAsset;
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
-use warp::reject::Rejection;
+use metrom_commons::http::ApiError;
 
 use crate::resolvers::{
     coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
@@ -53,7 +52,7 @@ impl OdysseyResolver {
         prices_resolver: &PricesResolver,
     ) -> Result<
         HashMap<String, HashMap<SerdeNativeI32, HashMap<Address, OdysseyStrategyAsset>>>,
-        Rejection,
+        ApiError,
     > {
         let mut resolved = HashMap::new();
 
@@ -121,13 +120,14 @@ impl OdysseyResolver {
             HashMap<SerdeNativeI32, HashMap<Address, DataSourceOdysseyStrategyAsset>>,
         > = HashMap::new();
         while let Some(result) = futures.next().await {
-            let (brand, strategy_id, assets) = unwrap_or_api_error!(
-                result,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not fetch collaterals from data source on chain with type {} and id {}",
-                self.chain_type,
-                self.chain_id
-            );
+            let (brand, strategy_id, assets) = result.map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "Could not fetch collaterals from data source on chain with type {} and id {}",
+                    self.chain_type, self.chain_id,
+                ),
+                cause: Some(cause),
+            })?;
 
             asset_addresses.extend(assets.keys().copied());
 
@@ -144,32 +144,41 @@ impl OdysseyResolver {
         for (brand, strategies) in partially_resolved {
             for (strategy_id, partial_assets) in strategies {
                 for (address, partial_asset) in partial_assets {
-                    let resolved_price = *unwrap_or_api_error!(
-                        resolved_prices.get(&address),
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "No resolved price for address {} in chain with type {} and id {}",
-                        address,
-                        self.chain_type,
-                        self.chain_id
-                    );
+                    let resolved_price =
+                        *resolved_prices.get(&address).ok_or_else(|| ApiError {
+                            status: StatusCode::INTERNAL_SERVER_ERROR,
+                            message: format!(
+                                "No resolved price for address {} in chain with type {} and id {}",
+                                address, self.chain_type, self.chain_id,
+                            ),
+                            cause: None,
+                        })?;
 
-                    let humanized_deposited = unwrap_or_api_error!(
-                        humanize_u256(partial_asset.total_deposited, partial_asset.decimals as u8),
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "Could not humanize total deposited for asset with address {} in chain with type {} and id {}",
-                        address,
-                        self.chain_type,
-                        self.chain_id
-                    );
+                    let humanized_deposited = humanize_u256(
+                        partial_asset.total_deposited,
+                        partial_asset.decimals as u8,
+                    )
+                    .map_err(|cause| ApiError {
+                        status: StatusCode::INTERNAL_SERVER_ERROR,
+                        message: format!(
+                            "Could not humanize total deposited for asset with address {} in chain with type {} and id {}",
+                            address, self.chain_type, self.chain_id,
+                        ),
+                        cause: Some(cause),
+                    })?;
 
-                    let humanized_allocated = unwrap_or_api_error!(
-                        humanize_u256(partial_asset.total_allocated, partial_asset.decimals as u8),
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "Could not humanize total allocated for asset with address {} in chain with type {} and id {}",
-                        address,
-                        self.chain_type,
-                        self.chain_id
-                    );
+                    let humanized_allocated = humanize_u256(
+                        partial_asset.total_allocated,
+                        partial_asset.decimals as u8,
+                    )
+                    .map_err(|cause| ApiError {
+                        status: StatusCode::INTERNAL_SERVER_ERROR,
+                        message: format!(
+                            "Could not humanize total allocated for asset with address {} in chain with type {} and id {}",
+                            address, self.chain_type, self.chain_id,
+                        ),
+                        cause: Some(cause),
+                    })?;
 
                     let asset = OdysseyStrategyAsset {
                         decimals: partial_asset.decimals,

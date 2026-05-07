@@ -15,6 +15,28 @@ pub struct ApiError {
 
 impl Reject for ApiError {}
 
+#[cfg(feature = "http")]
+impl From<crate::http::ApiError> for ApiError {
+    fn from(value: crate::http::ApiError) -> Self {
+        let cause = match value.cause {
+            Some(cause) => cause.context(value.message),
+            None => anyhow::Error::msg(value.message),
+        };
+        Self {
+            status: value.status,
+            cause,
+        }
+    }
+}
+
+/// Phase-2 shim: lets warp routes call resolvers that now return
+/// `crate::http::ApiError`. Drop along with the rest of `commons::warp` once
+/// every consumer has migrated.
+#[cfg(feature = "http")]
+pub fn rejection_from(err: crate::http::ApiError) -> Rejection {
+    warp::reject::custom(ApiError::from(err))
+}
+
 #[macro_export]
 macro_rules! api_error {
     ($status:expr, $($i:expr),*) => {

@@ -9,16 +9,19 @@ use std::{
     time::Duration,
 };
 
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    routing::{get, post},
+};
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
     clients::{coingecko::CoingeckoClient, defillama::DefiLlamaClient},
-    types::{ByChainTypeAndId, chain_type::ChainType},
-    warp::{handle_rejection, trace_route},
+    types::ByChainTypeAndId,
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
-use metrom_resolver_commons::{ResolveAmmPoolsQuery, ResolveTokensQuery};
 use resolvers::{gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver};
-use warp::Filter;
+use tower_http::trace::TraceLayer;
 
 use crate::{
     db::Db,
@@ -31,7 +34,7 @@ use crate::{
     types::{CallContext, ChainCallContext, Config, Resolvers},
 };
 
-const MAX_BODY_SIZE_BYTES: u64 = 1024 * 32;
+const MAX_BODY_SIZE_BYTES: usize = 1024 * 32;
 const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub async fn start() {
@@ -252,214 +255,89 @@ pub async fn start() {
         call_context,
     ));
 
-    let global_filter = warp::any().map(move || call_context.clone());
+    let amms_router = Router::new()
+        .route("/pools", post(routes::amms::pools::resolve))
+        .route("/tvls", post(routes::amms::tvls::resolve))
+        .route(
+            "/pools-with-usd-tvls/{chain_type}/{chain_id}/{dex}",
+            get(routes::amms::pools::get_all_with_usd_tvls),
+        )
+        .route(
+            "/liquidities-by-addresses",
+            post(routes::amms::pools::get_liquidities_by_addresses),
+        )
+        .route(
+            "/active-ticks-and-liquidities-in-ranges",
+            post(routes::amms::pools::get_active_tick_and_liquidities_in_ranges),
+        )
+        .route(
+            "/active-ticks",
+            post(routes::amms::pools::get_active_ticks),
+        )
+        .route(
+            "/ticks-in-ranges",
+            post(routes::amms::pools::get_ticks_in_ranges),
+        );
 
-    let v1_resolvers_filter = global_filter
-        .and(warp::path("v1"))
-        .and(warp::path("resolvers"));
+    let aave_v3_router = Router::new()
+        .route("/collaterals", post(routes::aave_v3::collaterals::resolve))
+        .route(
+            "/usd-net-supplies",
+            post(routes::aave_v3::usd_net_supplies::resolve),
+        );
 
-    let tokens_resolver = v1_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("tokens"))
-        .and(warp::query::<ResolveTokensQuery>())
-        .and(warp::body::json())
-        .and_then(routes::tokens::resolve);
+    let erc4626_vaults_router = Router::new()
+        .route(
+            "/{chain_type}/{chain_id}/brands",
+            get(routes::erc4626_vaults::resolve_brands),
+        )
+        .route("/vaults", post(routes::erc4626_vaults::resolve_vaults))
+        .route("/vault", post(routes::erc4626_vaults::resolve_vault));
 
-    let prices_resolver = v1_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("prices"))
-        .and(warp::body::json())
-        .and_then(routes::prices::resolve);
+    let v1_resolvers_router = Router::new()
+        .route("/tokens", post(routes::tokens::resolve))
+        .route("/prices", post(routes::prices::resolve))
+        .nest("/amms", amms_router)
+        .route(
+            "/liquity-v2/collaterals",
+            post(routes::liquity_v2::collaterals::resolve),
+        )
+        .route(
+            "/gmx-v1/collaterals",
+            post(routes::gmx_v1::collaterals::resolve),
+        )
+        .nest("/aave-v3", aave_v3_router)
+        .route(
+            "/blocks/{chain_type}/{chain_id}/latest-safe",
+            get(routes::blocks::resolve_latest_safe),
+        )
+        .route(
+            "/blocks/{chain_type}/{chain_id}/{timestamp}",
+            get(routes::blocks::resolve_at),
+        )
+        .route(
+            "/address-classifications",
+            post(routes::address_classifications::resolve),
+        )
+        .nest("/erc4626-vaults", erc4626_vaults_router)
+        .route(
+            "/odysseys/strategy-assets",
+            post(routes::odyssey::strategy_assets::resolve),
+        )
+        .route("/apr-datas", post(routes::apr_data::resolve));
 
-    let v1_amm_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("amms"));
-
-    let amm_pools_resolver = v1_amm_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("pools"))
-        .and(warp::query::<ResolveAmmPoolsQuery>())
-        .and(warp::body::json())
-        .and_then(routes::amms::pools::resolve);
-
-    let amm_pool_tvls_resolver = v1_amm_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("tvls"))
-        .and(warp::body::json())
-        .and_then(routes::amms::tvls::resolve);
-
-    let amm_pools_with_usd_tvls_resolver = v1_amm_resolvers_filter
-        .clone()
-        .and(warp::get())
-        .and(warp::path!(
-            "pools-with-usd-tvls" / ChainType / i32 / String
-        ))
-        .and_then(routes::amms::pools::get_all_with_usd_tvls);
-
-    let amm_pools_liquidities_by_addresses_resolver = v1_amm_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("liquidities-by-addresses"))
-        .and(warp::body::json())
-        .and_then(routes::amms::pools::get_liquidities_by_addresses);
-
-    let amm_pools_active_tick_and_liquidities_in_ranges_resolver = v1_amm_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("active-ticks-and-liquidities-in-ranges"))
-        .and(warp::body::json())
-        .and_then(routes::amms::pools::get_active_tick_and_liquidities_in_ranges);
-
-    let amm_pools_active_ticks_resolver = v1_amm_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("active-ticks"))
-        .and(warp::body::json())
-        .and_then(routes::amms::pools::get_active_ticks);
-
-    let amm_pools_ticks_in_range_resolver = v1_amm_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("ticks-in-ranges"))
-        .and(warp::body::json())
-        .and_then(routes::amms::pools::get_ticks_in_ranges);
-
-    let v1_liquity_v2_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("liquity-v2"));
-
-    let liquity_v2_collaterals_resolver = v1_liquity_v2_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("collaterals"))
-        .and(warp::body::json())
-        .and_then(routes::liquity_v2::collaterals::resolve);
-
-    let v1_gmx_v1_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("gmx-v1"));
-
-    let gmx_v1_collaterals_resolver = v1_gmx_v1_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("collaterals"))
-        .and(warp::body::json())
-        .and_then(routes::gmx_v1::collaterals::resolve);
-
-    let v1_aave_v3_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("aave-v3"));
-
-    let aave_v3_collaterals_resolver = v1_aave_v3_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("collaterals"))
-        .and(warp::body::json())
-        .and_then(routes::aave_v3::collaterals::resolve);
-
-    let aave_v3_usd_net_supplies_resolver = v1_aave_v3_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("usd-net-supplies"))
-        .and(warp::body::json())
-        .and_then(routes::aave_v3::usd_net_supplies::resolve);
-
-    let latest_safe_blocks_resolver = v1_resolvers_filter
-        .clone()
-        .and(warp::get())
-        .and(warp::path!("blocks" / ChainType / i32 / "latest-safe"))
-        .and_then(routes::blocks::resolve_latest_safe);
-
-    let blocks_at_timestamp_resolver = v1_resolvers_filter
-        .clone()
-        .and(warp::get())
-        .and(warp::path!("blocks" / ChainType / i32 / i64))
-        .and_then(routes::blocks::resolve_at);
-
-    let address_classifications_resolver = v1_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("address-classifications"))
-        .and(warp::body::json())
-        .and_then(routes::address_classifications::resolve);
-
-    let v1_erc4626_resolvers_filter =
-        v1_resolvers_filter.clone().and(warp::path("erc4626-vaults"));
-
-    let erc4626_brands_resolver = v1_erc4626_resolvers_filter
-        .clone()
-        .and(warp::get())
-        .and(warp::path!(ChainType / i32 / "brands"))
-        .and_then(routes::erc4626_vaults::resolve_brands);
-
-    let erc4626_vaults_resolver_route = v1_erc4626_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("vaults"))
-        .and(warp::body::json())
-        .and_then(routes::erc4626_vaults::resolve_vaults);
-
-    let erc4626_vault_resolver = v1_erc4626_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("vault"))
-        .and(warp::body::json())
-        .and_then(routes::erc4626_vaults::resolve_vault);
-
-    let odyssey_strategy_assets_resolver = v1_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("odysseys" / "strategy-assets"))
-        .and(warp::body::json())
-        .and_then(routes::odyssey::strategy_assets::resolve);
-
-    let apr_data_resolver = v1_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("apr-datas"))
-        .and(warp::body::json())
-        .and_then(routes::apr_data::resolve);
+    let app = Router::new()
+        .nest("/v1/resolvers", v1_resolvers_router)
+        .layer(DefaultBodyLimit::max(MAX_BODY_SIZE_BYTES))
+        .layer(TraceLayer::new_for_http())
+        .with_state(call_context);
 
     tracing::info!("Running server");
 
-    warp::serve(
-        tokens_resolver
-            .or(prices_resolver)
-            .or(amm_pools_resolver)
-            .or(amm_pool_tvls_resolver)
-            .or(amm_pools_with_usd_tvls_resolver)
-            .or(amm_pools_liquidities_by_addresses_resolver)
-            .or(amm_pools_active_tick_and_liquidities_in_ranges_resolver)
-            .or(amm_pools_active_ticks_resolver)
-            .or(amm_pools_ticks_in_range_resolver)
-            .or(liquity_v2_collaterals_resolver)
-            .or(gmx_v1_collaterals_resolver)
-            .or(aave_v3_collaterals_resolver)
-            .or(aave_v3_usd_net_supplies_resolver)
-            .or(latest_safe_blocks_resolver)
-            .or(blocks_at_timestamp_resolver)
-            .or(address_classifications_resolver)
-            .or(erc4626_brands_resolver)
-            .or(erc4626_vaults_resolver_route)
-            .or(erc4626_vault_resolver)
-            .or(odyssey_strategy_assets_resolver)
-            .or(apr_data_resolver)
-            .recover(handle_rejection)
-            .with(trace_route()),
-    )
-    .run((config.api.host, config.api.port))
-    .await;
+    let listener = tokio::net::TcpListener::bind((config.api.host, config.api.port))
+        .await
+        .expect("Could not bind to address");
+    axum::serve(listener, app)
+        .await
+        .expect("Server crashed");
 }

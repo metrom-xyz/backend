@@ -24,7 +24,7 @@ use metrom_resolver_commons::{
     DistributableData, TickRange,
 };
 use moka::future::Cache;
-use warp::reject::Rejection;
+use metrom_commons::http::ApiError;
 
 use crate::resolvers::{
     aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
@@ -72,7 +72,7 @@ impl AprDataResolver {
         aave_v3_resolver: &AaveV3Resolver,
         odyssey_resolver: &OdysseyResolver,
         erc4626_vaults_resolver: &Erc4626VaultsResolver,
-    ) -> Result<AprData, Rejection> {
+    ) -> Result<AprData, ApiError> {
         let mut resolved = AprData::default();
 
         if selector.is_empty() {

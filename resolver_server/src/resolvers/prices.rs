@@ -6,14 +6,11 @@ use std::{
 
 use alloy::primitives::address;
 use futures::{StreamExt, stream::FuturesUnordered};
-use metrom_commons::{
-    types::{address::Address, chain_type::ChainType},
-    unwrap_or_api_error,
-};
+use metrom_commons::types::{address::Address, chain_type::ChainType};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
-use warp::reject::Rejection;
+use metrom_commons::http::ApiError;
 
 use crate::resolvers::{coingecko::CoingeckoResolver, defillama::DefiLlamaResolver};
 
@@ -53,21 +50,23 @@ impl PricesResolver {
     pub async fn resolve_base_token_usd_prices(
         &self,
         coingecko_resolver: &CoingeckoResolver,
-    ) -> Result<HashMap<Address, f64>, Rejection> {
+    ) -> Result<HashMap<Address, f64>, ApiError> {
         let mut resolved = HashMap::new();
 
-        let fetched = unwrap_or_api_error!(
-            coingecko_resolver.resolve().await,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not fetch base token USD prices from Coingecko"
-        );
+        let fetched = coingecko_resolver.resolve().await.map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not fetch base token USD prices from Coingecko".into(),
+            cause: Some(cause),
+        })?;
 
         for (address, coingecko_id) in &self.base_tokens {
-            let usd_price = unwrap_or_api_error!(
-                fetched.get(coingecko_id),
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not find resolved USD price for base token with Coingecko id {coingecko_id} and address {address}"
-            );
+            let usd_price = fetched.get(coingecko_id).ok_or_else(|| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "Could not find resolved USD price for base token with Coingecko id {coingecko_id} and address {address}",
+                ),
+                cause: None,
+            })?;
             resolved.insert(*address, *usd_price);
             self.cache.insert(*address, *usd_price).await;
         }
@@ -80,7 +79,7 @@ impl PricesResolver {
         addresses: HashSet<Address>,
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
-    ) -> Result<HashMap<Address, f64>, Rejection> {
+    ) -> Result<HashMap<Address, f64>, ApiError> {
         let mut resolved = HashMap::new();
 
         if addresses.is_empty() {
@@ -126,17 +125,18 @@ impl PricesResolver {
         }
 
         // try with defillama now, otherwise fallback on "manual" dex based resolution
-        let defillama_resolved_prices = unwrap_or_api_error!(
-            defillama_resolver
-                .resolve(
-                    self.chain_type,
-                    self.chain_id,
-                    new_unresolved_addresses_v1.clone()
-                )
-                .await,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve token prices on DefiLlama"
-        );
+        let defillama_resolved_prices = defillama_resolver
+            .resolve(
+                self.chain_type,
+                self.chain_id,
+                new_unresolved_addresses_v1.clone(),
+            )
+            .await
+            .map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: "Could not resolve token prices on DefiLlama".into(),
+                cause: Some(cause),
+            })?;
 
         let mut new_unresolved_addresses_v2: HashSet<Address> = HashSet::new();
         for address in new_unresolved_addresses_v1 {
@@ -164,12 +164,14 @@ impl PricesResolver {
 
         let mut priceable_pools = HashMap::new();
         while let Some(result) = futures.next().await {
-            let pools = unwrap_or_api_error!(
-                result,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not fetch priceable pools from data source on chain with id {}",
-                self.chain_id
-            );
+            let pools = result.map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "Could not fetch priceable pools from data source on chain with id {}",
+                    self.chain_id,
+                ),
+                cause: Some(cause),
+            })?;
             priceable_pools.extend(pools);
         }
 
@@ -177,14 +179,14 @@ impl PricesResolver {
             resolve_priceable_pool_token_prices(&priceable_pools, None, &base_token_usd_prices);
 
         for address in new_unresolved_addresses_v2 {
-            let usd_price = unwrap_or_api_error!(
-                resolved_prices.get(&address),
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "No resolved USD price for token with address {} in chain with type {} and id {}",
-                address,
-                self.chain_type,
-                self.chain_id
-            );
+            let usd_price = resolved_prices.get(&address).ok_or_else(|| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "No resolved USD price for token with address {} in chain with type {} and id {}",
+                    address, self.chain_type, self.chain_id,
+                ),
+                cause: None,
+            })?;
             resolved.insert(address, *usd_price);
             self.cache.insert(address, *usd_price).await;
         }

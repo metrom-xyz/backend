@@ -3,33 +3,45 @@ use std::{
     sync::Arc,
 };
 
+use axum::{Json, extract::State};
 use futures::{
     TryFutureExt,
     stream::{FuturesUnordered, StreamExt},
 };
 use metrom_commons::{
+    http::ApiError,
     types::{ByChainTypeAndId, address::Address, serde::SerdeNativeI32},
-    unwrap_or_api_error,
 };
 use metrom_resolver_commons::OdysseyStrategyAsset;
 use reqwest_middleware::reqwest::StatusCode;
-use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
+#[allow(clippy::type_complexity)]
 pub async fn resolve(
-    call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Json(body): Json<ByChainTypeAndId<HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>>>>,
+) -> Result<
+    Json<
+        ByChainTypeAndId<
+            HashMap<String, HashMap<SerdeNativeI32, HashMap<Address, OdysseyStrategyAsset>>>,
+        >,
+    >,
+    ApiError,
+> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, strategy_assets) in chains {
-            let chain_resolvers = &unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            )
-            .resolvers;
+            let chain_resolvers = &call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?
+                .resolvers;
 
             futures.push(
                 chain_resolvers
@@ -45,7 +57,6 @@ pub async fn resolve(
         }
     }
 
-    #[allow(clippy::type_complexity)]
     let mut strategy_assets: ByChainTypeAndId<
         HashMap<String, HashMap<SerdeNativeI32, HashMap<Address, OdysseyStrategyAsset>>>,
     > = HashMap::new();
@@ -59,5 +70,5 @@ pub async fn resolve(
             .extend(resolved_strategy_assets.into_iter());
     }
 
-    Ok(warp::reply::json(&strategy_assets))
+    Ok(Json(strategy_assets))
 }

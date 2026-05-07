@@ -1,29 +1,33 @@
 use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::B256;
+use axum::{Json, extract::State};
 use futures::{
     TryFutureExt,
     stream::{FuturesUnordered, StreamExt},
 };
-use metrom_commons::{types::ByChainTypeAndId, unwrap_or_api_error};
+use metrom_commons::{http::ApiError, types::ByChainTypeAndId};
 use metrom_resolver_commons::{AprData, CampaignAprDataSelector};
 use reqwest_middleware::reqwest::StatusCode;
-use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
 pub async fn resolve(
-    call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<HashMap<B256, CampaignAprDataSelector>>,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Json(body): Json<ByChainTypeAndId<HashMap<B256, CampaignAprDataSelector>>>,
+) -> Result<Json<ByChainTypeAndId<AprData>>, ApiError> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, selector) in chains {
-            let chain_call_context = unwrap_or_api_error!(
-                call_context.by_chain_type_and_id(chain_type, chain_id),
-                StatusCode::BAD_REQUEST,
-                "Unsupported chain with type {chain_type} and id {chain_id}"
-            );
+            let chain_call_context = call_context
+                .by_chain_type_and_id(chain_type, chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: format!(
+                        "Unsupported chain with type {chain_type} and id {chain_id}"
+                    ),
+                    cause: Some(cause),
+                })?;
             futures.push(
                 chain_call_context
                     .resolvers
@@ -56,5 +60,5 @@ pub async fn resolve(
             .insert(chain_id, resolved_apr_datas);
     }
 
-    Ok(warp::reply::json(&apr_datas))
+    Ok(Json(apr_datas))
 }
