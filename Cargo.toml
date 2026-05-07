@@ -18,7 +18,6 @@ members = [
     "data_sources",
     "hypersync_indexer_sdk",
     "hypersync_uni_v3_indexer",
-    "invites_api",
     "metrics_api",
     "metronome",
     "points_api",
