@@ -6770,6 +6770,7 @@ version = "0.4.1"
 dependencies = [
  "alloy",
  "anyhow",
+ "axum 0.8.9",
  "deadpool-postgres",
  "metrom-commons",
  "metrom-data-sources",
@@ -6777,10 +6778,10 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tower-http",
  "tracing",
  "utoipa",
  "utoipa-swagger-ui",
- "warp",
 ]
 
 [[package]]

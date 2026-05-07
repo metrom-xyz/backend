@@ -4,14 +4,14 @@ use std::{
 };
 
 use alloy::transports::http::reqwest::StatusCode;
+use axum::{Json, extract::State};
 use metrom_commons::{
+    http::ApiError,
     types::{ByChainTypeAndId, address::Address},
-    unwrap_or_api_error,
     utils::humanize_u256,
 };
 use serde::Serialize;
 use utoipa::ToSchema;
-use warp::{Reply, reject::Rejection};
 
 use crate::types::CallContext;
 
@@ -58,15 +58,18 @@ pub struct Response {
         )
     ),
 )]
-pub async fn get_base(call_context: Arc<CallContext>) -> Result<impl Reply, Rejection> {
-    let distributed = unwrap_or_api_error!(
-        call_context
-            .db
-            .get_token_distributions_across_chains()
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not get distributions aross chains from the database"
-    );
+pub async fn get_base(
+    State(call_context): State<Arc<CallContext>>,
+) -> Result<Json<Response>, ApiError> {
+    let distributed = call_context
+        .db
+        .get_token_distributions_across_chains()
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not get distributions aross chains from the database".into(),
+            cause: Some(cause.into()),
+        })?;
 
     let mut selector: ByChainTypeAndId<HashSet<Address>> = HashMap::new();
     for (chain_type, chain_ids) in distributed.iter() {
@@ -90,11 +93,15 @@ pub async fn get_base(call_context: Arc<CallContext>) -> Result<impl Reply, Reje
         }
     }
 
-    let mut priced_tokens = unwrap_or_api_error!(
-        call_context.resolver.resolve_priced_tokens(selector).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not fetch resolved priced tokens"
-    );
+    let mut priced_tokens = call_context
+        .resolver
+        .resolve_priced_tokens(selector)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not fetch resolved priced tokens".into(),
+            cause: Some(cause.into()),
+        })?;
 
     let mut response = Response {
         breakdown: HashMap::new(),
@@ -121,24 +128,28 @@ pub async fn get_base(call_context: Arc<CallContext>) -> Result<impl Reply, Reje
             let breakdown_by_chain_id = breakdown_by_chain_type.entry(chain_id).or_default();
             for (token_address, amounts) in tokens.into_iter() {
                 if let Some(priced_token) = by_chain_id.remove(&token_address) {
-                    let humanized_distributed_amount = unwrap_or_api_error!(
-                        humanize_u256(amounts.distributed, priced_token.decimals as u8),
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "Could not humanize distributed amount for token {} in chain with type {} and id {}",
-                        token_address,
-                        chain_type,
-                        chain_id
-                    );
+                    let humanized_distributed_amount =
+                        humanize_u256(amounts.distributed, priced_token.decimals as u8).map_err(
+                            |cause| ApiError {
+                                status: StatusCode::INTERNAL_SERVER_ERROR,
+                                message: format!(
+                                    "Could not humanize distributed amount for token {token_address} in chain with type {chain_type} and id {chain_id}"
+                                ),
+                                cause: Some(cause),
+                            },
+                        )?;
                     let usd_distributed = humanized_distributed_amount * priced_token.usd_price;
 
-                    let humanized_recovered_amount = unwrap_or_api_error!(
-                        humanize_u256(amounts.recovered, priced_token.decimals as u8),
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "Could not humanize recovered amount for token {} in chain with type {} and id {}",
-                        token_address,
-                        chain_type,
-                        chain_id
-                    );
+                    let humanized_recovered_amount =
+                        humanize_u256(amounts.recovered, priced_token.decimals as u8).map_err(
+                            |cause| ApiError {
+                                status: StatusCode::INTERNAL_SERVER_ERROR,
+                                message: format!(
+                                    "Could not humanize recovered amount for token {token_address} in chain with type {chain_type} and id {chain_id}"
+                                ),
+                                cause: Some(cause),
+                            },
+                        )?;
                     let usd_recovered = humanized_recovered_amount * priced_token.usd_price;
 
                     breakdown_by_chain_id.insert(
@@ -165,5 +176,5 @@ pub async fn get_base(call_context: Arc<CallContext>) -> Result<impl Reply, Reje
         }
     }
 
-    Ok(warp::reply::json(&response))
+    Ok(Json(response))
 }

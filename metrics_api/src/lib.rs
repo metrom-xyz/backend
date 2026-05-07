@@ -4,14 +4,23 @@ mod types;
 
 use std::{sync::Arc, time::Duration};
 
-use metrom_commons::warp::{handle_rejection, trace_route};
+use axum::{
+    Router,
+    http::{Method, header},
+    routing::get,
+};
 use metrom_resolver_client::ResolverClient;
-use types::Config;
+use tower_http::{
+    cors::{Any, CorsLayer},
+    trace::TraceLayer,
+};
 use utoipa::OpenApi;
-use utoipa_swagger_ui::Config as SwaggerUiConfig;
-use warp::Filter;
+use utoipa_swagger_ui::SwaggerUi;
 
-use crate::{db::Db, types::CallContext};
+use crate::{
+    db::Db,
+    types::{CallContext, Config},
+};
 
 const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -43,36 +52,27 @@ pub async fn start() {
         supported_chains: config.supported_chains,
     });
 
-    let swagger_ui_config = Arc::new(SwaggerUiConfig::from("/api-doc.json"));
+    let v1_router = Router::new().route("/base", get(routes::v1::base::get_base));
 
-    let openapi = ApiDoc::openapi();
-    let get_swagger_json = warp::path("api-doc.json")
-        .and(warp::get())
-        .map(move || warp::reply::json(&openapi));
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods([Method::GET])
+        .allow_headers([header::CONTENT_TYPE])
+        .max_age(Duration::from_secs(600));
 
-    let get_swagger_ui = warp::path("swagger-ui")
-        .and(warp::get())
-        .and(warp::path::full())
-        .and(warp::path::tail())
-        .and(warp::any().map(move || swagger_ui_config.clone()))
-        .and_then(routes::documentation::serve_swagger_ui);
+    let app = Router::new()
+        .nest("/v1", v1_router)
+        .merge(SwaggerUi::new("/swagger-ui").url("/api-doc.json", ApiDoc::openapi()))
+        .layer(TraceLayer::new_for_http())
+        .layer(cors)
+        .with_state(call_context);
 
-    let global_filter = warp::any().map(move || call_context.clone()).boxed();
+    tracing::info!("Running server");
 
-    let cors = warp::cors()
-        .allow_any_origin()
-        .allow_method(warp::http::Method::GET)
-        .allow_header("Content-Type")
-        .max_age(600);
-
-    warp::serve(
-        get_swagger_json
-            .or(get_swagger_ui)
-            .or(routes::v1::get_routes(global_filter.clone()))
-            .with(cors)
-            .recover(handle_rejection)
-            .with(trace_route()),
-    )
-    .run((config.api.host, config.api.port))
-    .await;
+    let listener = tokio::net::TcpListener::bind((config.api.host, config.api.port))
+        .await
+        .expect("Could not bind to address");
+    axum::serve(listener, app)
+        .await
+        .expect("Server crashed");
 }

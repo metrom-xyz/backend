@@ -7,14 +7,15 @@ rust-version.workspace = true
 [dependencies]
 alloy = { version = "1.8.3", features = ["postgres", "serde"] }
 anyhow = "1.0.102"
+axum = "0.8.9"
 deadpool-postgres = "0.14.1"
-metrom-commons = { path = "../commons", features = ["utoipa"] }
+metrom-commons = { path = "../commons", features = ["utoipa", "http"] }
 metrom-data-sources = { path = "../data_sources" }
 metrom-resolver-client = { path = "../resolver_client", features = ["utoipa"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
-tokio = { version = "1.50.0", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.50.0", features = ["macros", "net", "rt-multi-thread"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1.44"
 utoipa = "5.4.0"
-utoipa-swagger-ui = "9.0.2"
-warp = { version = "0.4.2", features = ["server"] }
+utoipa-swagger-ui = { version = "9.0.2", features = ["axum"] }
