@@ -19,7 +19,6 @@ pub struct VaultMetadata {
     pub underlying_decimals: u8,
     pub share_decimals: u8,
     pub total_assets: U256,
-    pub total_supply: U256,
     /// Assets returned per `10^share_decimals` shares.
     pub price_per_share: U256,
 }

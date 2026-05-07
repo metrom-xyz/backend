@@ -1,38 +1,35 @@
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
     time::Duration,
 };
 
 use alloy::primitives::U256;
-use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
+    http::ApiError,
     types::{address::Address, chain_type::ChainType},
-    utils::humanize_u256,
+    utils::dehumanize_u256,
 };
-use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_commons::{PricedToken, PricedTokenWithTotalSupply, Token};
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
-use metrom_commons::http::ApiError;
 
 use crate::resolvers::{
     coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
 };
 
 #[derive(Clone)]
-struct CachedUsdPriceAndTotalSupply {
+struct CachedUsdPriceAndUsdTotalSupply {
     usd_price: f64,
-    total_supply: U256,
+    usd_total_supply: f64,
 }
 
 pub struct TokensResolver {
     chain_type: ChainType,
     chain_id: i32,
-    usd_price_and_total_supply_cache: Cache<Address, CachedUsdPriceAndTotalSupply>,
+    coingecko_id: Option<String>,
+    usd_price_and_total_supply_cache: Cache<Address, CachedUsdPriceAndUsdTotalSupply>,
     tokens_cache: Cache<Address, Token>,
-    data_sources: Arc<DataSourcesRegistry>,
 }
 
 impl TokensResolver {
@@ -40,14 +37,14 @@ impl TokensResolver {
         chain_type: ChainType,
         chain_id: i32,
         cache_ttl: Duration,
-        data_sources: Arc<DataSourcesRegistry>,
+        coingecko_id: Option<String>,
     ) -> Self {
         Self {
             chain_type,
             chain_id,
+            coingecko_id,
             usd_price_and_total_supply_cache: Cache::builder().time_to_live(cache_ttl).build(),
             tokens_cache: Cache::builder().time_to_live(cache_ttl).build(),
-            data_sources,
         }
     }
 
@@ -151,6 +148,15 @@ impl TokensResolver {
             return Ok(resolved);
         }
 
+        let coingecko_id = self.coingecko_id.as_ref().ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "No coingecko id configured for chain with type {} and id {}: cannot resolve USD total supply",
+                self.chain_type, self.chain_id,
+            ),
+            cause: None,
+        })?;
+
         let mut resolved_unpriced = self
             .resolve_unpriced(addresses.clone(), chain_adapter_client)
             .await?;
@@ -167,28 +173,16 @@ impl TokensResolver {
                     cause: None,
                 })?;
 
-                let humanized_total_supply =
-                    humanize_u256(cached.total_supply, token_metadata.decimals as u8).map_err(
-                        |cause| ApiError {
-                            status: StatusCode::INTERNAL_SERVER_ERROR,
-                            message: format!(
-                                "Could not humanize total supply for token with address {} on chain with type {} and id {}",
-                                address, self.chain_type, self.chain_id,
-                            ),
-                            cause: Some(cause),
-                        },
-                    )?;
-
                 resolved.insert(
                     *address,
-                    PricedTokenWithTotalSupply {
-                        decimals: token_metadata.decimals,
-                        symbol: token_metadata.symbol.clone(),
-                        name: token_metadata.name.clone(),
-                        usd_price: cached.usd_price,
-                        total_supply: cached.total_supply,
-                        usd_total_supply: humanized_total_supply * cached.usd_price,
-                    },
+                    self.build_priced(
+                        *address,
+                        token_metadata.decimals,
+                        token_metadata.symbol.clone(),
+                        token_metadata.name.clone(),
+                        cached.usd_price,
+                        cached.usd_total_supply,
+                    )?,
                 );
             } else {
                 unresolved_addresses.insert(*address);
@@ -199,55 +193,27 @@ impl TokensResolver {
             return Ok(resolved);
         }
 
-        let data_source = self
-            .data_sources
-            .try_get_fungible_asset(self.chain_type, self.chain_id)
-            .map_err(|cause| ApiError {
-                status: StatusCode::BAD_REQUEST,
-                message: format!(
-                    "No fungible asset data source for chain with type {} and id {}",
-                    self.chain_type, self.chain_id,
-                ),
-                cause: Some(cause.into()),
-            })?;
-
-        let block_number = chain_adapter_client
-            .fetch_latest_safe_block()
+        let market_caps = coingecko_resolver
+            .resolve_market_caps(coingecko_id, unresolved_addresses.clone())
             .await
             .map_err(|cause| ApiError {
                 status: StatusCode::INTERNAL_SERVER_ERROR,
                 message: format!(
-                    "Could not fetch latest safe block from chain adapter for chain with type {} and id {}",
+                    "Could not resolve market caps from CoinGecko on network {coingecko_id} for chain with type {} and id {}",
                     self.chain_type, self.chain_id,
                 ),
-                cause: Some(cause.into()),
-            })?
-            .number;
-
-        let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
-        for unresolved_address in unresolved_addresses.clone() {
-            futures.push(
-                data_source
-                    .fetch_total_supply(unresolved_address, block_number)
-                    .map_ok(move |supply| (unresolved_address, supply)),
-            );
-        }
-
-        let mut total_supplies: HashMap<Address, U256> = HashMap::new();
-        while let Some(result) = futures.next().await {
-            let (address, total_supply) = result.map_err(|cause| ApiError {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                message: "Could not fetch total supplies from data source".into(),
                 cause: Some(cause),
             })?;
-            total_supplies.insert(address, total_supply);
-        }
 
         let resolved_prices = prices_resolver
-            .resolve(unresolved_addresses, coingecko_resolver, defillama_resolver)
+            .resolve(
+                unresolved_addresses.clone(),
+                coingecko_resolver,
+                defillama_resolver,
+            )
             .await?;
 
-        for (address, total_supply) in total_supplies {
+        for address in unresolved_addresses {
             let token_metadata = resolved_unpriced.remove(&address).ok_or_else(|| ApiError {
                 status: StatusCode::INTERNAL_SERVER_ERROR,
                 message: format!(
@@ -257,7 +223,7 @@ impl TokensResolver {
                 cause: None,
             })?;
 
-            let resolved_price = *resolved_prices.get(&address).ok_or_else(|| ApiError {
+            let usd_price = *resolved_prices.get(&address).ok_or_else(|| ApiError {
                 status: StatusCode::INTERNAL_SERVER_ERROR,
                 message: format!(
                     "No resolved price for address {} in chain with type {} and id {}",
@@ -266,41 +232,69 @@ impl TokensResolver {
                 cause: None,
             })?;
 
-            let humanized_total_supply =
-                humanize_u256(total_supply, token_metadata.decimals as u8).map_err(|cause| {
-                    ApiError {
-                        status: StatusCode::INTERNAL_SERVER_ERROR,
-                        message: format!(
-                            "Could not humanize total supply for token with address {} on chain with type {} and id {}",
-                            address, self.chain_type, self.chain_id,
-                        ),
-                        cause: Some(cause),
-                    }
-                })?;
-            let usd_total_supply = humanized_total_supply * resolved_price;
+            let usd_total_supply = *market_caps.get(&address).ok_or_else(|| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "No CoinGecko market cap available for token with address {address} on network {coingecko_id}, chain with type {} and id {}",
+                    self.chain_type, self.chain_id,
+                ),
+                cause: None,
+            })?;
 
             resolved.insert(
                 address,
-                PricedTokenWithTotalSupply {
-                    decimals: token_metadata.decimals,
-                    symbol: token_metadata.symbol,
-                    name: token_metadata.name,
-                    usd_price: resolved_price,
-                    total_supply,
+                self.build_priced(
+                    address,
+                    token_metadata.decimals,
+                    token_metadata.symbol,
+                    token_metadata.name,
+                    usd_price,
                     usd_total_supply,
-                },
+                )?,
             );
             self.usd_price_and_total_supply_cache
                 .insert(
                     address,
-                    CachedUsdPriceAndTotalSupply {
-                        usd_price: resolved_price,
-                        total_supply,
+                    CachedUsdPriceAndUsdTotalSupply {
+                        usd_price,
+                        usd_total_supply,
                     },
                 )
                 .await;
         }
 
         Ok(resolved)
+    }
+
+    fn build_priced(
+        &self,
+        address: Address,
+        decimals: i32,
+        symbol: String,
+        name: String,
+        usd_price: f64,
+        usd_total_supply: f64,
+    ) -> Result<PricedTokenWithTotalSupply, ApiError> {
+        let total_supply = if usd_price > 0.0 {
+            let circulating = usd_total_supply / usd_price;
+            dehumanize_u256(circulating, decimals as u8).map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "Could not derive token-unit total supply for token with address {address} on chain with type {} and id {}",
+                    self.chain_type, self.chain_id,
+                ),
+                cause: Some(cause),
+            })?
+        } else {
+            U256::ZERO
+        };
+        Ok(PricedTokenWithTotalSupply {
+            decimals,
+            symbol,
+            name,
+            usd_price,
+            total_supply,
+            usd_total_supply,
+        })
     }
 }

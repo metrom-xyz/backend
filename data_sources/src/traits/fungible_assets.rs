@@ -24,8 +24,6 @@ pub trait FungibleAssetsDataSource: DataSource {
         asset: Address,
         block_number: i64,
     ) -> anyhow::Result<HashMap<Address, U256>>;
-
-    async fn fetch_total_supply(&self, asset: Address, block_number: i64) -> anyhow::Result<U256>;
 }
 
 mockall::mock! {
@@ -38,12 +36,6 @@ mockall::mock! {
             asset: Address,
             block_number: i64,
         ) -> anyhow::Result<HashMap<Address, U256>>;
-
-        async fn fetch_total_supply(
-            &self,
-            asset: Address,
-            block_number: i64,
-        ) -> anyhow::Result<U256>;
     }
 
     #[async_trait::async_trait]

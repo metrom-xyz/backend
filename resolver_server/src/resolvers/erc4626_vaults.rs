@@ -201,7 +201,6 @@ fn into_metadata(v: VaultMetadata) -> Erc4626VaultMetadata {
         underlying_decimals: v.underlying_decimals,
         share_decimals: v.share_decimals,
         total_assets: v.total_assets,
-        total_supply: v.total_supply,
         price_per_share: v.price_per_share,
     }
 }

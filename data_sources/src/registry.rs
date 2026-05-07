@@ -161,8 +161,6 @@ pub enum DataSourcesRegistryBuilderError {
     Unsupported,
     #[error("Missing API key")]
     MissingApiKey,
-    #[error("Fungible assets data source must be configured before this one")]
-    MissingFungibleAssets,
     #[error("Could not build GQL client")]
     GqlClient(#[from] GqlClientError),
     #[error("Could not build Reqwest client")]
@@ -777,19 +775,9 @@ impl DataSourcesRegistryBuilder {
         brand: String,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
-        // Vault shares are ERC-20s, so the data source for fungible assets on
-        // this chain is the canonical at-block share-supply oracle. The
-        // builder requires `with_fungible_assets` to have been called first.
-        let fungible_assets = self
-            .fungible_assets
-            .get(&chain_type)
-            .and_then(|by_chain_id| by_chain_id.get(&chain_id))
-            .cloned()
-            .ok_or(DataSourcesRegistryBuilderError::MissingFungibleAssets)?;
-
         let client: Box<dyn Erc4626VaultDataSource> = match (brand.as_str(), source) {
             ("yearn", DataSourceConfig::Api { url, .. }) => {
-                Box::new(YearnApiClient::new(chain_id, url, fungible_assets)?)
+                Box::new(YearnApiClient::new(chain_id, url)?)
             }
             _ => return Err(DataSourcesRegistryBuilderError::Unsupported),
         };

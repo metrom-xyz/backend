@@ -20,13 +20,11 @@ use crate::traits::{
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RPS: u32 = 5;
-const PAGE_SIZE: u32 = 1000;
 
 #[derive(Deserialize)]
 struct CovalentHolderItem {
     address: SerdeAddress,
     balance: SerdeU256,
-    total_supply: Option<SerdeU256>,
 }
 
 #[derive(Deserialize)]
@@ -70,16 +68,10 @@ impl CovalentApiClient {
         })
     }
 
-    fn token_holders_url(
-        &self,
-        asset: Address,
-        block_number: i64,
-        page_number: u32,
-        page_size: u32,
-    ) -> String {
+    fn token_holders_url(&self, asset: Address, block_number: i64, page_number: u32) -> String {
         format!(
-            "{}/v1/{}/tokens/{}/token_holders_v2/?block-height={}&page-size={}&page-number={}",
-            self.url, self.chain_id, asset, block_number, page_size, page_number,
+            "{}/v1/{}/tokens/{}/token_holders_v2/?block-height={}&page-size=1000&page-number={}",
+            self.url, self.chain_id, asset, block_number, page_number,
         )
     }
 
@@ -88,13 +80,12 @@ impl CovalentApiClient {
         asset: Address,
         block_number: i64,
         page_number: u32,
-        page_size: u32,
     ) -> anyhow::Result<CovalentDataEnvelope<CovalentHolderItem>> {
         self.rate_limiter.until_ready().await;
 
         let response: CovalentResponse<CovalentHolderItem> = self
             .client
-            .get(self.token_holders_url(asset, block_number, page_number, page_size))
+            .get(self.token_holders_url(asset, block_number, page_number))
             .bearer_auth(&self.api_key)
             .send()
             .await
@@ -117,7 +108,9 @@ impl CovalentApiClient {
         }
 
         response.data.ok_or_else(|| {
-            anyhow!("Covalent returned no data for holders of token {asset} at block {block_number}")
+            anyhow!(
+                "Covalent returned no data for holders of token {asset} at block {block_number}"
+            )
         })
     }
 }
@@ -143,7 +136,7 @@ impl FungibleAssetsDataSource for CovalentApiClient {
 
         loop {
             let envelope = self
-                .fetch_holders_page(asset, block_number, page_number, PAGE_SIZE)
+                .fetch_holders_page(asset, block_number, page_number)
                 .await?;
 
             for item in envelope.items {
@@ -164,20 +157,6 @@ impl FungibleAssetsDataSource for CovalentApiClient {
         }
 
         Ok(positions)
-    }
-
-    async fn fetch_total_supply(
-        &self,
-        asset: Address,
-        block_number: i64,
-    ) -> anyhow::Result<U256> {
-        let envelope = self.fetch_holders_page(asset, block_number, 0, 1).await?;
-        let item = envelope.items.into_iter().next().ok_or_else(|| {
-            anyhow!("No holders returned for token {asset} at block {block_number}")
-        })?;
-        item.total_supply.map(|s| s.0).ok_or_else(|| {
-            anyhow!("No total_supply field in Covalent response for token {asset}")
-        })
     }
 }
 

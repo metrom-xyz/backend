@@ -6,11 +6,11 @@ use std::{
 
 use alloy::primitives::address;
 use futures::{StreamExt, stream::FuturesUnordered};
+use metrom_commons::http::ApiError;
 use metrom_commons::types::{address::Address, chain_type::ChainType};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
-use metrom_commons::http::ApiError;
 
 use crate::resolvers::{coingecko::CoingeckoResolver, defillama::DefiLlamaResolver};
 
@@ -53,11 +53,14 @@ impl PricesResolver {
     ) -> Result<HashMap<Address, f64>, ApiError> {
         let mut resolved = HashMap::new();
 
-        let fetched = coingecko_resolver.resolve().await.map_err(|cause| ApiError {
-            status: StatusCode::INTERNAL_SERVER_ERROR,
-            message: "Could not fetch base token USD prices from Coingecko".into(),
-            cause: Some(cause),
-        })?;
+        let fetched = coingecko_resolver
+            .resolve()
+            .await
+            .map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: "Could not fetch base token USD prices from Coingecko".into(),
+                cause: Some(cause),
+            })?;
 
         for (address, coingecko_id) in &self.base_tokens {
             let usd_price = fetched.get(coingecko_id).ok_or_else(|| ApiError {

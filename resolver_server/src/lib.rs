@@ -66,8 +66,7 @@ pub async fn start() {
         Duration::from_secs(config.caching.token_usd_price_and_total_supply_cache_ttl);
     let odyssey_strategy_assets_cache_ttl =
         Duration::from_secs(config.caching.odyssey_strategy_assets_cache_ttl);
-    let erc4626_vaults_cache_ttl =
-        Duration::from_secs(config.caching.erc4626_vaults_cache_ttl);
+    let erc4626_vaults_cache_ttl = Duration::from_secs(config.caching.erc4626_vaults_cache_ttl);
 
     let coingecko_client = CoingeckoClient::new(config.coingecko_api_key)
         .expect("Could not instantiate Coingecko client");
@@ -191,7 +190,7 @@ pub async fn start() {
                 chain_type,
                 chain_id,
                 token_usd_price_and_total_supply_cache_ttl,
-                data_sources.clone(),
+                chain_config.coingecko_id,
             );
 
             let addresses_resolver =
@@ -270,10 +269,7 @@ pub async fn start() {
             "/active-ticks-and-liquidities-in-ranges",
             post(routes::amms::pools::get_active_tick_and_liquidities_in_ranges),
         )
-        .route(
-            "/active-ticks",
-            post(routes::amms::pools::get_active_ticks),
-        )
+        .route("/active-ticks", post(routes::amms::pools::get_active_ticks))
         .route(
             "/ticks-in-ranges",
             post(routes::amms::pools::get_ticks_in_ranges),
@@ -337,7 +333,5 @@ pub async fn start() {
     let listener = tokio::net::TcpListener::bind((config.api.host, config.api.port))
         .await
         .expect("Could not bind to address");
-    axum::serve(listener, app)
-        .await
-        .expect("Server crashed");
+    axum::serve(listener, app).await.expect("Server crashed");
 }

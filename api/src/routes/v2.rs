@@ -68,7 +68,17 @@ async fn amm_pools_or_pool(
     State(call_context): State<Arc<CallContext>>,
     Path((chain_type, chain_id, seg)): Path<(ChainType, i32, String)>,
 ) -> Result<Response, ApiError> {
-    if let Ok(pool_id) = seg.parse::<AmmPoolId>() {
+    // `Address::FromStr` falls back to base58 decoding when the input has no
+    // `0x`/`\x` hex prefix, which means most lowercase ASCII strings (like
+    // dex slugs `carbon`, `solidly`, etc.) successfully parse as a zero-padded
+    // `Address`/`AmmPoolId`. Require the explicit hex prefix to disambiguate.
+    let parsed_pool_id = if seg.starts_with("0x") || seg.starts_with("\\x") {
+        seg.parse::<AmmPoolId>().ok()
+    } else {
+        None
+    };
+
+    if let Some(pool_id) = parsed_pool_id {
         amm_pools::get_amm_pool(call_context, chain_type, chain_id, pool_id)
             .await
             .map(IntoResponse::into_response)

@@ -68,9 +68,6 @@ pub struct Erc4626VaultMetadata {
     #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "100288918"))]
     /// Total assets currently held by the vault, in underlying units.
     pub total_assets: U256,
-    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "100288918"))]
-    /// Total share token supply.
-    pub total_supply: U256,
     #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "1000000000000000000"))]
     /// Assets per `10^share_decimals` shares.
     pub price_per_share: U256,
