@@ -1,14 +1,17 @@
 use std::sync::Arc;
 
+use axum::{
+    Json,
+    extract::{Path, State},
+};
 use metrom_commons::{
-    api_error,
+    http::ApiError,
     types::{address::Address, chain_type::ChainType, serde::SerdeU256},
 };
 use metrom_resolver_client::ResolveError;
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
-use warp::{reject::Rejection, reply::Reply};
 
 use crate::types::call_context::CallContext;
 
@@ -57,30 +60,36 @@ pub struct GetFungibleAssetDataResponse {
     )
 )]
 pub async fn get_fungible_asset_data(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    address: Address,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, address)): Path<(ChainType, i32, Address)>,
+) -> Result<Json<GetFungibleAssetDataResponse>, ApiError> {
     let resolved_token = match call_context
         .resolver
         .resolve_priced_token_with_total_supply(chain_type, chain_id, address)
         .await
     {
         Ok(resolved) => resolved,
-        Err(err) => match err {
-            ResolveError::Missing => api_error!(
-                StatusCode::NOT_FOUND,
-                "No fungible asset with address {address} found for chain with type {chain_type} and id {chain_id}"
-            ),
-            _ => api_error!(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not resolve unpriced token with TVL for chain with type {chain_type}, id {chain_id} and address {address}"
-            ),
-        },
+        Err(ResolveError::Missing) => {
+            return Err(ApiError {
+                status: StatusCode::NOT_FOUND,
+                message: format!(
+                    "No fungible asset with address {address} found for chain with type {chain_type} and id {chain_id}"
+                ),
+                cause: None,
+            });
+        }
+        Err(_) => {
+            return Err(ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "Could not resolve unpriced token with TVL for chain with type {chain_type}, id {chain_id} and address {address}"
+                ),
+                cause: None,
+            });
+        }
     };
 
-    Ok(warp::reply::json(&GetFungibleAssetDataResponse {
+    Ok(Json(GetFungibleAssetDataResponse {
         address,
         symbol: resolved_token.symbol,
         name: resolved_token.name,

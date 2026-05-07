@@ -1,14 +1,17 @@
 use std::sync::Arc;
 
+use axum::{
+    Json,
+    extract::{Path, State},
+};
 use metrom_commons::{
+    http::ApiError,
     types::{address::Address, chain_type::ChainType},
-    unwrap_or_api_error,
 };
 use metrom_resolver_client::{Erc4626VaultMetadata, Erc4626VaultSummary};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
-use warp::{Rejection, Reply};
 
 use crate::types::call_context::CallContext;
 
@@ -35,25 +38,27 @@ pub struct Erc4626Protocol {
     )
 )]
 pub async fn get_protocols(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-) -> Result<impl Reply, Rejection> {
-    let brands = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_erc4626_brands_in_chain(chain_type, chain_id)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not resolve ERC-4626 protocols on chain with type {chain_type} and id {chain_id}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id)): Path<(ChainType, i32)>,
+) -> Result<Json<Vec<Erc4626Protocol>>, ApiError> {
+    let brands = call_context
+        .resolver
+        .resolve_erc4626_brands_in_chain(chain_type, chain_id)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not resolve ERC-4626 protocols on chain with type {chain_type} and id {chain_id}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
     let protocols: Vec<Erc4626Protocol> = brands
         .into_iter()
         .map(|brand| Erc4626Protocol { brand })
         .collect();
 
-    Ok(warp::reply::json(&protocols))
+    Ok(Json(protocols))
 }
 
 /// Lists vaults registered for a given ERC-4626 protocol on a chain.
@@ -72,21 +77,22 @@ pub async fn get_protocols(
     )
 )]
 pub async fn get_vaults(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    brand: String,
-) -> Result<impl Reply, Rejection> {
-    let vaults = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_erc4626_vaults_in_chain_for_brand(chain_type, chain_id, brand.clone())
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not resolve ERC-4626 vaults for brand {brand} on chain with type {chain_type} and id {chain_id}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, brand)): Path<(ChainType, i32, String)>,
+) -> Result<Json<Vec<Erc4626VaultSummary>>, ApiError> {
+    let vaults = call_context
+        .resolver
+        .resolve_erc4626_vaults_in_chain_for_brand(chain_type, chain_id, brand.clone())
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not resolve ERC-4626 vaults for brand {brand} on chain with type {chain_type} and id {chain_id}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
-    Ok(warp::reply::json(&vaults))
+    Ok(Json(vaults))
 }
 
 /// Returns metadata for a single vault.
@@ -106,20 +112,20 @@ pub async fn get_vaults(
     )
 )]
 pub async fn get_vault(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    brand: String,
-    vault: Address,
-) -> Result<impl Reply, Rejection> {
-    let metadata = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_erc4626_vault_in_chain_for_brand(chain_type, chain_id, brand.clone(), vault)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not resolve ERC-4626 vault {vault} for brand {brand} on chain with type {chain_type} and id {chain_id}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, brand, vault)): Path<(ChainType, i32, String, Address)>,
+) -> Result<Json<Erc4626VaultMetadata>, ApiError> {
+    let metadata = call_context
+        .resolver
+        .resolve_erc4626_vault_in_chain_for_brand(chain_type, chain_id, brand.clone(), vault)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not resolve ERC-4626 vault {vault} for brand {brand} on chain with type {chain_type} and id {chain_id}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
-    Ok(warp::reply::json(&metadata))
+    Ok(Json(metadata))
 }

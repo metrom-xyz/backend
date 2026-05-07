@@ -1,14 +1,17 @@
 use std::sync::Arc;
 
+use axum::{
+    Json,
+    extract::{Query as AxumQuery, State},
+};
 use chrono::Utc;
 use metrom_commons::{
-    api_error, constants::MAX_APR, types::chain_type::ChainType, unwrap_or_api_error,
+    constants::MAX_APR, http::ApiError, types::chain_type::ChainType,
     utils::decode_vector_query,
 };
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Deserialize;
 use utoipa::IntoParams;
-use warp::{reject::Rejection, reply::Reply};
 
 use crate::{
     db::campaigns::{
@@ -58,21 +61,27 @@ pub struct GetPointCampaignsQuery {
     )
 )]
 pub async fn get_point_campaigns(
-    call_context: Arc<CallContext>,
-    query: GetPointCampaignsQuery,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    AxumQuery(query): AxumQuery<GetPointCampaignsQuery>,
+) -> Result<Json<CampaignsResponse>, ApiError> {
     if query.page <= 0 {
-        api_error!(StatusCode::BAD_REQUEST, "Negative page size given");
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: "Negative page size given".into(),
+            cause: None,
+        });
     }
     let page_index = query.page - 1;
 
     if query.page_size > MAX_PAGE_SIZE {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "Invalid page size {} given: can't be more than {}",
-            query.page_size,
-            MAX_PAGE_SIZE
-        );
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "Invalid page size {} given: can't be more than {}",
+                query.page_size, MAX_PAGE_SIZE
+            ),
+            cause: None,
+        });
     };
 
     let order_by = query
@@ -80,16 +89,17 @@ pub async fn get_point_campaigns(
         .unwrap_or(PointCampaignsOrderBy::DailyPointsPer1k);
 
     macro_rules! parse_vector_query {
-        ($query:expr, $error_log:expr) => {
+        ($ty:ty, $query:expr, $error_log:expr) => {
             if let Some(query) = $query {
                 Some(
-                    unwrap_or_api_error!(
-                        decode_vector_query(query),
-                        StatusCode::BAD_REQUEST,
-                        $error_log
-                    )
-                    .into_iter()
-                    .collect(),
+                    decode_vector_query::<$ty>(query)
+                        .map_err(|cause| ApiError {
+                            status: StatusCode::BAD_REQUEST,
+                            message: $error_log.into(),
+                            cause: Some(cause.into()),
+                        })?
+                        .into_iter()
+                        .collect(),
                 )
             } else {
                 None
@@ -98,49 +108,52 @@ pub async fn get_point_campaigns(
     }
 
     let chain_types: Option<Vec<ChainType>> =
-        parse_vector_query!(query.chain_types, "Invalid chain types filter");
+        parse_vector_query!(ChainType, query.chain_types, "Invalid chain types filter");
     let chain_ids: Option<Vec<i32>> =
-        parse_vector_query!(query.chain_ids, "Invalid chain ids filter");
+        parse_vector_query!(i32, query.chain_ids, "Invalid chain ids filter");
     let protocols: Option<Vec<String>> =
-        parse_vector_query!(query.protocols, "Invalid protocols filter");
+        parse_vector_query!(String, query.protocols, "Invalid protocols filter");
     let statuses: Option<Vec<CampaignStatus>> =
-        parse_vector_query!(query.statuses, "Invalid statuses filter");
+        parse_vector_query!(CampaignStatus, query.statuses, "Invalid statuses filter");
 
     let tvl_range = if let Some(range) = query.tvl_range {
         if range.tvl_from < 0.0 || range.tvl_from >= range.tvl_to || range.tvl_to > MAX_APR {
-            api_error!(
-                StatusCode::BAD_REQUEST,
-                "Invalid TVL range {} to {} provided",
-                range.tvl_from,
-                range.tvl_to
-            );
+            return Err(ApiError {
+                status: StatusCode::BAD_REQUEST,
+                message: format!(
+                    "Invalid TVL range {} to {} provided",
+                    range.tvl_from, range.tvl_to
+                ),
+                cause: None,
+            });
         }
         Some((range.tvl_from, range.tvl_to))
     } else {
         None
     };
 
-    let campaigns = unwrap_or_api_error!(
-        call_context
-            .db
-            .get_point_campaigns(
-                page_index,
-                query.page_size,
-                order_by,
-                query.asc.unwrap_or_default(),
-                CampaignFilters {
-                    ids: None,
-                    chain_types: chain_types.clone(),
-                    chain_ids: chain_ids.clone(),
-                    protocols: protocols.clone(),
-                    statuses: statuses.clone(),
-                    tvl_range,
-                },
-            )
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not read point campaigns from the database"
-    );
+    let campaigns = call_context
+        .db
+        .get_point_campaigns(
+            page_index,
+            query.page_size,
+            order_by,
+            query.asc.unwrap_or_default(),
+            CampaignFilters {
+                ids: None,
+                chain_types: chain_types.clone(),
+                chain_ids: chain_ids.clone(),
+                protocols: protocols.clone(),
+                statuses: statuses.clone(),
+                tvl_range,
+            },
+        )
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not read point campaigns from the database".into(),
+            cause: Some(cause.into()),
+        })?;
 
     let paginated_campaigns = merge_point_campaigns(
         campaigns,
@@ -150,13 +163,15 @@ pub async fn get_point_campaigns(
         query.asc.unwrap_or_default(),
     );
 
-    let processed_campaigns = unwrap_or_api_error!(
-        process_campaigns(call_context, paginated_campaigns.campaigns).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not process point campaigns"
-    );
+    let processed_campaigns = process_campaigns(call_context, paginated_campaigns.campaigns)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not process point campaigns".into(),
+            cause: Some(cause),
+        })?;
 
-    Ok(warp::reply::json(&CampaignsResponse {
+    Ok(Json(CampaignsResponse {
         campaigns: processed_campaigns,
         total_items: paginated_campaigns.total_items,
     }))

@@ -3,16 +3,20 @@ use std::{
     sync::Arc,
 };
 
+use axum::{
+    Json,
+    extract::{Path, Query as AxumQuery, State},
+};
 use metrom_commons::{
-    get_nested, remove_nested,
+    get_nested,
+    http::ApiError,
+    remove_nested,
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
-    unwrap_or_api_error,
 };
 use metrom_resolver_client::PricedToken;
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use warp::{Rejection, Reply};
 
 use crate::{db::assignments::LeaderboardRanks, types::call_context::CallContext};
 
@@ -106,23 +110,24 @@ pub struct Response {
     ),
 )]
 pub async fn get_leaderboards(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    campaign_id: String,
-    query: Query,
-) -> Result<impl Reply, Rejection> {
-    let leaderboard = unwrap_or_api_error!(
-        call_context
-            .db
-            .get_leaderboard(chain_type, chain_id, campaign_id.clone(), query.account,)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not fetch leaderboard for campaign with id {campaign_id} in chain with type {chain_type} and id {chain_id} from the database"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, campaign_id)): Path<(ChainType, i32, String)>,
+    AxumQuery(query): AxumQuery<Query>,
+) -> Result<Json<Response>, ApiError> {
+    let leaderboard = call_context
+        .db
+        .get_leaderboard(chain_type, chain_id, campaign_id.clone(), query.account)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not fetch leaderboard for campaign with id {campaign_id} in chain with type {chain_type} and id {chain_id} from the database"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
     if leaderboard.ranks.is_empty() {
-        return Ok(warp::reply::json(&Response {
+        return Ok(Json(Response {
             resolved_priced_tokens: HashMap::new(),
             updated_at: None,
             leaderboard: ProcessedLeaderboardRanks::Points { ranks: vec![] },
@@ -154,35 +159,44 @@ pub async fn get_leaderboards(
                 }
             }
 
-            let (mut resolved_unpriced_tokens, mut resolved_priced_tokens) = unwrap_or_api_error!(
-                futures::try_join!(
-                    call_context
-                        .resolver
-                        .resolve_unpriced_tokens(unpriced_selector),
-                    call_context.resolver.resolve_priced_tokens(priced_selector)
-                ),
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not resolve tokens"
-            );
+            let (mut resolved_unpriced_tokens, mut resolved_priced_tokens) = futures::try_join!(
+                call_context
+                    .resolver
+                    .resolve_unpriced_tokens(unpriced_selector),
+                call_context.resolver.resolve_priced_tokens(priced_selector)
+            )
+            .map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: "Could not resolve tokens".into(),
+                cause: Some(cause.into()),
+            })?;
 
             let unpriced_tokens = if resolved_unpriced_tokens.is_empty() {
                 HashMap::new()
             } else {
-                unwrap_or_api_error!(
-                    remove_nested!(resolved_unpriced_tokens, chain_type, chain_id),
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "No resolved unpriced tokens in chain with type {chain_type} and id {chain_id}"
-                )
+                remove_nested!(resolved_unpriced_tokens, chain_type, chain_id).ok_or_else(
+                    || ApiError {
+                        status: StatusCode::INTERNAL_SERVER_ERROR,
+                        message: format!(
+                            "No resolved unpriced tokens in chain with type {chain_type} and id {chain_id}"
+                        ),
+                        cause: None,
+                    },
+                )?
             };
 
             let priced_tokens = if resolved_priced_tokens.is_empty() {
                 HashMap::new()
             } else {
-                unwrap_or_api_error!(
-                    remove_nested!(resolved_priced_tokens, chain_type, chain_id),
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "No resolved priced tokens in chain with type {chain_type} and id {chain_id}"
-                )
+                remove_nested!(resolved_priced_tokens, chain_type, chain_id).ok_or_else(|| {
+                    ApiError {
+                        status: StatusCode::INTERNAL_SERVER_ERROR,
+                        message: format!(
+                            "No resolved priced tokens in chain with type {chain_type} and id {chain_id}"
+                        ),
+                        cause: None,
+                    }
+                })?
             };
 
             let mut resolved_priced_tokens: HashMap<Address, PricedToken> = HashMap::new();
@@ -192,12 +206,15 @@ pub async fn get_leaderboards(
 
                 for distro in &rank.distributed {
                     let resolved = if let Some(usd_price) = distro.usd_price {
-                        let token = unwrap_or_api_error!(
-                            get_nested!(unpriced_tokens, distro.address),
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "Missing resolved unpriced token {}",
-                            distro.address
-                        );
+                        let token =
+                            get_nested!(unpriced_tokens, distro.address).ok_or_else(|| ApiError {
+                                status: StatusCode::INTERNAL_SERVER_ERROR,
+                                message: format!(
+                                    "Missing resolved unpriced token {}",
+                                    distro.address
+                                ),
+                                cause: None,
+                            })?;
 
                         PricedToken {
                             decimals: token.decimals,
@@ -206,13 +223,13 @@ pub async fn get_leaderboards(
                             usd_price,
                         }
                     } else {
-                        unwrap_or_api_error!(
-                            get_nested!(priced_tokens, distro.address),
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "Missing resolved priced token {}",
-                            distro.address
-                        )
-                        .clone()
+                        get_nested!(priced_tokens, distro.address)
+                            .ok_or_else(|| ApiError {
+                                status: StatusCode::INTERNAL_SERVER_ERROR,
+                                message: format!("Missing resolved priced token {}", distro.address),
+                                cause: None,
+                            })?
+                            .clone()
                     };
 
                     resolved_priced_tokens.insert(distro.address, resolved);
@@ -253,7 +270,7 @@ pub async fn get_leaderboards(
         ),
     };
 
-    Ok(warp::reply::json(&Response {
+    Ok(Json(Response {
         resolved_priced_tokens,
         updated_at: leaderboard
             .updated_at

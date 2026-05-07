@@ -1,12 +1,15 @@
 use std::sync::Arc;
 
 use alloy::primitives::B256;
+use axum::{
+    Json,
+    extract::{Path, Query as AxumQuery, State},
+};
 use chrono::DateTime;
-use metrom_commons::{api_error, types::chain_type::ChainType, unwrap_or_api_error};
+use metrom_commons::{http::ApiError, types::chain_type::ChainType};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use warp::{Reply, reject::Rejection};
 
 use crate::{constants::DATA_HASHES_MAX_TIME_RANGE_SECONDS, types::call_context::CallContext};
 
@@ -61,68 +64,79 @@ pub struct Response {
     ),
 )]
 pub async fn get_data_hashes(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    campaign_id: B256,
-    query: Query,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, campaign_id)): Path<(ChainType, i32, B256)>,
+    AxumQuery(query): AxumQuery<Query>,
+) -> Result<Json<Response>, ApiError> {
     if query.to <= query.from {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "Invalid range: to ({}) comes before or is the same as from ({})",
-            query.to,
-            query.from
-        );
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "Invalid range: to ({}) comes before or is the same as from ({})",
+                query.to, query.from
+            ),
+            cause: None,
+        });
     }
 
     let range = query.to - query.from;
     if range > DATA_HASHES_MAX_TIME_RANGE_SECONDS {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "The provided time range is {range} seconds, but {DATA_HASHES_MAX_TIME_RANGE_SECONDS} is the maximum allowed"
-        );
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "The provided time range is {range} seconds, but {DATA_HASHES_MAX_TIME_RANGE_SECONDS} is the maximum allowed"
+            ),
+            cause: None,
+        });
     }
 
-    let chain_context = unwrap_or_api_error!(
-        call_context.chain_context_by_type_and_id(chain_type, chain_id),
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "No Metrom data source for chain with type {chain_type} and id {chain_id}"
-    );
+    let chain_context = call_context
+        .chain_context_by_type_and_id(chain_type, chain_id)
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "No Metrom data source for chain with type {chain_type} and id {chain_id}"
+            ),
+            cause: Some(cause),
+        })?;
 
-    let from = unwrap_or_api_error!(
-        DateTime::from_timestamp(query.from as i64, 0),
-        StatusCode::BAD_REQUEST,
-        "Could not convert {} to timestamp",
-        query.from
-    )
-    .naive_utc();
-    let to = unwrap_or_api_error!(
-        DateTime::from_timestamp(query.to as i64, 0),
-        StatusCode::BAD_REQUEST,
-        "Could not convert {} to timestamp",
-        query.to
-    )
-    .naive_utc();
+    let from = DateTime::from_timestamp(query.from as i64, 0)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Could not convert {} to timestamp", query.from),
+            cause: None,
+        })?
+        .naive_utc();
+    let to = DateTime::from_timestamp(query.to as i64, 0)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Could not convert {} to timestamp", query.to),
+            cause: None,
+        })?
+        .naive_utc();
 
-    let metrom_data_source = unwrap_or_api_error!(
-        chain_context
-            .data_sources
-            .try_get_metrom(chain_type, chain_id),
-        StatusCode::BAD_REQUEST,
-        "No Metrom data source"
-    );
+    let metrom_data_source = chain_context
+        .data_sources
+        .try_get_metrom(chain_type, chain_id)
+        .map_err(|cause| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: "No Metrom data source".into(),
+            cause: Some(cause.into()),
+        })?;
 
-    let raw_data_hashes = unwrap_or_api_error!(
-        metrom_data_source
-            .fetch_data_hashes_in_range(campaign_id, from, to)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not fetch data hashes from the data source in chain with type {chain_type} and id {chain_id} for campaign with id {campaign_id} between {from} to {to}"
-    );
+    let raw_data_hashes = metrom_data_source
+        .fetch_data_hashes_in_range(campaign_id, from, to)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not fetch data hashes from the data source in chain with type {chain_type} and id {chain_id} for campaign with id {campaign_id} between {from} to {to}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
     if raw_data_hashes.is_empty() {
-        return Ok(warp::reply::json(&Response {
+        return Ok(Json(Response {
             data_hashes: vec![],
         }));
     }
@@ -135,5 +149,5 @@ pub async fn get_data_hashes(
         })
     }
 
-    Ok(warp::reply::json(&Response { data_hashes }))
+    Ok(Json(Response { data_hashes }))
 }

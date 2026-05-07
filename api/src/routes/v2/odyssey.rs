@@ -1,10 +1,13 @@
 use std::{collections::HashSet, sync::Arc};
 
-use metrom_commons::{types::chain_type::ChainType, unwrap_or_api_error};
+use axum::{
+    Json,
+    extract::{Path, State},
+};
+use metrom_commons::{http::ApiError, types::chain_type::ChainType};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
-use warp::{Rejection, Reply};
 
 use crate::types::{call_context::CallContext, utoipa::OdysseyStrategyAsset};
 
@@ -38,26 +41,26 @@ pub struct GetOdysseyStrategyAssetsResponse {
     )
 )]
 pub async fn get_assets(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    brand: String,
-    strategy_id: i32,
-) -> Result<impl Reply, Rejection> {
-    let raw_assets = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_odyssey_strategy_assets_in_chain_for_brand_and_strategy_id(
-                chain_type,
-                chain_id,
-                brand.clone(),
-                strategy_id,
-                HashSet::new()
-            )
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not resolve Odyssey strategy assets in chain with type {chain_type} and id {chain_id} for brand {brand} and strategy id {strategy_id}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, brand, strategy_id)): Path<(ChainType, i32, String, i32)>,
+) -> Result<Json<GetOdysseyStrategyAssetsResponse>, ApiError> {
+    let raw_assets = call_context
+        .resolver
+        .resolve_odyssey_strategy_assets_in_chain_for_brand_and_strategy_id(
+            chain_type,
+            chain_id,
+            brand.clone(),
+            strategy_id,
+            HashSet::new(),
+        )
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not resolve Odyssey strategy assets in chain with type {chain_type} and id {chain_id} for brand {brand} and strategy id {strategy_id}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
     let mut assets: Vec<OdysseyStrategyAsset> = Vec::with_capacity(raw_assets.len());
     for (address, asset) in raw_assets {
@@ -73,7 +76,5 @@ pub async fn get_assets(
         });
     }
 
-    Ok(warp::reply::json(&GetOdysseyStrategyAssetsResponse {
-        assets,
-    }))
+    Ok(Json(GetOdysseyStrategyAssetsResponse { assets }))
 }

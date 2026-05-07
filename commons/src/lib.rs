@@ -9,4 +9,3 @@ mod macros;
 pub mod tracing;
 pub mod types;
 pub mod utils;
-pub mod warp;

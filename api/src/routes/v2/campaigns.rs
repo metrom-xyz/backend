@@ -7,22 +7,26 @@ use std::{
 };
 
 use anyhow::Context;
+use axum::{
+    Json,
+    extract::{Path, Query as AxumQuery, State},
+};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use futures::TryFutureExt;
 use metrom_commons::{
-    api_error, get_nested, nested_entry_or_default,
+    get_nested,
+    http::ApiError,
+    nested_entry_or_default,
     types::{
         ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId,
         campaign_target::CampaignTarget, chain_type::ChainType, serde::SerdeU256,
     },
-    unwrap_or_api_error,
 };
 use metrom_resolver_client::{AmmPool, Token, TokenWithAddress};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
 use utoipa::{IntoParams, ToSchema};
-use warp::{Rejection, Reply};
 
 use crate::{
     db::campaigns::{
@@ -364,84 +368,93 @@ pub struct CampaignResponse {
     )
 )]
 pub async fn get_campaign(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    id: String,
-    query: GetCampaignQuery,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, id)): Path<(ChainType, i32, String)>,
+    AxumQuery(query): AxumQuery<GetCampaignQuery>,
+) -> Result<Json<CampaignResponse>, ApiError> {
     let campaign = if id.starts_with("turtle") {
-        let turtle = unwrap_or_api_error!(
-            call_context.turtle.as_ref(),
-            StatusCode::BAD_REQUEST,
-            "No Turtle client in call context while trying to resolve Turtle campaign with id {}",
-            id.clone()
-        );
-        let maybe_campaign = unwrap_or_api_error!(
-            turtle.fetch_opportunity_as_campaign_by_id(id.clone()).await,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve Turtle campaign by id {}",
-            id.clone()
-        );
-        unwrap_or_api_error!(
-            maybe_campaign,
-            StatusCode::NOT_FOUND,
-            "Could not find Turtle campaign by id {}",
-            id.clone()
-        )
+        let turtle = call_context.turtle.as_ref().ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "No Turtle client in call context while trying to resolve Turtle campaign with id {id}"
+            ),
+            cause: None,
+        })?;
+        let maybe_campaign = turtle
+            .fetch_opportunity_as_campaign_by_id(id.clone())
+            .await
+            .map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!("Could not resolve Turtle campaign by id {id}"),
+                cause: Some(cause.into()),
+            })?;
+        maybe_campaign.ok_or_else(|| ApiError {
+            status: StatusCode::NOT_FOUND,
+            message: format!("Could not find Turtle campaign by id {id}"),
+            cause: None,
+        })?
     } else if id.starts_with("yield-seeker") {
-        let yield_seeker = unwrap_or_api_error!(
-            call_context.yield_seeker.as_ref(),
-            StatusCode::BAD_REQUEST,
-            "No YieldSeeker client in call context while trying to resolve YieldSeeker campaign with id {}",
-            id.clone()
-        );
-        let maybe_campaign = unwrap_or_api_error!(
-            yield_seeker.fetch_campaign_by_id(id.clone()).await,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve YieldSeeker campaign by id {}",
-            id.clone()
-        );
-        unwrap_or_api_error!(
-            maybe_campaign,
-            StatusCode::NOT_FOUND,
-            "Could not find YieldSeeker campaign by id {}",
-            id.clone()
-        )
+        let yield_seeker = call_context.yield_seeker.as_ref().ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "No YieldSeeker client in call context while trying to resolve YieldSeeker campaign with id {id}"
+            ),
+            cause: None,
+        })?;
+        let maybe_campaign = yield_seeker
+            .fetch_campaign_by_id(id.clone())
+            .await
+            .map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!("Could not resolve YieldSeeker campaign by id {id}"),
+                cause: Some(cause.into()),
+            })?;
+        maybe_campaign.ok_or_else(|| ApiError {
+            status: StatusCode::NOT_FOUND,
+            message: format!("Could not find YieldSeeker campaign by id {id}"),
+            cause: None,
+        })?
     } else {
-        unwrap_or_api_error!(
-            call_context
-                .db
-                .get_campaign_by_id(
-                    chain_type,
-                    chain_id,
-                    id.clone(),
-                    query.aggregate.unwrap_or(true)
-                )
-                .await,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not read campaign with id {} in chain with type {} and id {} from the database",
-            id.clone(),
-            chain_type,
-            chain_id
-        )
+        call_context
+            .db
+            .get_campaign_by_id(
+                chain_type,
+                chain_id,
+                id.clone(),
+                query.aggregate.unwrap_or(true),
+            )
+            .await
+            .map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "Could not read campaign with id {id} in chain with type {chain_type} and id {chain_id} from the database"
+                ),
+                cause: Some(cause.into()),
+            })?
     };
 
-    let mut processed_campaigns = unwrap_or_api_error!(
-        process_campaigns(call_context, vec![campaign]).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not process campaign with id {id} in chain with type {chain_type} and id {chain_id}"
-    );
+    let mut processed_campaigns = process_campaigns(call_context, vec![campaign])
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not process campaign with id {id} in chain with type {chain_type} and id {chain_id}"
+            ),
+            cause: Some(cause),
+        })?;
 
     let processed_campaigns_len = processed_campaigns.len();
     if processed_campaigns_len != 1 {
-        api_error!(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Inconsistent number of processed campaigns {processed_campaigns_len}: expected 1 while getting campaign with id {id} in chain with type {chain_type} and id {chain_id}"
-        );
+        return Err(ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Inconsistent number of processed campaigns {processed_campaigns_len}: expected 1 while getting campaign with id {id} in chain with type {chain_type} and id {chain_id}"
+            ),
+            cause: None,
+        });
     }
 
-    Ok(warp::reply::json(&CampaignResponse {
+    Ok(Json(CampaignResponse {
         campaign: processed_campaigns.pop().unwrap(),
     }))
 }

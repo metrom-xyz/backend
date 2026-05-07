@@ -1,12 +1,15 @@
 use std::sync::Arc;
 
 use alloy::primitives::B256;
+use axum::{
+    Json,
+    extract::{Path, Query as AxumQuery, State},
+};
 use chrono::DateTime;
-use metrom_commons::{api_error, types::chain_type::ChainType, unwrap_or_api_error};
+use metrom_commons::{http::ApiError, types::chain_type::ChainType};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use warp::{Rejection, Reply};
 
 use crate::{constants::KPI_MEASUREMENTS_MAX_TIME_RANGE_SECONDS, types::call_context::CallContext};
 
@@ -59,54 +62,61 @@ pub struct Response {
     ),
 )]
 pub async fn get_kpi_measurements(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    campaign_id: B256,
-    query: Query,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, campaign_id)): Path<(ChainType, i32, B256)>,
+    AxumQuery(query): AxumQuery<Query>,
+) -> Result<Json<Response>, ApiError> {
     if query.to <= query.from {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "Invalid time range: to ({}) comes before or is the same as from ({})",
-            query.to,
-            query.from
-        );
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "Invalid time range: to ({}) comes before or is the same as from ({})",
+                query.to, query.from
+            ),
+            cause: None,
+        });
     }
 
     let range = query.to - query.from;
     if range > KPI_MEASUREMENTS_MAX_TIME_RANGE_SECONDS {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "The provided time range is too long: {range} while the maximum is {KPI_MEASUREMENTS_MAX_TIME_RANGE_SECONDS}"
-        );
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "The provided time range is too long: {range} while the maximum is {KPI_MEASUREMENTS_MAX_TIME_RANGE_SECONDS}"
+            ),
+            cause: None,
+        });
     }
 
-    let from = unwrap_or_api_error!(
-        DateTime::from_timestamp(query.from as i64, 0),
-        StatusCode::BAD_REQUEST,
-        "Could not convert from timestamp {}",
-        query.from
-    )
-    .naive_utc();
-    let to = unwrap_or_api_error!(
-        DateTime::from_timestamp(query.to as i64, 0),
-        StatusCode::BAD_REQUEST,
-        "Could not convert to timestamp {}",
-        query.to
-    )
-    .naive_utc();
+    let from = DateTime::from_timestamp(query.from as i64, 0)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Could not convert from timestamp {}", query.from),
+            cause: None,
+        })?
+        .naive_utc();
+    let to = DateTime::from_timestamp(query.to as i64, 0)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Could not convert to timestamp {}", query.to),
+            cause: None,
+        })?
+        .naive_utc();
+
+    let raw_measurements = call_context
+        .db
+        .get_kpi_measurements(chain_type, chain_id, campaign_id, from, to)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not get KPI measurements from the database for campaign with id {campaign_id} in chain with type {chain_type} and id {chain_id} from {from} to {to}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
     let mut measurements = vec![];
-    for measurement in unwrap_or_api_error!(
-        call_context
-            .db
-            .get_kpi_measurements(chain_type, chain_id, campaign_id, from, to)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not get KPI measurements from the database for campaign with id {campaign_id} in chain with type {chain_type} and id {chain_id} from {from} to {to}"
-    ).into_iter()
-    {
+    for measurement in raw_measurements.into_iter() {
         measurements.push(KpiMeasurement {
             from: measurement.from.and_utc().timestamp() as i32,
             to: measurement.to.and_utc().timestamp() as i32,
@@ -114,5 +124,5 @@ pub async fn get_kpi_measurements(
         })
     }
 
-    Ok(warp::reply::json(&Response { measurements }))
+    Ok(Json(Response { measurements }))
 }

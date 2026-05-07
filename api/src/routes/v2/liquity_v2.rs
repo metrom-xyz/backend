@@ -1,10 +1,13 @@
 use std::{collections::HashSet, sync::Arc};
 
-use metrom_commons::{types::chain_type::ChainType, unwrap_or_api_error};
+use axum::{
+    Json,
+    extract::{Path, State},
+};
+use metrom_commons::{http::ApiError, types::chain_type::ChainType};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
-use warp::{Rejection, Reply};
 
 use crate::types::{call_context::CallContext, utoipa::LiquityV2Collateral};
 
@@ -37,28 +40,31 @@ pub struct GetLiquityV2CollateralsResponse {
     )
 )]
 pub async fn get_collaterals(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    brand: String,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, brand)): Path<(ChainType, i32, String)>,
+) -> Result<Json<GetLiquityV2CollateralsResponse>, ApiError> {
     let mut brands = HashSet::new();
     brands.insert(brand.clone());
 
-    let mut raw_collaterals = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_all_liquity_v2_collaterals_in_chain(chain_type, chain_id, brands)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not resolve Liquity v2 collaterals in chain with type {chain_type} and id {chain_id} for brand {brand}"
-    );
+    let mut raw_collaterals = call_context
+        .resolver
+        .resolve_all_liquity_v2_collaterals_in_chain(chain_type, chain_id, brands)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not resolve Liquity v2 collaterals in chain with type {chain_type} and id {chain_id} for brand {brand}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
-    let raw_collaterals = unwrap_or_api_error!(
-        raw_collaterals.remove(&brand),
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "No resolved collateral for brand {brand} in chain with type {chain_type} and id {chain_id}"
-    );
+    let raw_collaterals = raw_collaterals.remove(&brand).ok_or_else(|| ApiError {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        message: format!(
+            "No resolved collateral for brand {brand} in chain with type {chain_type} and id {chain_id}"
+        ),
+        cause: None,
+    })?;
 
     let mut collaterals: Vec<LiquityV2Collateral> = Vec::with_capacity(raw_collaterals.len());
     for (address, collateral) in raw_collaterals.into_iter() {
@@ -75,7 +81,5 @@ pub async fn get_collaterals(
         });
     }
 
-    Ok(warp::reply::json(&GetLiquityV2CollateralsResponse {
-        collaterals,
-    }))
+    Ok(Json(GetLiquityV2CollateralsResponse { collaterals }))
 }

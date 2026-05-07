@@ -1,14 +1,17 @@
 use std::{collections::HashSet, sync::Arc};
 
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+};
 use metrom_commons::{
+    http::ApiError,
     types::{address::Address, chain_type::ChainType},
-    unwrap_or_api_error,
     utils::decode_vector_query,
 };
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use warp::{Rejection, Reply};
 
 use crate::types::{call_context::CallContext, utoipa::AaveV3Collateral};
 
@@ -42,26 +45,26 @@ pub struct GetAaveV3CollateralsResponse {
     )
 )]
 pub async fn get_collaterals(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    brand: String,
-    market: Address,
-) -> Result<impl Reply, Rejection> {
-    let raw_collaterals = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_aave_v3_collaterals_in_chain_for_brand_and_market(
-                chain_type,
-                chain_id,
-                brand.clone(),
-                market,
-                HashSet::new()
-            )
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not resolve Aave v3 collaterals in chain with type {chain_type} and id {chain_id} for brand {brand} and market {market}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, brand, market)): Path<(ChainType, i32, String, Address)>,
+) -> Result<Json<GetAaveV3CollateralsResponse>, ApiError> {
+    let raw_collaterals = call_context
+        .resolver
+        .resolve_aave_v3_collaterals_in_chain_for_brand_and_market(
+            chain_type,
+            chain_id,
+            brand.clone(),
+            market,
+            HashSet::new(),
+        )
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not resolve Aave v3 collaterals in chain with type {chain_type} and id {chain_id} for brand {brand} and market {market}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
     let mut collaterals: Vec<AaveV3Collateral> = Vec::with_capacity(raw_collaterals.len());
     for (address, collateral) in raw_collaterals.into_iter() {
@@ -77,9 +80,7 @@ pub async fn get_collaterals(
         });
     }
 
-    Ok(warp::reply::json(&GetAaveV3CollateralsResponse {
-        collaterals,
-    }))
+    Ok(Json(GetAaveV3CollateralsResponse { collaterals }))
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -123,53 +124,53 @@ pub struct GetAaveV3UsdNetSupplyResponse {
     )
 )]
 pub async fn get_usd_net_supply(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    brand: String,
-    market: Address,
-    query: UsdNetSupplyQuery,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, brand, market)): Path<(ChainType, i32, String, Address)>,
+    Query(query): Query<UsdNetSupplyQuery>,
+) -> Result<Json<GetAaveV3UsdNetSupplyResponse>, ApiError> {
     let blacklisted_cross_borrow_collaterals: HashSet<Address> =
         if let Some(blacklisted_cross_borrow_collaterals) =
             query.blacklisted_cross_borrow_collaterals
         {
-            unwrap_or_api_error!(
-                decode_vector_query(blacklisted_cross_borrow_collaterals),
-                StatusCode::BAD_REQUEST,
-                "Invalid cross borrow collaterals blacklist"
-            )
+            decode_vector_query::<Address>(blacklisted_cross_borrow_collaterals).map_err(
+                |cause| ApiError {
+                    status: StatusCode::BAD_REQUEST,
+                    message: "Invalid cross borrow collaterals blacklist".into(),
+                    cause: Some(cause.into()),
+                },
+            )?
         } else {
             HashSet::new()
         };
 
-    let usd_net_supply = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_aave_v3_usd_net_supplies_in_chain_for_brand_market_and_collateral(
+    let usd_net_supply = call_context
+        .resolver
+        .resolve_aave_v3_usd_net_supplies_in_chain_for_brand_market_and_collateral(
+            chain_type,
+            chain_id,
+            brand.clone(),
+            market,
+            query.collateral,
+            blacklisted_cross_borrow_collaterals.clone(),
+        )
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not resolve Aave v3 USD net supply in chain with type {} and id {} for brand {}, market {}, collateral {} with cross borrow collaterals blacklist {}",
                 chain_type,
                 chain_id,
-                brand.clone(),
+                brand,
                 market,
                 query.collateral,
-                blacklisted_cross_borrow_collaterals.clone()
-            )
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not resolve Aave v3 USD net supply in chain with type {} and id {} for brand {}, market {}, collateral {} with cross borrow collaterals blacklist {}",
-        chain_type,
-        chain_id,
-        brand,
-        market,
-        query.collateral,
-        blacklisted_cross_borrow_collaterals
-            .iter()
-            .map(|address| address.to_string())
-            .collect::<Vec<String>>()
-            .join(", ")
-    );
+                blacklisted_cross_borrow_collaterals
+                    .iter()
+                    .map(|address| address.to_string())
+                    .collect::<Vec<String>>()
+                    .join(", ")
+            ),
+            cause: Some(cause.into()),
+        })?;
 
-    Ok(warp::reply::json(&GetAaveV3UsdNetSupplyResponse {
-        usd_net_supply,
-    }))
+    Ok(Json(GetAaveV3UsdNetSupplyResponse { usd_net_supply }))
 }

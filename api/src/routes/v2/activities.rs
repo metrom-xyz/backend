@@ -4,11 +4,15 @@ use std::{
 };
 
 use alloy::primitives::B256;
+use axum::{
+    Json,
+    extract::{Path, Query as AxumQuery, State},
+};
 use chrono::DateTime;
 use metrom_commons::{
-    api_error, remove_nested,
+    http::ApiError,
+    remove_nested,
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
-    unwrap_or_api_error,
 };
 use metrom_data_sources::traits::metrom::{
     ActivitiesPayload as DataSourceActivitiesPayload, ActivityTransactionId,
@@ -17,7 +21,6 @@ use metrom_resolver_client::Token;
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use warp::{Reply, reject::Rejection};
 
 use crate::{constants::ACTIVITIES_MAX_TIME_RANGE_SECONDS, types::call_context::CallContext};
 
@@ -115,65 +118,76 @@ pub struct Response {
     ),
 )]
 pub async fn get_activities(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    user: Address,
-    query: Query,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, user)): Path<(ChainType, i32, Address)>,
+    AxumQuery(query): AxumQuery<Query>,
+) -> Result<Json<Response>, ApiError> {
     if query.to <= query.from {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "Invalid range: to ({}) comes before or is the same as from ({})",
-            query.to,
-            query.from
-        );
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "Invalid range: to ({}) comes before or is the same as from ({})",
+                query.to, query.from
+            ),
+            cause: None,
+        });
     }
 
     let range = query.to - query.from;
     if range > ACTIVITIES_MAX_TIME_RANGE_SECONDS {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "The provided time range is {range} seconds, but {ACTIVITIES_MAX_TIME_RANGE_SECONDS} is the maximum allowed"
-        );
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "The provided time range is {range} seconds, but {ACTIVITIES_MAX_TIME_RANGE_SECONDS} is the maximum allowed"
+            ),
+            cause: None,
+        });
     }
 
-    let chain_context = unwrap_or_api_error!(
-        call_context.chain_context_by_type_and_id(chain_type, chain_id),
-        StatusCode::BAD_REQUEST,
-        "No chain context for chain with type {chain_type} and id {chain_id}"
-    );
-    let metrom_data_source = unwrap_or_api_error!(
-        chain_context
-            .data_sources
-            .try_get_metrom(chain_type, chain_id),
-        StatusCode::BAD_REQUEST,
-        "No Metrom data source"
-    );
+    let chain_context = call_context
+        .chain_context_by_type_and_id(chain_type, chain_id)
+        .map_err(|cause| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("No chain context for chain with type {chain_type} and id {chain_id}"),
+            cause: Some(cause),
+        })?;
+    let metrom_data_source = chain_context
+        .data_sources
+        .try_get_metrom(chain_type, chain_id)
+        .map_err(|cause| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: "No Metrom data source".into(),
+            cause: Some(cause.into()),
+        })?;
 
-    let from = unwrap_or_api_error!(
-        DateTime::from_timestamp(query.from as i64, 0),
-        StatusCode::BAD_REQUEST,
-        "Could not convert {} to timestamp",
-        query.from
-    )
-    .naive_utc();
-    let to = unwrap_or_api_error!(
-        DateTime::from_timestamp(query.to as i64, 0),
-        StatusCode::BAD_REQUEST,
-        "Could not convert {} to timestamp",
-        query.to
-    )
-    .naive_utc();
+    let from = DateTime::from_timestamp(query.from as i64, 0)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Could not convert {} to timestamp", query.from),
+            cause: None,
+        })?
+        .naive_utc();
+    let to = DateTime::from_timestamp(query.to as i64, 0)
+        .ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Could not convert {} to timestamp", query.to),
+            cause: None,
+        })?
+        .naive_utc();
 
-    let mut raw_activities = unwrap_or_api_error!(
-        metrom_data_source.fetch_activities(user, from, to).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not fetch activities from the data source in chain with id {chain_id} for user {user}"
-    );
+    let mut raw_activities = metrom_data_source
+        .fetch_activities(user, from, to)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not fetch activities from the data source in chain with id {chain_id} for user {user}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
     if raw_activities.is_empty() {
-        return Ok(warp::reply::json(&Response {
+        return Ok(Json(Response {
             tokens: HashMap::new(),
             activities: vec![],
         }));
@@ -194,17 +208,19 @@ pub async fn get_activities(
         },
     );
 
-    let mut tokens = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_unpriced_tokens(selector)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not resolve unpriced tokens in chain with type {chain_type} and id {chain_id}"
-    );
+    let mut tokens = call_context
+        .resolver
+        .resolve_unpriced_tokens(selector)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not resolve unpriced tokens in chain with type {chain_type} and id {chain_id}"
+            ),
+            cause: Some(cause.into()),
+        })?;
     let tokens = remove_nested!(tokens, chain_type, chain_id).unwrap_or_default();
 
-    // sort activities by timestamp desc
     raw_activities.sort_by(|a, b| b.transaction.timestamp.cmp(&a.transaction.timestamp));
 
     let mut activities = vec![];
@@ -220,13 +236,14 @@ pub async fn get_activities(
             payload: match raw_activity.payload {
                 DataSourceActivitiesPayload::ClaimReward(claim_reward) => {
                     if !tokens.contains_key(&claim_reward.token_address) {
-                        api_error!(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "Could not find resolved unpriced tokens in chain with type {} and id {} with address {}",
-                            chain_type,
-                            chain_id,
-                            claim_reward.token_address
-                        );
+                        return Err(ApiError {
+                            status: StatusCode::INTERNAL_SERVER_ERROR,
+                            message: format!(
+                                "Could not find resolved unpriced tokens in chain with type {} and id {} with address {}",
+                                chain_type, chain_id, claim_reward.token_address
+                            ),
+                            cause: None,
+                        });
                     }
 
                     ActivitiesPayload::ClaimReward(ClaimReward {
@@ -236,13 +253,11 @@ pub async fn get_activities(
                     })
                 }
                 DataSourceActivitiesPayload::CreateCampaign(campaign_id) => {
-                    ActivitiesPayload::CreateCampaign {
-                        id: campaign_id,
-                    }
+                    ActivitiesPayload::CreateCampaign { id: campaign_id }
                 }
             },
         })
     }
 
-    Ok(warp::reply::json(&Response { tokens, activities }))
+    Ok(Json(Response { tokens, activities }))
 }

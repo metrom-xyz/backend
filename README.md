@@ -108,7 +108,7 @@ KPIs, which will be expanded on in the specific service's
 
 ### API
 
-As the name implies, this is the main API for Metrom, implemented using `warp`.
+As the name implies, this is the main API for Metrom, implemented using `axum`.
 This is a simpler service that relies on subgraph-pulled data and data from the
 same database where `metronome` stores entities to return useful information to
 the caller about the protocol.

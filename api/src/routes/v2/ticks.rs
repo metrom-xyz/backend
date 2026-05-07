@@ -1,19 +1,21 @@
 use std::sync::Arc;
 
+use axum::{
+    Json,
+    extract::{Path, Query as AxumQuery, State},
+};
 use metrom_commons::{
-    api_error,
+    http::ApiError,
     types::{
         amm_pool_id::AmmPoolId,
         chain_type::ChainType,
         serde::{SerdeI256, SerdeU256},
     },
-    unwrap_or_api_error,
 };
 use metrom_resolver_client::ActiveTickAndLiquidityInRange;
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use warp::{Rejection, Reply};
 
 use crate::{
     constants::{MAX_RANGE_TICKS_AMOUNT, MAX_SURROUNDING_TICKS_AMOUNT},
@@ -83,44 +85,50 @@ pub struct InitializedTicksResponse {
     )
 )]
 pub async fn get_initialized_ticks(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    pool_id: AmmPoolId,
-    query: InitializedTicksQuery,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, pool_id)): Path<(ChainType, i32, AmmPoolId)>,
+    AxumQuery(query): AxumQuery<InitializedTicksQuery>,
+) -> Result<Json<InitializedTicksResponse>, ApiError> {
     if query.surrounding_ticks_amount < 0
         || query.surrounding_ticks_amount > MAX_SURROUNDING_TICKS_AMOUNT
     {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "Invalid surrounding ticks amount given: {}, the maximum is {}",
-            query.surrounding_ticks_amount,
-            MAX_SURROUNDING_TICKS_AMOUNT
-        );
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "Invalid surrounding ticks amount given: {}, the maximum is {}",
+                query.surrounding_ticks_amount, MAX_SURROUNDING_TICKS_AMOUNT
+            ),
+            cause: None,
+        });
     }
 
-    let active_tick = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_amm_pool_active_tick(chain_type, chain_id, pool_id)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not fetch active tick for pool with address {pool_id} for chain with type {chain_type} and id {chain_id}"
-    );
+    let active_tick = call_context
+        .resolver
+        .resolve_amm_pool_active_tick(chain_type, chain_id, pool_id)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not fetch active tick for pool with address {pool_id} for chain with type {chain_type} and id {chain_id}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
     let range_from = active_tick.idx - query.surrounding_ticks_amount;
     let range_to = active_tick.idx + query.surrounding_ticks_amount;
-    let ticks = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_amm_pool_ticks_in_range(chain_type, chain_id, pool_id, range_from, range_to)
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not fetch ticks in range {range_from} to {range_to} for pool {pool_id} in chain with id {chain_id}"
-    );
+    let ticks = call_context
+        .resolver
+        .resolve_amm_pool_ticks_in_range(chain_type, chain_id, pool_id, range_from, range_to)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not fetch ticks in range {range_from} to {range_to} for pool {pool_id} in chain with id {chain_id}"
+            ),
+            cause: Some(cause.into()),
+        })?;
 
-    Ok(warp::reply::json(&InitializedTicksResponse {
+    Ok(Json(InitializedTicksResponse {
         active_tick: ActiveTick {
             idx: active_tick.idx,
             liquidity: active_tick.liquidity.into(),
@@ -179,39 +187,40 @@ pub struct LiquidityInRangeResponse {
     )
 )]
 pub async fn get_liquidity_in_range(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    pool_id: AmmPoolId,
-    query: LiquidityInRangeQuery,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, pool_id)): Path<(ChainType, i32, AmmPoolId)>,
+    AxumQuery(query): AxumQuery<LiquidityInRangeQuery>,
+) -> Result<Json<LiquidityInRangeResponse>, ApiError> {
     let range = query.to - query.from;
     if range <= 0 || range > MAX_RANGE_TICKS_AMOUNT {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "Invalid range given: {range} (the maximum allowed is {MAX_RANGE_TICKS_AMOUNT})"
-        );
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "Invalid range given: {range} (the maximum allowed is {MAX_RANGE_TICKS_AMOUNT})"
+            ),
+            cause: None,
+        });
     }
 
     let ActiveTickAndLiquidityInRange {
         active_tick,
         liquidity_in_range,
-    } = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_amm_pool_active_tick_and_liquidity_in_range(
-                chain_type, chain_id, pool_id, query.from, query.to
-            )
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not fetch active tick and liquidity in range {} -> {} for pool {} in chain with id {}",
-        query.from,
-        query.to,
-        pool_id,
-        chain_id
-    );
+    } = call_context
+        .resolver
+        .resolve_amm_pool_active_tick_and_liquidity_in_range(
+            chain_type, chain_id, pool_id, query.from, query.to,
+        )
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not fetch active tick and liquidity in range {} -> {} for pool {} in chain with id {}",
+                query.from, query.to, pool_id, chain_id
+            ),
+            cause: Some(cause.into()),
+        })?;
 
-    Ok(warp::reply::json(&LiquidityInRangeResponse {
+    Ok(Json(LiquidityInRangeResponse {
         active_tick: ActiveTick {
             idx: active_tick.idx,
             liquidity: active_tick.liquidity.into(),

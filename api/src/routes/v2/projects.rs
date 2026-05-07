@@ -1,11 +1,11 @@
 use std::{collections::HashMap, sync::Arc};
 
+use axum::{Json, extract::State};
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
-use metrom_commons::{types::chain_type::ChainType, unwrap_or_api_error};
+use metrom_commons::{http::ApiError, types::chain_type::ChainType};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
-use warp::{Rejection, Reply};
 
 use crate::{db::campaigns::CountedCampaigns, types::call_context::CallContext};
 
@@ -41,9 +41,11 @@ pub struct GetProjectsResponse {
         )
     )
 )]
-pub async fn get_projects(call_context: Arc<CallContext>) -> Result<impl Reply, Rejection> {
+pub async fn get_projects(
+    State(call_context): State<Arc<CallContext>>,
+) -> Result<Json<GetProjectsResponse>, ApiError> {
     if call_context.projects.is_empty() {
-        return Ok(warp::reply::json(&GetProjectsResponse { projects: vec![] }));
+        return Ok(Json(GetProjectsResponse { projects: vec![] }));
     }
 
     let mut projects = if let Some(ref turtle) = call_context.turtle {
@@ -78,16 +80,16 @@ pub async fn get_projects(call_context: Arc<CallContext>) -> Result<impl Reply, 
     }
 
     while let Some(result) = futures.next().await {
-        let (slug, count) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not count campaigns for protocol"
-        );
+        let (slug, count) = result.map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not count campaigns for protocol".into(),
+            cause: Some(cause.into()),
+        })?;
         projects.push(Project {
             slug,
             campaigns: count,
         });
     }
 
-    Ok(warp::reply::json(&GetProjectsResponse { projects }))
+    Ok(Json(GetProjectsResponse { projects }))
 }

@@ -5,22 +5,25 @@ use std::{
 
 use alloy::primitives::B256;
 use anyhow::Context;
+use axum::{
+    Json,
+    extract::{Path, Query as AxumQuery, State},
+};
 use futures::{
     TryFutureExt,
     stream::{FuturesUnordered, StreamExt},
 };
 use metrom_commons::{
+    http::ApiError,
     types::{
         ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType,
         serde::SerdeU256,
     },
-    unwrap_or_api_error,
 };
 use metrom_resolver_client::{PricedToken, ResolverClient};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use warp::{Rejection, Reply};
 
 use crate::{db::claims::Claim, types::call_context::CallContext};
 
@@ -84,24 +87,25 @@ pub struct ClaimsResponse {
     )
 )]
 pub async fn get_claims(
-    call_context: Arc<CallContext>,
-    user: Address,
-    query: GetClaimsQuery,
-) -> Result<impl Reply, Rejection> {
-    let claims = unwrap_or_api_error!(
-        call_context
-            .db
-            .get_claims(
-                user,
-                query.chain_type,
-                query.chain_id,
-                query.dex.as_ref(),
-                query.pool,
-            )
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not get claims from the database for user {user}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path(user): Path<Address>,
+    AxumQuery(query): AxumQuery<GetClaimsQuery>,
+) -> Result<Json<ClaimsResponse>, ApiError> {
+    let claims = call_context
+        .db
+        .get_claims(
+            user,
+            query.chain_type,
+            query.chain_id,
+            query.dex.as_ref(),
+            query.pool,
+        )
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!("Could not get claims from the database for user {user}"),
+            cause: Some(cause.into()),
+        })?;
 
     let claims = claims
         .into_iter()
@@ -113,11 +117,15 @@ pub async fn get_claims(
         })
         .collect();
 
-    Ok(warp::reply::json(&unwrap_or_api_error!(
-        process_claims(claims, call_context.resolver.clone()).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not process claims"
-    )))
+    let processed = process_claims(claims, call_context.resolver.clone())
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not process claims".into(),
+            cause: Some(cause),
+        })?;
+
+    Ok(Json(processed))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -144,38 +152,42 @@ pub struct ClaimAccountsResponse {
         )
     )
 )]
-pub async fn get_claim_accounts(call_context: Arc<CallContext>) -> Result<impl Reply, Rejection> {
+pub async fn get_claim_accounts(
+    State(call_context): State<Arc<CallContext>>,
+) -> Result<Json<ClaimAccountsResponse>, ApiError> {
     let mut futures = FuturesUnordered::<_>::new();
     for (chain_type, chains) in call_context.chain_context.iter() {
         for (chain_id, chain_context) in chains.iter() {
+            let metrom = chain_context
+                .data_sources
+                .try_get_metrom(*chain_type, *chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::INTERNAL_SERVER_ERROR,
+                    message: "No Metrom data source".into(),
+                    cause: Some(cause.into()),
+                })?;
             futures.push(
-                unwrap_or_api_error!(
-                    chain_context
-                        .data_sources
-                        .try_get_metrom(*chain_type, *chain_id),
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "No Metrom data source"
-                )
-                .fetch_claim_accounts()
-                .map_ok(|accounts| (*chain_type, *chain_id, accounts)),
+                metrom
+                    .fetch_claim_accounts()
+                    .map_ok(|accounts| (*chain_type, *chain_id, accounts)),
             );
         }
     }
 
     let mut accounts: ByChainTypeAndId<HashSet<Address>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, accounts_in_chain) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not fetch claim accounts"
-        );
+        let (chain_type, chain_id, accounts_in_chain) = result.map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not fetch claim accounts".into(),
+            cause: Some(cause.into()),
+        })?;
         accounts
             .entry(chain_type)
             .or_default()
             .insert(chain_id, accounts_in_chain);
     }
 
-    Ok(warp::reply::json(&ClaimAccountsResponse { accounts }))
+    Ok(Json(ClaimAccountsResponse { accounts }))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -203,28 +215,34 @@ pub struct ReimbursementsResponse {
     )
 )]
 pub async fn get_reimbursements(
-    call_context: Arc<CallContext>,
-    user: Address,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Path(user): Path<Address>,
+) -> Result<Json<ReimbursementsResponse>, ApiError> {
     let mut futures = FuturesUnordered::<_>::new();
     for (context_chain_type, chains) in call_context.chain_context.iter() {
         for (chain_id, chain_context) in chains.iter() {
+            let metrom = chain_context
+                .data_sources
+                .try_get_metrom(*context_chain_type, *chain_id)
+                .map_err(|cause| ApiError {
+                    status: StatusCode::INTERNAL_SERVER_ERROR,
+                    message: "No Metrom data source".into(),
+                    cause: Some(cause.into()),
+                })?;
+            let context_chain_type = *context_chain_type;
+            let chain_id = *chain_id;
             futures.push(
-                unwrap_or_api_error!(
-                    chain_context
-                        .data_sources
-                        .try_get_metrom(*context_chain_type, *chain_id),
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "No Metrom data source"
-                )
-                .fetch_campaign_ids_by_owners(vec![user])
-                .map_ok(|ids| {
-                    ids.into_iter()
-                        .map(|id| (*context_chain_type, *chain_id, id))
-                })
-                .map_err(move |err| anyhow::anyhow!(
-                    "Could not fetch campaign ids by owners in chain with type {context_chain_type} and id {chain_id}: {err:?}"
-                )),
+                metrom
+                    .fetch_campaign_ids_by_owners(vec![user])
+                    .map_ok(move |ids| {
+                        ids.into_iter()
+                            .map(move |id| (context_chain_type, chain_id, id))
+                    })
+                    .map_err(move |err| {
+                        anyhow::anyhow!(
+                            "Could not fetch campaign ids by owners in chain with type {context_chain_type} and id {chain_id}: {err:?}"
+                        )
+                    }),
             );
         }
     }
@@ -241,11 +259,15 @@ pub async fn get_reimbursements(
         }
     }
 
-    let reimbursements = unwrap_or_api_error!(
-        call_context.db.get_reimbursements(tuples).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not get reimbursements for user {user} from the database"
-    );
+    let reimbursements = call_context
+        .db
+        .get_reimbursements(tuples)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!("Could not get reimbursements for user {user} from the database"),
+            cause: Some(cause.into()),
+        })?;
 
     let reimbursements = reimbursements
         .into_iter()
@@ -257,13 +279,15 @@ pub async fn get_reimbursements(
         })
         .collect();
 
-    let processed = unwrap_or_api_error!(
-        process_claims(reimbursements, call_context.resolver.clone()).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not process reimbursements for user {user}"
-    );
+    let processed = process_claims(reimbursements, call_context.resolver.clone())
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!("Could not process reimbursements for user {user}"),
+            cause: Some(cause),
+        })?;
 
-    Ok(warp::reply::json(&ReimbursementsResponse {
+    Ok(Json(ReimbursementsResponse {
         resolved_priced_tokens: processed.resolved_priced_tokens,
         reimbursements: processed.claims,
     }))
@@ -309,7 +333,9 @@ async fn process_claims(
             })?
             .get(&chain_id)
             .with_context(|| {
-                format!("Could not find resolved reward tokens for chain type {chain_type} and id {chain_id}")
+                format!(
+                    "Could not find resolved reward tokens for chain type {chain_type} and id {chain_id}"
+                )
             })?
             .contains_key(&claim.asset)
         {

@@ -1,20 +1,22 @@
 use std::sync::Arc;
 
 use alloy::primitives::B256;
+use axum::{
+    Json,
+    extract::{Path, Query as AxumQuery, State},
+};
 use chrono::Utc;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
-    api_error,
     constants::MAX_APR,
+    http::ApiError,
     types::{address::Address, chain_type::ChainType},
-    unwrap_or_api_error,
     utils::decode_vector_query,
 };
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::join;
 use utoipa::{IntoParams, ToSchema};
-use warp::{reject::Rejection, reply::Reply};
 
 use crate::{
     clients::{turtle::TurtleApiClient, yield_seeker::YieldSeekerApiClient},
@@ -33,16 +35,17 @@ use crate::{
 };
 
 macro_rules! parse_vector_query {
-    ($query:expr, $error_log:expr) => {
+    ($ty:ty, $query:expr, $error_log:expr) => {
         if let Some(query) = $query {
             Some(
-                unwrap_or_api_error!(
-                    decode_vector_query(query),
-                    StatusCode::BAD_REQUEST,
-                    $error_log
-                )
-                .into_iter()
-                .collect(),
+                decode_vector_query::<$ty>(query)
+                    .map_err(|cause| ApiError {
+                        status: StatusCode::BAD_REQUEST,
+                        message: $error_log.into(),
+                        cause: Some(cause.into()),
+                    })?
+                    .into_iter()
+                    .collect(),
             )
         } else {
             None
@@ -91,45 +94,58 @@ pub struct GetRewardCampaignsQuery {
     )
 )]
 pub async fn get_reward_campaigns(
-    call_context: Arc<CallContext>,
-    query: GetRewardCampaignsQuery,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    AxumQuery(query): AxumQuery<GetRewardCampaignsQuery>,
+) -> Result<Json<CampaignsResponse>, ApiError> {
     if query.page <= 0 {
-        api_error!(StatusCode::BAD_REQUEST, "Negative page size given");
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: "Negative page size given".into(),
+            cause: None,
+        });
     }
     let page_index = query.page - 1;
 
     if query.page_size > MAX_PAGE_SIZE {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "Invalid page size {} given: can't be more than {}",
-            query.page_size,
-            MAX_PAGE_SIZE
-        );
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "Invalid page size {} given: can't be more than {}",
+                query.page_size, MAX_PAGE_SIZE
+            ),
+            cause: None,
+        });
     };
 
     let order_by = query
         .order_by
         .unwrap_or(RewardCampaignsOrderBy::DailyUsdRewards);
 
-    let owners: Option<Vec<Address>> = parse_vector_query!(query.owners, "Invalid owners filter");
+    let owners: Option<Vec<Address>> =
+        parse_vector_query!(Address, query.owners, "Invalid owners filter");
     let campaign_ids = if let Some(owners) = owners {
         let mut futures = FuturesUnordered::<_>::new();
         for (context_chain_type, chains) in call_context.chain_context.iter() {
             for (chain_id, chain_context) in chains.iter() {
+                let metrom = chain_context
+                    .data_sources
+                    .try_get_metrom(*context_chain_type, *chain_id)
+                    .map_err(|cause| ApiError {
+                        status: StatusCode::INTERNAL_SERVER_ERROR,
+                        message: "No Metrom data source".into(),
+                        cause: Some(cause.into()),
+                    })?;
+                let context_chain_type = *context_chain_type;
+                let chain_id = *chain_id;
                 futures.push(
-                unwrap_or_api_error!(
-                    chain_context
-                        .data_sources
-                        .try_get_metrom(*context_chain_type, *chain_id),
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "No Metrom data source"
-                )
-                .fetch_campaign_ids_by_owners(owners.clone())
-                .map_err(move |err| anyhow::anyhow!(
-                    "Could not fetch campaign ids by owners in chain with type {context_chain_type} and id {chain_id}: {err:?}"
-                )),
-            );
+                    metrom
+                        .fetch_campaign_ids_by_owners(owners.clone())
+                        .map_err(move |err| {
+                            anyhow::anyhow!(
+                                "Could not fetch campaign ids by owners in chain with type {context_chain_type} and id {chain_id}: {err:?}"
+                            )
+                        }),
+                );
             }
         }
 
@@ -151,22 +167,24 @@ pub async fn get_reward_campaigns(
     };
 
     let chain_types: Option<Vec<ChainType>> =
-        parse_vector_query!(query.chain_types, "Invalid chain types filter");
+        parse_vector_query!(ChainType, query.chain_types, "Invalid chain types filter");
     let chain_ids: Option<Vec<i32>> =
-        parse_vector_query!(query.chain_ids, "Invalid chain ids filter");
+        parse_vector_query!(i32, query.chain_ids, "Invalid chain ids filter");
     let protocols: Option<Vec<String>> =
-        parse_vector_query!(query.protocols, "Invalid protocols filter");
+        parse_vector_query!(String, query.protocols, "Invalid protocols filter");
     let statuses: Option<Vec<CampaignStatus>> =
-        parse_vector_query!(query.statuses, "Invalid statuses filter");
+        parse_vector_query!(CampaignStatus, query.statuses, "Invalid statuses filter");
 
     let tvl_range = if let Some(range) = query.tvl_range {
         if range.tvl_from < 0.0 || range.tvl_from >= range.tvl_to || range.tvl_to > MAX_APR {
-            api_error!(
-                StatusCode::BAD_REQUEST,
-                "Invalid TVL range {} to {} provided",
-                range.tvl_from,
-                range.tvl_to
-            );
+            return Err(ApiError {
+                status: StatusCode::BAD_REQUEST,
+                message: format!(
+                    "Invalid TVL range {} to {} provided",
+                    range.tvl_from, range.tvl_to
+                ),
+                cause: None,
+            });
         }
         Some((range.tvl_from, range.tvl_to))
     } else {
@@ -195,11 +213,11 @@ pub async fn get_reward_campaigns(
         fetch_yield_seeker_opportunities(call_context.yield_seeker.clone(), &filters)
     );
 
-    let mut campaigns = vec![unwrap_or_api_error!(
-        campaigns_from_db,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not read campaigns from the database"
-    )];
+    let mut campaigns = vec![campaigns_from_db.map_err(|cause| ApiError {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        message: "Could not read campaigns from the database".into(),
+        cause: Some(cause),
+    })?];
     if let Some(turtle) = turtle_opportunities {
         campaigns.push(turtle);
     }
@@ -215,13 +233,15 @@ pub async fn get_reward_campaigns(
         query.asc.unwrap_or_default(),
     );
 
-    let processed_campaigns = unwrap_or_api_error!(
-        process_campaigns(call_context, paginated_campaigns.campaigns).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not process reward campaigns"
-    );
+    let processed_campaigns = process_campaigns(call_context, paginated_campaigns.campaigns)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not process reward campaigns".into(),
+            cause: Some(cause),
+        })?;
 
-    Ok(warp::reply::json(&CampaignsResponse {
+    Ok(Json(CampaignsResponse {
         campaigns: processed_campaigns,
         total_items: paginated_campaigns.total_items,
     }))
@@ -345,48 +365,53 @@ pub struct CampaignItemsResponse {
     )
 )]
 pub async fn get_reward_campaign_items(
-    call_context: Arc<CallContext>,
-    query: GetRewardCampaignItemsQuery,
-    chain_type: ChainType,
-    chain_id: i32,
-    id: B256,
-) -> Result<impl Reply, Rejection> {
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, id)): Path<(ChainType, i32, B256)>,
+    AxumQuery(query): AxumQuery<GetRewardCampaignItemsQuery>,
+) -> Result<Json<CampaignItemsResponse>, ApiError> {
     if query.page <= 0 {
-        api_error!(StatusCode::BAD_REQUEST, "Negative page size given");
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: "Negative page size given".into(),
+            cause: None,
+        });
     }
     let page_index = query.page - 1;
 
     if query.page_size > MAX_PAGE_SIZE {
-        api_error!(
-            StatusCode::BAD_REQUEST,
-            "Invalid page size {} given: can't be more than {}",
-            query.page_size,
-            MAX_PAGE_SIZE
-        );
+        return Err(ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "Invalid page size {} given: can't be more than {}",
+                query.page_size, MAX_PAGE_SIZE
+            ),
+            cause: None,
+        });
     };
 
     let statuses: Option<Vec<CampaignStatus>> =
-        parse_vector_query!(query.statuses, "Invalid statuses filter");
+        parse_vector_query!(CampaignStatus, query.statuses, "Invalid statuses filter");
 
-    let campaigns = unwrap_or_api_error!(
-        call_context
-            .db
-            .get_reward_campaign_items(
-                chain_type,
-                chain_id,
-                id,
-                page_index,
-                query.page_size,
-                query
-                    .order_by
-                    .unwrap_or(RewardCampaignsOrderBy::DailyUsdRewards),
-                query.asc.unwrap_or_default(),
-                statuses,
-            )
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not read reward campaign items from the database"
-    );
+    let campaigns = call_context
+        .db
+        .get_reward_campaign_items(
+            chain_type,
+            chain_id,
+            id,
+            page_index,
+            query.page_size,
+            query
+                .order_by
+                .unwrap_or(RewardCampaignsOrderBy::DailyUsdRewards),
+            query.asc.unwrap_or_default(),
+            statuses,
+        )
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not read reward campaign items from the database".into(),
+            cause: Some(cause.into()),
+        })?;
 
     let paginated_campaigns = PaginatedData {
         total_items: campaigns.total_items,
@@ -398,19 +423,20 @@ pub async fn get_reward_campaign_items(
             .collect(),
     };
 
-    let processed_campaign_items = unwrap_or_api_error!(
-        process_campaign_items(
-            chain_type,
-            chain_id,
-            call_context,
-            paginated_campaigns.campaigns
-        )
-        .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not process reward campaign items"
-    );
+    let processed_campaign_items = process_campaign_items(
+        chain_type,
+        chain_id,
+        call_context,
+        paginated_campaigns.campaigns,
+    )
+    .await
+    .map_err(|cause| ApiError {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        message: "Could not process reward campaign items".into(),
+        cause: Some(cause),
+    })?;
 
-    Ok(warp::reply::json(&CampaignItemsResponse {
+    Ok(Json(CampaignItemsResponse {
         campaigns: processed_campaign_items,
         total_items: paginated_campaigns.total_items,
     }))

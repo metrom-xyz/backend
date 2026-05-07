@@ -3,14 +3,17 @@ use std::{
     sync::Arc,
 };
 
+use axum::{
+    Json,
+    extract::{Path, State},
+};
 use metrom_commons::{
+    http::ApiError,
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
-    unwrap_or_api_error,
 };
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
-use warp::{Rejection, Reply};
 
 use crate::types::call_context::CallContext;
 
@@ -58,32 +61,37 @@ pub struct Response {
     )
 )]
 pub async fn get_fee_tokens(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-) -> Result<impl Reply, Rejection> {
-    let chain_context = unwrap_or_api_error!(
-        call_context.chain_context_by_type_and_id(chain_type, chain_id),
-        StatusCode::BAD_REQUEST,
-        "Unsupported chain with type {chain_type} and {chain_id}"
-    );
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id)): Path<(ChainType, i32)>,
+) -> Result<Json<Response>, ApiError> {
+    let chain_context = call_context
+        .chain_context_by_type_and_id(chain_type, chain_id)
+        .map_err(|cause| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!("Unsupported chain with type {chain_type} and {chain_id}"),
+            cause: Some(cause),
+        })?;
 
-    let metrom_data_source = unwrap_or_api_error!(
-        chain_context
-            .data_sources
-            .try_get_metrom(chain_type, chain_id),
-        StatusCode::BAD_REQUEST,
-        "No Metrom data source"
-    );
+    let metrom_data_source = chain_context
+        .data_sources
+        .try_get_metrom(chain_type, chain_id)
+        .map_err(|cause| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: "No Metrom data source".into(),
+            cause: Some(cause.into()),
+        })?;
 
-    let fee_token_minimum_rates = unwrap_or_api_error!(
-        metrom_data_source.fetch_whitelisted_fee_tokens().await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not fetch fee tokens in chain with id {chain_id}"
-    );
+    let fee_token_minimum_rates = metrom_data_source
+        .fetch_whitelisted_fee_tokens()
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!("Could not fetch fee tokens in chain with id {chain_id}"),
+            cause: Some(cause.into()),
+        })?;
 
     if fee_token_minimum_rates.is_empty() {
-        return Ok(warp::reply::json(&Response { tokens: vec![] }));
+        return Ok(Json(Response { tokens: vec![] }));
     }
 
     let mut fee_token_minimum_rates =
@@ -105,29 +113,39 @@ pub async fn get_fee_tokens(
             acc
         },
     );
-    let mut tokens = unwrap_or_api_error!(
-        call_context.resolver.resolve_priced_tokens(selector).await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not resolve priced tokens in chain with type {chain_type} and id {chain_id}"
-    );
-    let mut tokens = unwrap_or_api_error!(
-        tokens.remove(&chain_type),
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Missing resolved priced tokens in chain with type {chain_type}"
-    );
-    let tokens = unwrap_or_api_error!(
-        tokens.remove(&chain_id),
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Missing resolved priced tokens in chain with type {chain_type} and id {chain_id}"
-    );
+    let mut tokens = call_context
+        .resolver
+        .resolve_priced_tokens(selector)
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!(
+                "Could not resolve priced tokens in chain with type {chain_type} and id {chain_id}"
+            ),
+            cause: Some(cause.into()),
+        })?;
+    let mut tokens = tokens.remove(&chain_type).ok_or_else(|| ApiError {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        message: format!("Missing resolved priced tokens in chain with type {chain_type}"),
+        cause: None,
+    })?;
+    let tokens = tokens.remove(&chain_id).ok_or_else(|| ApiError {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        message: format!(
+            "Missing resolved priced tokens in chain with type {chain_type} and id {chain_id}"
+        ),
+        cause: None,
+    })?;
 
     let mut fee_tokens = vec![];
     for (address, token) in tokens.into_iter() {
-        let minimum_rate = unwrap_or_api_error!(
-            fee_token_minimum_rates.remove(&address),
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not find minimum rate for fee token {address}"
-        );
+        let minimum_rate = fee_token_minimum_rates
+            .remove(&address)
+            .ok_or_else(|| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!("Could not find minimum rate for fee token {address}"),
+                cause: None,
+            })?;
 
         fee_tokens.push(FeeToken {
             address,
@@ -139,5 +157,5 @@ pub async fn get_fee_tokens(
         });
     }
 
-    Ok(warp::reply::json(&Response { tokens: fee_tokens }))
+    Ok(Json(Response { tokens: fee_tokens }))
 }

@@ -47,7 +47,7 @@ Three runnable services plus a constellation of supporting crates:
   campaigns, processes update events from data sources to compute per-account
   reward assignments, and on a separate cron snapshots assignments into a Merkle
   tree (leaves to IPFS/S3, root pushed on-chain).
-- **`api/`** — `warp`-based HTTP API serving aggregated data over the same DB
+- **`api/`** — `axum`-based HTTP API serving aggregated data over the same DB
   metronome writes to, augmented with subgraph data.
 - **`points_distributor/`** separate service to run dynamic point campaigns
   based on position USD values.

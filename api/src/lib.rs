@@ -7,18 +7,22 @@ mod types;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use futures::FutureExt;
-use metrom_commons::{
-    types::{ByChainTypeAndId, chain_type::ChainType},
-    warp::{handle_rejection, trace_route},
+use axum::{
+    Router,
+    http::{Method, header},
 };
+use metrom_commons::types::{ByChainTypeAndId, chain_type::ChainType};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use tokio::task::JoinSet;
+use tower_http::{
+    compression::CompressionLayer,
+    cors::{Any, CorsLayer},
+    trace::TraceLayer,
+};
 use tracing::{Instrument, error_span};
 use utoipa::OpenApi;
-use utoipa_swagger_ui::Config as SwaggerUiConfig;
-use warp::{Filter, filters::compression::brotli};
+use utoipa_swagger_ui::SwaggerUi;
 
 use crate::{
     clients::{turtle::TurtleApiClient, yield_seeker::YieldSeekerApiClient},
@@ -112,27 +116,19 @@ pub async fn start() {
         chain_context,
     });
 
-    let swagger_ui_config = Arc::new(SwaggerUiConfig::from("/api-doc.json"));
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods([Method::GET])
+        .allow_headers([header::CONTENT_TYPE])
+        .max_age(Duration::from_secs(600));
 
-    let openapi = ApiDoc::openapi();
-    let get_swagger_json = warp::path("api-doc.json")
-        .and(warp::get())
-        .map(move || warp::reply::json(&openapi));
-
-    let get_swagger_ui = warp::path("swagger-ui")
-        .and(warp::get())
-        .and(warp::path::full())
-        .and(warp::path::tail())
-        .and(warp::any().map(move || swagger_ui_config.clone()))
-        .and_then(routes::documentation::serve_swagger_ui);
-
-    let global_filter = warp::any().map(move || call_context.clone()).boxed();
-
-    let cors = warp::cors()
-        .allow_any_origin()
-        .allow_method(warp::http::Method::GET)
-        .allow_header("Content-Type")
-        .max_age(600);
+    let app = Router::new()
+        .nest("/v2", routes::v2::router())
+        .merge(SwaggerUi::new("/swagger-ui").url("/api-doc.json", ApiDoc::openapi()))
+        .layer(CompressionLayer::new())
+        .layer(TraceLayer::new_for_http())
+        .layer(cors)
+        .with_state(call_context);
 
     let mut tasks = JoinSet::new();
     tasks.spawn(
@@ -140,19 +136,17 @@ pub async fn start() {
             .instrument(error_span!("refresh-api-data-task")),
     );
 
-    tasks.spawn(
-        warp::serve(
-            get_swagger_json
-                .or(get_swagger_ui)
-                .or(routes::v2::get_routes(global_filter))
-                .with(cors)
-                .with(brotli())
-                .recover(handle_rejection)
-                .with(trace_route()),
-        )
-        .run((config.api.host, config.api.port))
-        .map(|_| Ok::<(), anyhow::Error>(())),
-    );
+    let host = config.api.host;
+    let port = config.api.port;
+    tasks.spawn(async move {
+        let listener = tokio::net::TcpListener::bind((host, port))
+            .await
+            .expect("Could not bind to address");
+        axum::serve(listener, app)
+            .await
+            .expect("Server crashed");
+        Ok::<(), anyhow::Error>(())
+    });
 
     if let Some(res) = tasks.join_next().await {
         panic!("A task unexpectedly stopped, address immediately: {res:?}");
