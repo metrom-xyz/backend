@@ -23,9 +23,7 @@ pub async fn resolve(
                 .by_chain_type_and_id(chain_type, chain_id)
                 .map_err(|cause| ApiError {
                     status: StatusCode::BAD_REQUEST,
-                    message: format!(
-                        "Unsupported chain with type {chain_type} and id {chain_id}"
-                    ),
+                    message: format!("Unsupported chain with type {chain_type} and id {chain_id}"),
                     cause: Some(cause),
                 })?;
             futures.push(
@@ -44,7 +42,7 @@ pub async fn resolve(
                         &chain_call_context.resolvers.gmx_v1,
                         &chain_call_context.resolvers.aave_v3,
                         &chain_call_context.resolvers.odyssey,
-                        &chain_call_context.resolvers.erc4626_vaults,
+                        &chain_call_context.resolvers.erc4626,
                     )
                     .map_ok(move |apr_datas| (chain_type, chain_id, apr_datas)),
             );

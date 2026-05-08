@@ -1,6 +1,7 @@
 pub mod aave_v3;
 pub mod alms;
 pub mod amms;
+pub mod erc4626;
 pub mod gmx_v1;
 pub mod liquity_v2;
 pub mod metrom;
@@ -73,6 +74,9 @@ pub mod stabull_amm_subgraph_schema {}
 #[cynic::schema("aave-v3-subgraph")]
 pub mod aave_v3_subgraph_schema {}
 
+#[cynic::schema("yearn-kong")]
+pub mod yearn_kong_schema {}
+
 #[macro_export]
 macro_rules! impl_subgraph_scalars {
     ($($mod:ident),*) => {
@@ -108,3 +112,5 @@ impl_subgraph_scalars!(lithos_amm_subgraph_schema);
 impl_subgraph_scalars!(odyssey_subgraph_schema);
 impl_subgraph_scalars!(stabull_amm_subgraph_schema);
 impl_subgraph_scalars!(aave_v3_subgraph_schema);
+
+cynic::impl_scalar!(SerdeU256, yearn_kong_schema::BigInt);

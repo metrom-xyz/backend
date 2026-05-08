@@ -152,7 +152,7 @@ pub async fn extract_target(
             .context("Could not validate Odyssey campaign")?,
         ),
         CampaignKind::Erc4626Vault => CampaignTarget::Erc4626Vault(
-            validate_erc4626_vault_campaign(chain_id, data_sources_registry.clone(), data)
+            validate_erc4626_vault_campaign(chain_id, resolver_client.clone(), data)
                 .await
                 .context("Could not validate ERC-4626 vault campaign")?,
         ),
@@ -329,7 +329,7 @@ async fn validate_hold_fungible_asset_campaign(
 
 async fn validate_erc4626_vault_campaign(
     chain_id: i32,
-    data_sources_registry: Arc<DataSourcesRegistry>,
+    resolver_client: Arc<ResolverClient>,
     data: &Bytes,
 ) -> anyhow::Result<Erc4626VaultTarget> {
     let data =
@@ -341,20 +341,18 @@ async fn validate_erc4626_vault_campaign(
         .into();
     let vault: Address = data.vault.into();
 
-    let data_source = data_sources_registry
-        .try_get_erc4626_vault(ChainType::Evm, chain_id, &brand)
-        .with_context(|| {
-            format!(
-                "No registered ERC-4626 vault data source for brand {brand} on EVM chain {chain_id}"
-            )
-        })?;
-
-    data_source
-        .fetch_vault(vault, None)
+    resolver_client
+        .resolve_erc4626_vault_in_chain_for_brand_and_address(
+            ChainType::Evm,
+            chain_id,
+            brand.clone(),
+            vault,
+            false,
+        )
         .await
         .with_context(|| {
             format!(
-                "Could not fetch ERC-4626 vault {vault} metadata for brand {brand} on EVM chain {chain_id}"
+                "Could not resolve ERC-4626 vault {vault} metadata for brand {brand} on EVM chain {chain_id}"
             )
         })?;
 

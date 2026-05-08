@@ -64,7 +64,7 @@ pub struct DataSourcesConfig {
     pub aave_v3s: HashMap<String, DataSourceConfig>,
     pub bridges: HashMap<String, DataSourceConfig>,
     pub fungible_assets: Option<DataSourceConfig>,
-    pub erc4626_vaults: HashMap<String, DataSourceConfig>,
+    pub erc4626s: HashMap<String, DataSourceConfig>,
 }
 
 #[derive(Deserialize)]

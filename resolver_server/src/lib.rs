@@ -28,7 +28,7 @@ use crate::{
     resolvers::{
         aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
         apr_data::AprDataResolver, coingecko::CoingeckoResolver, defillama::DefiLlamaResolver,
-        erc4626_vaults::Erc4626VaultsResolver, odyssey::OdysseyResolver, prices::PricesResolver,
+        erc4626::Erc4626Resolver, odyssey::OdysseyResolver, prices::PricesResolver,
         tokens::TokensResolver,
     },
     types::{CallContext, ChainCallContext, Config, Resolvers},
@@ -130,9 +130,9 @@ pub async fn start() {
                 }
             }
 
-            for (brand, source) in chain_config.data_sources.erc4626_vaults {
+            for (brand, source) in chain_config.data_sources.erc4626s {
                 data_sources_builder
-                    .with_erc4626_vault(chain_type, chain_id, brand, source)
+                    .with_erc4626(chain_type, chain_id, brand, source)
                     .expect("Could not add ERC-4626 vault data source");
             }
 
@@ -195,7 +195,7 @@ pub async fn start() {
             let addresses_resolver =
                 AddressesResolver::new(chain_type, chain_id, db.clone(), data_sources.clone());
 
-            let erc4626_vaults_resolver = Erc4626VaultsResolver::new(
+            let erc4626_resolver = Erc4626Resolver::new(
                 chain_type,
                 chain_id,
                 erc4626_vaults_cache_ttl,
@@ -235,7 +235,7 @@ pub async fn start() {
                         addresses: addresses_resolver,
                         odyssey: odyssey_resolver,
                         apr_data: apr_data_resolver,
-                        erc4626_vaults: erc4626_vaults_resolver,
+                        erc4626: erc4626_resolver,
                     },
                 },
             );
@@ -281,13 +281,12 @@ pub async fn start() {
             post(routes::aave_v3::usd_net_supplies::resolve),
         );
 
-    let erc4626_vaults_router = Router::new()
+    let erc4626_router = Router::new()
+        .route("/vaults", post(routes::erc4626::resolve))
         .route(
-            "/{chain_type}/{chain_id}/brands",
-            get(routes::erc4626_vaults::resolve_brands),
-        )
-        .route("/vaults", post(routes::erc4626_vaults::resolve_vaults))
-        .route("/vault", post(routes::erc4626_vaults::resolve_vault));
+            "/vaults-with-usd-tvls/{chain_type}/{chain_id}/{brand}",
+            get(routes::erc4626::get_all_with_usd_tvls),
+        );
 
     let v1_resolvers_router = Router::new()
         .route("/tokens", post(routes::tokens::resolve))
@@ -314,7 +313,7 @@ pub async fn start() {
             "/address-classifications",
             post(routes::address_classifications::resolve),
         )
-        .nest("/erc4626-vaults", erc4626_vaults_router)
+        .nest("/erc4626", erc4626_router)
         .route(
             "/odysseys/strategy-assets",
             post(routes::odyssey::strategy_assets::resolve),

@@ -67,8 +67,8 @@ async fn get_data_sources(
             .await?;
     }
 
-    for (brand, source) in data_sources.erc4626_vaults.into_iter() {
-        builder.with_erc4626_vault(chain_type, chain_id, brand, source)?;
+    for (brand, source) in data_sources.erc4626s.into_iter() {
+        builder.with_erc4626(chain_type, chain_id, brand, source)?;
     }
 
     Ok(builder.build())

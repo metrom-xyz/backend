@@ -6,6 +6,7 @@ use std::{
 use alloy::primitives::{B256, U256, utils::format_units};
 use futures::try_join;
 use metrom_chain_adapter_client::ChainAdapterClient;
+use metrom_commons::http::ApiError;
 use metrom_commons::{
     constants::{F64_SECONDS_IN_YEAR, MAX_APR, U256_1_000_000},
     get_nested, nested_entry_or_default,
@@ -24,11 +25,10 @@ use metrom_resolver_commons::{
     DistributableData, TickRange,
 };
 use moka::future::Cache;
-use metrom_commons::http::ApiError;
 
 use crate::resolvers::{
     aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
-    defillama::DefiLlamaResolver, erc4626_vaults::Erc4626VaultsResolver, gmx_v1::GmxV1Resolver,
+    defillama::DefiLlamaResolver, erc4626::Erc4626Resolver, gmx_v1::GmxV1Resolver,
     liquity_v2::LiquityV2Resolver, odyssey::OdysseyResolver, prices::PricesResolver,
     tokens::TokensResolver,
 };
@@ -71,7 +71,7 @@ impl AprDataResolver {
         gmx_v1_resolver: &GmxV1Resolver,
         aave_v3_resolver: &AaveV3Resolver,
         odyssey_resolver: &OdysseyResolver,
-        erc4626_vaults_resolver: &Erc4626VaultsResolver,
+        erc4626_resolver: &Erc4626Resolver,
     ) -> Result<AprData, ApiError> {
         let mut resolved = AprData::default();
 
@@ -242,7 +242,7 @@ impl AprDataResolver {
             aave_v3_collaterals,
             aave_v3_net_supplies,
             odyssey_strategy_assets,
-            erc4626_vault_usd_tvls,
+            erc4626_vaults,
         ) = try_join!(
             tokens_resolver.resolve_priced(
                 selectors.priced_tokens,
@@ -300,7 +300,13 @@ impl AprDataResolver {
                 defillama_resolver,
                 prices_resolver
             ),
-            erc4626_vaults_resolver.resolve_vault_usd_tvls(selectors.erc4626_vaults),
+            erc4626_resolver.resolve_vaults(
+                selectors.erc4626_vaults,
+                true,
+                coingecko_resolver,
+                defillama_resolver,
+                prices_resolver
+            ),
         )?;
 
         'outer: for (campaign_id, selector) in unresolved_apr_data {
@@ -569,18 +575,20 @@ impl AprDataResolver {
                     )
                 }
                 CampaignTarget::Erc4626Vault(ref target) => {
-                    let usd_tvl = match get_nested!(erc4626_vault_usd_tvls, target.vault) {
-                        Some(resolved) => *resolved,
-                        None => {
-                            tracing::warn!(
-                                "Missing resolved ERC-4626 vault USD TVL in chain with type {}, id {}, for brand {} and vault {}, skipping",
-                                self.chain_type,
-                                self.chain_id,
-                                target.brand,
-                                target.vault,
-                            );
-                            continue 'outer;
-                        }
+                    let usd_tvl = if let Some(usd_tvl) =
+                        get_nested!(erc4626_vaults, target.brand, target.vault)
+                            .and_then(|resolved| resolved.usd_tvl)
+                    {
+                        usd_tvl
+                    } else {
+                        tracing::warn!(
+                            "Missing resolved ERC-4626 vault in chain with type {}, id {}, for brand {} and vault {}, skipping",
+                            self.chain_type,
+                            self.chain_id,
+                            target.brand,
+                            target.vault,
+                        );
+                        continue 'outer;
                     };
 
                     (usd_tvl, usd_tvl)

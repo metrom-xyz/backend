@@ -4,7 +4,7 @@ pub mod amm_pools;
 pub mod campaigns;
 pub mod claims;
 pub mod data_hashes;
-pub mod erc4626_vaults;
+pub mod erc4626;
 pub mod fee_tokens;
 pub mod fungible_assets;
 pub mod gmx_v1;
@@ -58,9 +58,8 @@ use crate::types::call_context::CallContext;
     fungible_assets::get_fungible_asset_data,
     projects::get_projects,
     odyssey::get_assets,
-    erc4626_vaults::get_protocols,
-    erc4626_vaults::get_vaults,
-    erc4626_vaults::get_vault,
+    erc4626::get_vaults,
+    erc4626::get_vault,
 ))]
 pub struct ApiDoc;
 
@@ -129,10 +128,7 @@ pub fn router() -> Router<Arc<CallContext>> {
         )
         .route("/claims/accounts", get(claims::get_claim_accounts))
         .route("/claims/{user}", get(claims::get_claims))
-        .route(
-            "/reimbursements/{user}",
-            get(claims::get_reimbursements),
-        )
+        .route("/reimbursements/{user}", get(claims::get_reimbursements))
         .route(
             "/kpi-measurements/{chain_type}/{chain_id}/{campaign_id}",
             get(kpi_measurements::get_kpi_measurements),
@@ -179,15 +175,11 @@ pub fn router() -> Router<Arc<CallContext>> {
             get(odyssey::get_assets),
         )
         .route(
-            "/erc4626-protocols/{chain_type}/{chain_id}",
-            get(erc4626_vaults::get_protocols),
+            "/erc4626/{chain_type}/{chain_id}/{brand}/vaults",
+            get(erc4626::get_vaults),
         )
         .route(
-            "/erc4626-protocols/{chain_type}/{chain_id}/{brand}/vaults",
-            get(erc4626_vaults::get_vaults),
-        )
-        .route(
-            "/erc4626-protocols/{chain_type}/{chain_id}/{brand}/vaults/{vault}",
-            get(erc4626_vaults::get_vault),
+            "/erc4626/{chain_type}/{chain_id}/{brand}/vaults/{address}",
+            get(erc4626::get_vault),
         )
 }

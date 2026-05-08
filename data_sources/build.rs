@@ -78,4 +78,8 @@ fn main() {
     cynic_codegen::register_schema("aave-v3-subgraph")
         .from_sdl_file("gql-schemas/aave-v3.graphql")
         .unwrap();
+
+    cynic_codegen::register_schema("yearn-kong")
+        .from_sdl_file("gql-schemas/yearn-kong.graphql")
+        .unwrap();
 }

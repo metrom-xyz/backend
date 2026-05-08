@@ -9,7 +9,7 @@ use serde::Deserialize;
 use crate::resolvers::{
     aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
     apr_data::AprDataResolver, coingecko::CoingeckoResolver, defillama::DefiLlamaResolver,
-    erc4626_vaults::Erc4626VaultsResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver,
+    erc4626::Erc4626Resolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver,
     odyssey::OdysseyResolver, prices::PricesResolver, tokens::TokensResolver,
 };
 
@@ -53,7 +53,7 @@ pub struct DataSourcesConfig {
     pub fungible_assets: Option<DataSourceConfig>,
     pub multisigs: Option<Vec<DataSourceConfig>>,
     pub odysseys: HashMap<String, DataSourceConfig>,
-    pub erc4626_vaults: HashMap<String, DataSourceConfig>,
+    pub erc4626s: HashMap<String, DataSourceConfig>,
 }
 
 #[derive(Deserialize)]
@@ -89,7 +89,7 @@ pub struct Resolvers {
     pub addresses: AddressesResolver,
     pub odyssey: OdysseyResolver,
     pub apr_data: AprDataResolver,
-    pub erc4626_vaults: Erc4626VaultsResolver,
+    pub erc4626: Erc4626Resolver,
 }
 
 pub struct ChainCallContext {

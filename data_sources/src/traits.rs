@@ -7,7 +7,7 @@ use crate::traits::tokenized_vault::TokenizedVaultUpdateEvent;
 pub mod aave_v3;
 pub mod amm;
 pub mod bridge;
-pub mod erc4626_vault;
+pub mod erc4626;
 pub mod fungible_assets;
 pub mod gmx_v1;
 pub mod liquity_v2;

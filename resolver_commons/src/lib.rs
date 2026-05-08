@@ -42,35 +42,29 @@ pub struct AddressClassification {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct Erc4626VaultSummary {
+pub struct Erc4626Vault {
     /// The vault's share token address.
     pub address: Address,
     /// The vault's name.
     pub name: String,
     /// The vault's symbol.
     pub symbol: String,
-    /// The vault's underlying asset address.
-    pub underlying: Address,
+    /// The underlying asset address.
+    pub asset: Address,
+    /// Decimals of the underlying asset.
+    pub asset_decimals: u8,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "100288918"))]
+    /// Total assets currently held by the vault, in underlying units.
+    pub total_assets: U256,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// USD value of the vault's total assets, when resolved.
+    pub usd_tvl: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct Erc4626VaultMetadata {
-    /// The vault's share token address.
-    pub address: Address,
-    /// The underlying asset address.
-    pub underlying: Address,
-    /// Decimals of the underlying asset.
-    pub underlying_decimals: u8,
-    /// Decimals of the share token.
-    pub share_decimals: u8,
-    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "100288918"))]
-    /// Total assets currently held by the vault, in underlying units.
-    pub total_assets: U256,
-    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "1000000000000000000"))]
-    /// Assets per `10^share_decimals` shares.
-    pub price_per_share: U256,
+pub struct ResolveErc4626VaultsQuery {
+    pub with_usd_tvls: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

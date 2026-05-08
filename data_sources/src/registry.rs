@@ -21,7 +21,6 @@ use crate::{
     },
     clients::gql::GqlClientError,
     covalent::CovalentApiClient,
-    erc4626::yearn::YearnApiClient,
     gql::{
         aave_v3::AaveV3SubgraphClient,
         alms::{ichi::IchiSubgraphClient, steer::SteerSubgraphClient},
@@ -46,6 +45,7 @@ use crate::{
             uniswap_v4::{UniswapV4PriceableSubgraphClient, UniswapV4SubgraphClient},
             velodrome::{VelodromePriceableSubgraphClient, VelodromeSubgraphClient},
         },
+        erc4626::yearn::YearnClient,
         gmx_v1::GmxV1SubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
         metrom::MetromSubgraphClient,
@@ -62,7 +62,7 @@ use crate::{
             mixed_liquidity::MixedLiquidityProcessableAmmDataSource, ticks::TicksAmmDataSource,
         },
         bridge::BridgeDataSource,
-        erc4626_vault::Erc4626VaultDataSource,
+        erc4626::Erc4626DataSource,
         fungible_assets::FungibleAssetsDataSource,
         gmx_v1::GmxV1DataSource,
         liquity_v2::LiquityV2DataSource,
@@ -195,7 +195,7 @@ pub struct DataSourcesRegistryBuilder {
     aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
     bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
     fungible_assets: ByChainTypeAndId<Arc<dyn FungibleAssetsDataSource>>,
-    erc4626_vaults: ByChainTypeAndId<HashMap<String, Box<dyn Erc4626VaultDataSource>>>,
+    erc4626s: ByChainTypeAndId<HashMap<String, Box<dyn Erc4626DataSource>>>,
     odysseys: ByChainTypeAndId<HashMap<String, Box<dyn OdysseyDataSource>>>,
     multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
 }
@@ -750,13 +750,13 @@ impl DataSourcesRegistryBuilder {
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let data_source: Arc<dyn FungibleAssetsDataSource> = match (chain_type, source) {
-            (ChainType::Evm, DataSourceConfig::Api { url, api_key }) => Arc::new(
-                CovalentApiClient::new(
+            (ChainType::Evm, DataSourceConfig::Api { url, api_key }) => {
+                Arc::new(CovalentApiClient::new(
                     chain_id,
                     url,
                     api_key.ok_or(DataSourcesRegistryBuilderError::MissingApiKey)?,
-                )?,
-            ),
+                )?)
+            }
             _ => return Err(DataSourcesRegistryBuilderError::Unsupported),
         };
 
@@ -768,21 +768,21 @@ impl DataSourcesRegistryBuilder {
         Ok(())
     }
 
-    pub fn with_erc4626_vault(
+    pub fn with_erc4626(
         &mut self,
         chain_type: ChainType,
         chain_id: i32,
         brand: String,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
-        let client: Box<dyn Erc4626VaultDataSource> = match (brand.as_str(), source) {
+        let client: Box<dyn Erc4626DataSource> = match (brand.as_str(), source) {
             ("yearn", DataSourceConfig::Api { url, .. }) => {
-                Box::new(YearnApiClient::new(chain_id, url)?)
+                Box::new(YearnClient::new(chain_id, url)?)
             }
             _ => return Err(DataSourcesRegistryBuilderError::Unsupported),
         };
 
-        self.erc4626_vaults
+        self.erc4626s
             .entry(chain_type)
             .or_default()
             .entry(chain_id)
@@ -852,7 +852,7 @@ impl DataSourcesRegistryBuilder {
             aave_v3s: self.aave_v3s,
             bridges: self.bridges,
             fungible_assets: self.fungible_assets,
-            erc4626_vaults: self.erc4626_vaults,
+            erc4626s: self.erc4626s,
             multisigs: self.multisigs,
             odysseys: self.odysseys,
         }
@@ -912,7 +912,7 @@ pub struct DataSourcesRegistry {
     pub aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
     pub bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
     pub fungible_assets: ByChainTypeAndId<Arc<dyn FungibleAssetsDataSource>>,
-    pub erc4626_vaults: ByChainTypeAndId<HashMap<String, Box<dyn Erc4626VaultDataSource>>>,
+    pub erc4626s: ByChainTypeAndId<HashMap<String, Box<dyn Erc4626DataSource>>>,
     pub multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
     pub odysseys: ByChainTypeAndId<HashMap<String, Box<dyn OdysseyDataSource>>>,
 }
@@ -927,7 +927,7 @@ impl DataSourcesRegistry {
         aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
         bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
         fungible_assets: ByChainTypeAndId<Arc<dyn FungibleAssetsDataSource>>,
-        erc4626_vaults: ByChainTypeAndId<HashMap<String, Box<dyn Erc4626VaultDataSource>>>,
+        erc4626s: ByChainTypeAndId<HashMap<String, Box<dyn Erc4626DataSource>>>,
         multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
         odysseys: ByChainTypeAndId<HashMap<String, Box<dyn OdysseyDataSource>>>,
     ) -> Self {
@@ -939,7 +939,7 @@ impl DataSourcesRegistry {
             aave_v3s,
             bridges,
             fungible_assets,
-            erc4626_vaults,
+            erc4626s,
             multisigs,
             odysseys,
         }
@@ -1306,15 +1306,15 @@ impl DataSourcesRegistry {
             .as_ref())
     }
 
-    pub fn erc4626_vaults(
+    pub fn erc4626s(
         &self,
         chain_type: ChainType,
         chain_id: i32,
-    ) -> impl Iterator<Item = (&String, &Box<dyn Erc4626VaultDataSource>)> {
-        static EMPTY: LazyLock<HashMap<String, Box<dyn Erc4626VaultDataSource>>> =
+    ) -> impl Iterator<Item = (&String, &Box<dyn Erc4626DataSource>)> {
+        static EMPTY: LazyLock<HashMap<String, Box<dyn Erc4626DataSource>>> =
             LazyLock::new(HashMap::new);
 
-        self.erc4626_vaults
+        self.erc4626s
             .get(&chain_type)
             .and_then(|by_chain_type| by_chain_type.get(&chain_id))
             .unwrap_or(&*EMPTY)
@@ -1326,9 +1326,9 @@ impl DataSourcesRegistry {
         chain_type: ChainType,
         chain_id: i32,
         brand: &String,
-    ) -> Result<&dyn Erc4626VaultDataSource, DataSourcesRegistryError> {
+    ) -> Result<&dyn Erc4626DataSource, DataSourcesRegistryError> {
         Ok(self
-            .erc4626_vaults
+            .erc4626s
             .get(&chain_type)
             .ok_or(DataSourcesRegistryError::Erc4626Vault(brand.clone()))?
             .get(&chain_id)

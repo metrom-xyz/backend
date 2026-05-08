@@ -3,7 +3,7 @@ pub mod address_classifications;
 pub mod amms;
 pub mod apr_data;
 pub mod blocks;
-pub mod erc4626_vaults;
+pub mod erc4626;
 pub mod gmx_v1;
 pub mod liquity_v2;
 pub mod odyssey;

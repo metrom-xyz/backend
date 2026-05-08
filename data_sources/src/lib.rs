@@ -1,7 +1,6 @@
 mod aptos_indexer;
 mod clients;
 mod covalent;
-mod erc4626;
 mod gql;
 pub mod registry;
 mod safe_api;
