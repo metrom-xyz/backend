@@ -15,9 +15,7 @@ use metrom_commons::{
         chain_type::ChainType, serde::SerdeNativeI32,
     },
 };
-use metrom_resolver_commons::{
-    OdysseyStrategyAsset, ResolveAmmPoolsQuery, ResolveErc4626VaultsQuery, ResolveTokensQuery,
-};
+use metrom_resolver_commons::{OdysseyStrategyAsset, ResolveAmmPoolsQuery, ResolveTokensQuery};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use thiserror::Error;
 
@@ -1082,29 +1080,8 @@ impl ResolverClient {
         brands_by_chain: ByChainTypeAndId<HashMap<String, HashSet<Address>>>,
     ) -> Result<ByChainTypeAndId<HashMap<String, HashMap<Address, Erc4626Vault>>>, ResolveError>
     {
-        self.resolve_multiple(
-            "erc4626/vaults",
-            brands_by_chain,
-            Some(ResolveErc4626VaultsQuery {
-                with_usd_tvls: Some(false),
-            }),
-        )
-        .await
-    }
-
-    pub async fn resolve_erc4626_vaults_with_usd_tvls(
-        &self,
-        brands_by_chain: ByChainTypeAndId<HashMap<String, HashSet<Address>>>,
-    ) -> Result<ByChainTypeAndId<HashMap<String, HashMap<Address, Erc4626Vault>>>, ResolveError>
-    {
-        self.resolve_multiple(
-            "erc4626/vaults",
-            brands_by_chain,
-            Some(ResolveErc4626VaultsQuery {
-                with_usd_tvls: Some(true),
-            }),
-        )
-        .await
+        self.resolve_multiple("erc4626/vaults", brands_by_chain, None::<()>)
+            .await
     }
 
     pub async fn get_all_erc4626_vaults_with_usd_tvls(
@@ -1132,21 +1109,18 @@ impl ResolverClient {
         chain_id: i32,
         brand: String,
         address: Address,
-        with_usd_tvl: bool,
     ) -> Result<Erc4626Vault, ResolveError> {
         let mut addresses = HashSet::new();
         addresses.insert(address);
         let mut brands: HashMap<String, HashSet<Address>> = HashMap::new();
         brands.insert(brand.clone(), addresses);
 
-        self.resolve_single::<_, HashMap<String, HashMap<Address, Erc4626Vault>>, _>(
+        self.resolve_single::<_, HashMap<String, HashMap<Address, Erc4626Vault>>, ()>(
             "erc4626/vaults",
             chain_type,
             chain_id,
             brands,
-            Some(ResolveErc4626VaultsQuery {
-                with_usd_tvls: Some(with_usd_tvl),
-            }),
+            None::<()>,
         )
         .await?
         .remove(&brand)

@@ -300,13 +300,7 @@ impl AprDataResolver {
                 defillama_resolver,
                 prices_resolver
             ),
-            erc4626_resolver.resolve_vaults(
-                selectors.erc4626_vaults,
-                true,
-                coingecko_resolver,
-                defillama_resolver,
-                prices_resolver
-            ),
+            erc4626_resolver.resolve_vaults(selectors.erc4626_vaults),
         )?;
 
         'outer: for (campaign_id, selector) in unresolved_apr_data {
@@ -575,20 +569,22 @@ impl AprDataResolver {
                     )
                 }
                 CampaignTarget::Erc4626Vault(ref target) => {
-                    let usd_tvl = if let Some(usd_tvl) =
-                        get_nested!(erc4626_vaults, target.brand, target.vault)
-                            .and_then(|resolved| resolved.usd_tvl)
-                    {
-                        usd_tvl
-                    } else {
-                        tracing::warn!(
-                            "Missing resolved ERC-4626 vault in chain with type {}, id {}, for brand {} and vault {}, skipping",
-                            self.chain_type,
-                            self.chain_id,
-                            target.brand,
-                            target.vault,
-                        );
-                        continue 'outer;
+                    let usd_tvl = match get_nested!(
+                        erc4626_vaults,
+                        target.brand,
+                        target.vault
+                    ) {
+                        Some(resolved) => resolved.usd_tvl,
+                        None => {
+                            tracing::warn!(
+                                "Missing resolved ERC-4626 vault in chain with type {}, id {}, for brand {} and vault {}, skipping",
+                                self.chain_type,
+                                self.chain_id,
+                                target.brand,
+                                target.vault,
+                            );
+                            continue 'outer;
+                        }
                     };
 
                     (usd_tvl, usd_tvl)

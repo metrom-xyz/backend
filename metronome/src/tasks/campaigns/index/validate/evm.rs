@@ -347,7 +347,6 @@ async fn validate_erc4626_vault_campaign(
             chain_id,
             brand.clone(),
             vault,
-            false,
         )
         .await
         .with_context(|| {

@@ -56,15 +56,8 @@ pub struct Erc4626Vault {
     #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "100288918"))]
     /// Total assets currently held by the vault, in underlying units.
     pub total_assets: U256,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    /// USD value of the vault's total assets, when resolved.
-    pub usd_tvl: Option<f64>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct ResolveErc4626VaultsQuery {
-    pub with_usd_tvls: Option<bool>,
+    /// USD value of the vault's total assets.
+    pub usd_tvl: f64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

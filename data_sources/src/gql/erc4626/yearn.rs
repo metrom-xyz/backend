@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use alloy::{hex::ToHexExt, primitives::U256};
+use alloy::hex::ToHexExt;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
@@ -23,6 +23,12 @@ struct AssetRow {
 }
 
 #[derive(QueryFragment, Debug)]
+#[cynic(schema = "yearn-kong", graphql_type = "SparklinePoint")]
+struct TvlSparklinePoint {
+    close: f64,
+}
+
+#[derive(QueryFragment, Debug)]
 #[cynic(schema = "yearn-kong", graphql_type = "Vault")]
 struct ApiErc4626Vault {
     address: Option<String>,
@@ -30,6 +36,7 @@ struct ApiErc4626Vault {
     symbol: Option<String>,
     asset: Option<AssetRow>,
     total_assets: Option<SerdeU256>,
+    tvl: Option<TvlSparklinePoint>,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -153,9 +160,9 @@ impl Erc4626DataSource for YearnClient {
 
 fn into_vault(raw: ApiErc4626Vault) -> anyhow::Result<Erc4626Vault> {
     let address = raw.address.context("Yearn vault has no address")?;
-    let address: Address = address.parse().with_context(|| {
-        format!("Cannot convert Yearn vault address {address} to address")
-    })?;
+    let address: Address = address
+        .parse()
+        .with_context(|| format!("Cannot convert Yearn vault address {address} to address"))?;
     let name = raw
         .name
         .with_context(|| format!("Yearn vault {address} has no name"))?;
@@ -176,7 +183,14 @@ fn into_vault(raw: ApiErc4626Vault) -> anyhow::Result<Erc4626Vault> {
         .decimals
         .with_context(|| format!("Yearn vault {address} asset has no decimals"))?;
 
-    let total_assets = raw.total_assets.map(|v| v.0).unwrap_or(U256::ZERO);
+    let total_assets = raw
+        .total_assets
+        .map(|total_assets| total_assets.0)
+        .with_context(|| format!("Yearn vault {address} asset has no total assets"))?;
+    let usd_tvl = raw
+        .tvl
+        .map(|tvl| tvl.close)
+        .with_context(|| format!("Yearn vault {address} asset has no TVL"))?;
 
     Ok(Erc4626Vault {
         address,
@@ -185,5 +199,6 @@ fn into_vault(raw: ApiErc4626Vault) -> anyhow::Result<Erc4626Vault> {
         asset: asset_address,
         asset_decimals,
         total_assets,
+        usd_tvl,
     })
 }

@@ -14,6 +14,7 @@ pub struct Erc4626Vault {
     pub asset: Address,
     pub asset_decimals: i32,
     pub total_assets: U256,
+    pub usd_tvl: f64,
 }
 
 #[async_trait::async_trait]

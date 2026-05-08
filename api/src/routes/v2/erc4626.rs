@@ -63,8 +63,7 @@ pub async fn get_vaults(
     let mut vaults: Vec<Erc4626Vault> = resolved.into_values().collect();
     vaults.sort_by(|a, b| {
         b.usd_tvl
-            .unwrap_or(0.0)
-            .partial_cmp(&a.usd_tvl.unwrap_or(0.0))
+            .partial_cmp(&a.usd_tvl)
             .unwrap_or(std::cmp::Ordering::Equal)
     });
 
@@ -113,7 +112,6 @@ pub async fn get_vault(
             chain_id,
             brand.clone(),
             vault,
-            true,
         )
         .await
     {

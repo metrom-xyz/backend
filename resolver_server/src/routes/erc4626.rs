@@ -5,7 +5,7 @@ use std::{
 
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Path, State},
 };
 use futures::{
     TryFutureExt,
@@ -15,18 +15,15 @@ use metrom_commons::{
     http::ApiError,
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType},
 };
-use metrom_resolver_commons::{Erc4626Vault, ResolveErc4626VaultsQuery};
+use metrom_resolver_commons::Erc4626Vault;
 use reqwest_middleware::reqwest::StatusCode;
 
 use crate::types::CallContext;
 
 pub async fn resolve(
     State(call_context): State<Arc<CallContext>>,
-    Query(query): Query<ResolveErc4626VaultsQuery>,
     Json(body): Json<ByChainTypeAndId<HashMap<String, HashSet<Address>>>>,
 ) -> Result<Json<ByChainTypeAndId<HashMap<String, HashMap<Address, Erc4626Vault>>>>, ApiError> {
-    let with_usd_tvl = query.with_usd_tvls.unwrap_or(false);
-
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, brands_and_addresses) in chains {
@@ -42,13 +39,7 @@ pub async fn resolve(
             futures.push(
                 chain_resolvers
                     .erc4626
-                    .resolve_vaults(
-                        brands_and_addresses,
-                        with_usd_tvl,
-                        &call_context.coingecko_resolver,
-                        &call_context.defillama_resolver,
-                        &chain_resolvers.prices,
-                    )
+                    .resolve_vaults(brands_and_addresses)
                     .map_ok(move |vaults| (chain_type, chain_id, vaults)),
             );
         }
@@ -84,12 +75,7 @@ pub async fn get_all_with_usd_tvls(
     let vaults = chain_context
         .resolvers
         .erc4626
-        .resolve_all_vaults_with_usd_tvl(
-            brand,
-            &call_context.coingecko_resolver,
-            &call_context.defillama_resolver,
-            &chain_context.resolvers.prices,
-        )
+        .resolve_all_vaults_with_usd_tvl(brand)
         .await?;
 
     Ok(Json(vaults))
