@@ -128,3 +128,23 @@ pub struct OdysseyStrategyAsset {
     /// The asset's USD total allocated
     pub usd_total_allocated: f64,
 }
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Erc4626Vault {
+    /// The vault's share token address.
+    pub address: Address,
+    /// The vault's name.
+    pub name: String,
+    /// The vault's symbol.
+    pub symbol: String,
+    /// The underlying asset address.
+    pub asset: Address,
+    /// Decimals of the underlying asset.
+    pub asset_decimals: u8,
+    #[schema(value_type = String, example = "100288918")]
+    /// Total assets currently held by the vault, in underlying units.
+    pub total_assets: SerdeU256,
+    /// USD value of the vault's total assets.
+    pub usd_tvl: f64,
+}

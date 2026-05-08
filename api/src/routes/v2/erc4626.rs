@@ -8,12 +8,12 @@ use metrom_commons::{
     http::ApiError,
     types::{address::Address, chain_type::ChainType},
 };
-use metrom_resolver_client::{Erc4626Vault, ResolveError};
+use metrom_resolver_client::ResolveError;
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::types::call_context::CallContext;
+use crate::types::{call_context::CallContext, utoipa::Erc4626Vault};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -60,7 +60,18 @@ pub async fn get_vaults(
             cause: Some(cause.into()),
         })?;
 
-    let mut vaults: Vec<Erc4626Vault> = resolved.into_values().collect();
+    let mut vaults: Vec<Erc4626Vault> = resolved
+        .into_values()
+        .map(|vault| Erc4626Vault {
+            address: vault.address,
+            name: vault.name,
+            symbol: vault.symbol,
+            asset: vault.asset,
+            asset_decimals: vault.asset_decimals,
+            total_assets: vault.total_assets.into(),
+            usd_tvl: vault.usd_tvl,
+        })
+        .collect();
     vaults.sort_by(|a, b| {
         b.usd_tvl
             .partial_cmp(&a.usd_tvl)
@@ -136,5 +147,15 @@ pub async fn get_vault(
         }
     };
 
-    Ok(Json(GetVaultResponse { vault: resolved }))
+    Ok(Json(GetVaultResponse {
+        vault: Erc4626Vault {
+            address: resolved.address,
+            name: resolved.name,
+            symbol: resolved.symbol,
+            asset: resolved.asset,
+            asset_decimals: resolved.asset_decimals,
+            total_assets: resolved.total_assets.into(),
+            usd_tvl: resolved.usd_tvl,
+        },
+    }))
 }
