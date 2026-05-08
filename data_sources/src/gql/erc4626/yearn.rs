@@ -51,7 +51,7 @@ struct FetchErc4626VaultsVariables {
     variables = "FetchErc4626VaultsVariables"
 )]
 struct FetchErc4626VaultsQuery {
-    #[arguments(chainId: $chain_id, erc4626: true)]
+    #[arguments(chainId: $chain_id, erc4626: true, v3: true)]
     vaults: Option<Vec<Option<ApiErc4626Vault>>>,
 }
 
@@ -68,7 +68,12 @@ struct FetchErc4626VaultsByAddressesVariables {
     variables = "FetchErc4626VaultsByAddressesVariables"
 )]
 struct FetchErc4626VaultsByAddressesQuery {
-    #[arguments(chainId: $chain_id, addresses: $addresses)]
+    #[arguments(
+        chainId: $chain_id,
+        erc4626: true,
+        v3: true,
+        addresses: $addresses
+    )]
     vaults: Option<Vec<Option<ApiErc4626Vault>>>,
 }
 
