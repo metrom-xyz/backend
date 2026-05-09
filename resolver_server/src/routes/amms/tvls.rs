@@ -61,7 +61,7 @@ pub async fn resolve(
             .or_default()
             .entry(chain_id)
             .or_default()
-            .extend(resolved_tvls.into_iter());
+            .extend(resolved_tvls);
     }
 
     Ok(Json(tvls))

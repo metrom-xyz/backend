@@ -112,7 +112,7 @@ pub async fn get_kpi_measurements(
             message: format!(
                 "Could not get KPI measurements from the database for campaign with id {campaign_id} in chain with type {chain_type} and id {chain_id} from {from} to {to}"
             ),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     let mut measurements = vec![];

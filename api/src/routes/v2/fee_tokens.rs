@@ -87,7 +87,7 @@ pub async fn get_fee_tokens(
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: format!("Could not fetch fee tokens in chain with id {chain_id}"),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     if fee_token_minimum_rates.is_empty() {

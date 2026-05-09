@@ -5,29 +5,29 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "1.8.3", features = ["postgres", "getrandom"] }
-anyhow = "1.0.102"
-async-trait = "0.1.89"
-chrono = "0.4.44"
-cynic = "3.13.1"
-deadpool-postgres = "0.14.1"
-futures = "0.3.32"
+alloy = { workspace = true, features = ["postgres", "getrandom"] }
+anyhow.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+cynic.workspace = true
+deadpool-postgres.workspace = true
+futures.workspace = true
 metrom-commons = { path = "../commons" }
-mockall = "0.13.1"
+mockall.workspace = true
 metrom-data-sources = { path = "../data_sources" }
 metrom-points-commons = { path = "../points_commons" }
 metrom-resolver-client = { path = "../resolver_client" }
-reqwest = { version = "0.13.2", features = ["json"] }
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.149"
-tokio = { version = "1.50.0", features = ["macros", "rt-multi-thread"] }
-tokio-postgres = { version = "0.7.17", features = ["with-chrono-0_4"] }
-tracing = "0.1.44"
+reqwest = { workspace = true, features = ["json"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio-postgres = { workspace = true, features = ["with-chrono-0_4"] }
+tracing.workspace = true
 
 [build-dependencies]
 cynic-codegen = "3.13.1"
 
 [dev-dependencies]
-mockall = "0.13.1"
+mockall.workspace = true
 mockall_double = "0.3.1"
 wiremock = "0.6.5"

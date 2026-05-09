@@ -132,7 +132,7 @@ pub async fn get_data_hashes(
             message: format!(
                 "Could not fetch data hashes from the data source in chain with type {chain_type} and id {chain_id} for campaign with id {campaign_id} between {from} to {to}"
             ),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     if raw_data_hashes.is_empty() {

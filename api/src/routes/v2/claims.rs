@@ -104,7 +104,7 @@ pub async fn get_claims(
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: format!("Could not get claims from the database for user {user}"),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     let claims = claims
@@ -179,7 +179,7 @@ pub async fn get_claim_accounts(
         let (chain_type, chain_id, accounts_in_chain) = result.map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: "Could not fetch claim accounts".into(),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
         accounts
             .entry(chain_type)
@@ -266,7 +266,7 @@ pub async fn get_reimbursements(
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: format!("Could not get reimbursements for user {user} from the database"),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     let reimbursements = reimbursements

@@ -67,7 +67,7 @@ pub async fn fetch_metadata(
             message: format!(
                 "Could not resolve ERC20 tokens in chain with id {chain_id} for addresses {addresses:?}"
             ),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     Ok(Json(tokens))
@@ -366,7 +366,7 @@ pub async fn update_whitelisted_token_rates(
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: "Could not broadcast the whitelisted token rate updates transaction on-chain"
                 .into(),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     Ok(StatusCode::OK)

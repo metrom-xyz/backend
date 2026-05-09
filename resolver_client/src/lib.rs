@@ -906,10 +906,7 @@ impl ResolverClient {
                 for (brand, markets) in brands.into_iter() {
                     let by_brand = by_chain_id.entry(brand.clone()).or_default();
                     for (market, collaterals) in markets {
-                        by_brand
-                            .entry(market)
-                            .or_default()
-                            .extend(collaterals.into_iter());
+                        by_brand.entry(market).or_default().extend(collaterals);
                     }
                 }
             }
@@ -998,7 +995,7 @@ impl ResolverClient {
                         by_brand
                             .entry(market)
                             .or_default()
-                            .extend(collaterals.into_iter());
+                            .extend(collaterals);
                     }
                 }
             }

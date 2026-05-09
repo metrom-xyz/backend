@@ -65,7 +65,7 @@ pub async fn resolve(
             .or_default()
             .entry(chain_id)
             .or_default()
-            .extend(resolved_usd_net_supplies.into_iter());
+            .extend(resolved_usd_net_supplies);
     }
 
     Ok(Json(usd_net_supplies))

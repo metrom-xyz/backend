@@ -264,11 +264,8 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3MetromSubgraphCl
             .collect::<FuturesUnordered<_>>();
 
         while let Some(result) = futures.next().await {
-            tokenized_vault_positions.extend(
-                result
-                    .context("Could not fetch tokenized vault positions")?
-                    .into_iter(),
-            );
+            tokenized_vault_positions
+                .extend(result.context("Could not fetch tokenized vault positions")?);
         }
 
         let mut positions = ConcentratedAmmPoolLiquidityPositions::default();

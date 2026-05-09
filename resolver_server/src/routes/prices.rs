@@ -51,7 +51,7 @@ pub async fn resolve(
             .or_default()
             .entry(chain_id)
             .or_default()
-            .extend(resolved_prices.into_iter());
+            .extend(resolved_prices);
     }
 
     Ok(Json(prices))

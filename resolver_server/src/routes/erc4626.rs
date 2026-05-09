@@ -54,7 +54,7 @@ pub async fn resolve(
             .or_default()
             .entry(chain_id)
             .or_default()
-            .extend(vaults.into_iter());
+            .extend(vaults);
     }
 
     Ok(Json(resolved))

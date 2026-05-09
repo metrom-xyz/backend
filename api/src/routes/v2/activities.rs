@@ -183,7 +183,7 @@ pub async fn get_activities(
             message: format!(
                 "Could not fetch activities from the data source in chain with id {chain_id} for user {user}"
             ),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     if raw_activities.is_empty() {
@@ -221,7 +221,7 @@ pub async fn get_activities(
         })?;
     let tokens = remove_nested!(tokens, chain_type, chain_id).unwrap_or_default();
 
-    raw_activities.sort_by(|a, b| b.transaction.timestamp.cmp(&a.transaction.timestamp));
+    raw_activities.sort_by_key(|b| std::cmp::Reverse(b.transaction.timestamp));
 
     let mut activities = vec![];
     for raw_activity in raw_activities.into_iter() {

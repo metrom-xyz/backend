@@ -102,11 +102,8 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
             .collect::<FuturesUnordered<_>>();
 
         while let Some(result) = futures.next().await {
-            tokenized_vault_positions.extend(
-                result
-                    .context("Could not fetch tokenized vault positions")?
-                    .into_iter(),
-            );
+            tokenized_vault_positions
+                .extend(result.context("Could not fetch tokenized vault positions")?);
         }
 
         let block_number: U64 = block_number

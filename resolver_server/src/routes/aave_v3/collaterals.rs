@@ -46,10 +46,7 @@ pub async fn resolve(
             for (brand, markets) in brands_and_markets {
                 let by_brand = deduped_brands_and_markets.entry(brand).or_default();
                 for (market, collaterals) in markets {
-                    by_brand
-                        .entry(market)
-                        .or_default()
-                        .extend(collaterals.into_iter());
+                    by_brand.entry(market).or_default().extend(collaterals);
                 }
             }
 
@@ -77,7 +74,7 @@ pub async fn resolve(
             .or_default()
             .entry(chain_id)
             .or_default()
-            .extend(resolved_collaterals.into_iter());
+            .extend(resolved_collaterals);
     }
 
     Ok(Json(collaterals))

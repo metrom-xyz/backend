@@ -386,7 +386,7 @@ pub async fn get_campaign(
             .map_err(|cause| ApiError {
                 status: StatusCode::INTERNAL_SERVER_ERROR,
                 message: format!("Could not resolve Turtle campaign by id {id}"),
-                cause: Some(cause.into()),
+                cause: Some(cause),
             })?;
         maybe_campaign.ok_or_else(|| ApiError {
             status: StatusCode::NOT_FOUND,
@@ -407,7 +407,7 @@ pub async fn get_campaign(
             .map_err(|cause| ApiError {
                 status: StatusCode::INTERNAL_SERVER_ERROR,
                 message: format!("Could not resolve YieldSeeker campaign by id {id}"),
-                cause: Some(cause.into()),
+                cause: Some(cause),
             })?;
         maybe_campaign.ok_or_else(|| ApiError {
             status: StatusCode::NOT_FOUND,
@@ -429,7 +429,7 @@ pub async fn get_campaign(
                 message: format!(
                     "Could not read campaign with id {id} in chain with type {chain_type} and id {chain_id} from the database"
                 ),
-                cause: Some(cause.into()),
+                cause: Some(cause),
             })?
     };
 

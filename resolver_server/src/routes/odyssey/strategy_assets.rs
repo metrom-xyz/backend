@@ -67,7 +67,7 @@ pub async fn resolve(
             .or_default()
             .entry(chain_id)
             .or_default()
-            .extend(resolved_strategy_assets.into_iter());
+            .extend(resolved_strategy_assets);
     }
 
     Ok(Json(strategy_assets))

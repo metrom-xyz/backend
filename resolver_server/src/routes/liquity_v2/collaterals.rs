@@ -68,7 +68,7 @@ pub async fn resolve(
             .or_default()
             .entry(chain_id)
             .or_default()
-            .extend(resolved_collaterals.into_iter());
+            .extend(resolved_collaterals);
     }
 
     Ok(Json(collaterals))

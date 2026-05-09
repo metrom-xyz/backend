@@ -5,40 +5,40 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "1.8.3", features = [
+alloy = { workspace = true, features = [
     "rpc",
     "rpc-types",
     "contract",
     "signer-local",
     "postgres",
 ] }
-anyhow = "1.0.102"
-async-trait = "0.1.89"
+anyhow.workspace = true
+async-trait.workspace = true
 aws-config = "1.8.15"
 aws-credential-types = { version = "1.2.14", features = [
     "hardcoded-credentials",
 ] }
 aws-sdk-s3 = { version = "1.127.0", features = ["behavior-version-latest"] }
 aws-smithy-types = "1.4.7"
-bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "174354d917d0ed0ad5cac5b75135ad34ed2ae80a" }
-chrono = "0.4.44"
-cynic = "3.13.1"
-deadpool-postgres = "0.14.1"
-futures = "0.3.32"
-governor = "0.10.4"
+bcs.workspace = true
+chrono.workspace = true
+cynic.workspace = true
+deadpool-postgres.workspace = true
+futures.workspace = true
+governor.workspace = true
 metrom-commons = { path = "../commons" }
 metrom-chain-adapter-client = { path = "../chain_adapter_client" }
 metrom-data-sources = { path = "../data_sources" }
 metrom-resolver-client = { path = "../resolver_client" }
-reqwest-middleware = { version = "0.5.1", features = ["json"] }
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.149"
-tokio = { version = "1.50.0", features = ["macros", "rt-multi-thread"] }
-tokio-postgres = { version = "0.7.17", features = ["with-chrono-0_4"] }
-tracing = "0.1.44"
-url = "2.5.8"
+reqwest-middleware = { workspace = true, features = ["json"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio-postgres = { workspace = true, features = ["with-chrono-0_4"] }
+tracing.workspace = true
+url.workspace = true
 
 [dev-dependencies]
-mockall = "0.13.1"
+mockall.workspace = true
 mockall_double = "0.3.1"
 wiremock = "0.6.5"

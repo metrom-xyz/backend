@@ -31,7 +31,7 @@ pub async fn fetch_latest_safe(
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: format!("Could not resolve latest safe block for chain with id {chain_id}"),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     Ok(Json(block))
@@ -68,7 +68,7 @@ pub async fn fetch_at_timestamp(
             message: format!(
                 "Could not resolve block at timestamp {timestamp} for chain with id {chain_id}"
             ),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     Ok(Json(block))

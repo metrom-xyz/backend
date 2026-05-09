@@ -44,7 +44,7 @@ pub async fn fetch_is_contract_batch(
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: format!("Could not resolve is-contract flags on chain with id {chain_id}"),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     Ok(Json(resolved))

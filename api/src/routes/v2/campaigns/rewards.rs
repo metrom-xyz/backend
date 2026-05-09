@@ -410,7 +410,7 @@ pub async fn get_reward_campaign_items(
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: "Could not read reward campaign items from the database".into(),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     let paginated_campaigns = PaginatedData {
@@ -506,7 +506,7 @@ fn merge_reward_campaigns(
     });
 
     upcoming.sort_by_key(|c| c.from);
-    ended.sort_by(|x, y| y.to.cmp(&x.to));
+    ended.sort_by_key(|y| std::cmp::Reverse(y.to));
 
     let mut campaigns = Vec::with_capacity(active.len() + upcoming.len() + ended.len());
     campaigns.extend(active);

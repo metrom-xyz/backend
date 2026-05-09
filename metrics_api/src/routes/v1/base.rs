@@ -68,7 +68,7 @@ pub async fn get_base(
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: "Could not get distributions aross chains from the database".into(),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     let mut selector: ByChainTypeAndId<HashSet<Address>> = HashMap::new();

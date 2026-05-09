@@ -66,7 +66,7 @@ pub async fn resolve(
             .or_default()
             .entry(chain_id)
             .or_default()
-            .extend(resolved_pools.into_iter());
+            .extend(resolved_pools);
     }
 
     Ok(Json(pools))
@@ -141,7 +141,7 @@ pub async fn get_liquidities_by_addresses(
             .or_default()
             .entry(chain_id)
             .or_default()
-            .extend(resolved_liquidities_by_addresses.into_iter());
+            .extend(resolved_liquidities_by_addresses);
     }
 
     Ok(Json(liquidities_by_addresses))

@@ -5,24 +5,24 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "1.8.3", features = ["postgres", "serde"] }
-anyhow = "1.0.102"
-axum = "0.8.9"
-chrono = { version = "0.4.44", features = ["serde"] }
-cynic = "3.13.1"
-deadpool-postgres = "0.14.1"
-futures = "0.3.32"
+alloy = { workspace = true, features = ["postgres", "serde"] }
+anyhow.workspace = true
+axum.workspace = true
+chrono = { workspace = true, features = ["serde"] }
+cynic.workspace = true
+deadpool-postgres.workspace = true
+futures.workspace = true
 metrom-commons = { path = "../commons", features = ["utoipa", "http"] }
 metrom-data-sources = { path = "../data_sources" }
 metrom-resolver-client = { path = "../resolver_client", features = ["utoipa"] }
 mimalloc = "0.1.50"
-moka = { version = "0.12.15", features = ["future"] }
-reqwest-middleware = { version = "0.5.1", features = ["json"] }
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.149"
-tokio = { version = "1.50.0", features = ["macros", "net", "rt-multi-thread"] }
-tokio-postgres = { version = "0.7.17", features = ["with-chrono-0_4"] }
-tower-http = { version = "0.6", features = ["compression-br", "cors", "trace"] }
-tracing = "0.1.44"
-utoipa = { version = "5.4.0", features = ["chrono"] }
-utoipa-swagger-ui = { version = "9.0.2", features = ["axum"] }
+moka = { workspace = true, features = ["future"] }
+reqwest-middleware = { workspace = true, features = ["json"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
+tokio-postgres = { workspace = true, features = ["with-chrono-0_4"] }
+tower-http = { workspace = true, features = ["compression-br", "cors", "trace"] }
+tracing.workspace = true
+utoipa = { workspace = true, features = ["chrono"] }
+utoipa-swagger-ui = { workspace = true, features = ["axum"] }

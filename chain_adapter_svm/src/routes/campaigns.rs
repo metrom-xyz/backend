@@ -31,7 +31,7 @@ pub async fn distribute_rewards(
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: "Could not broadcast the campaigns update transaction on-chain".into(),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     Ok(StatusCode::OK)

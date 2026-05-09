@@ -88,7 +88,7 @@ pub async fn get_reward_tokens(
             message: format!(
                 "Could not fetch reward token minimum rates in chain with id {chain_id}"
             ),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     if reward_token_minimum_rates.is_empty() {

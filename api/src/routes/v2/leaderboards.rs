@@ -123,7 +123,7 @@ pub async fn get_leaderboards(
             message: format!(
                 "Could not fetch leaderboard for campaign with id {campaign_id} in chain with type {chain_type} and id {chain_id} from the database"
             ),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
 
     if leaderboard.ranks.is_empty() {

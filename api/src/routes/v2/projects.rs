@@ -83,7 +83,7 @@ pub async fn get_projects(
         let (slug, count) = result.map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: "Could not count campaigns for protocol".into(),
-            cause: Some(cause.into()),
+            cause: Some(cause),
         })?;
         projects.push(Project {
             slug,
