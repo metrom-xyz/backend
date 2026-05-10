@@ -62,16 +62,31 @@ pub async fn start() {
             updater.pubkey()
         );
 
-        let client = Client::new(chain_config.cluster, updater);
+        let client = Client::new(chain_config.cluster, updater.clone());
         let metrom = Arc::new(client.program(metrom::ID).unwrap());
         let rpc_client = Arc::new(metrom.rpc());
 
         let tx_manager = Arc::new(TransactionsManager::new(
-            metrom.clone(),
+            chain_id,
+            db.clone(),
+            metrom::ID,
+            rpc_client.clone(),
+            updater.clone(),
             chain_config
                 .transactions_manager
                 .max_campaign_updates_per_transaction,
+            chain_config
+                .transactions_manager
+                .min_resubmission_time_seconds,
         ));
+
+        let tx_manager_for_checker = tx_manager.clone();
+        let refresh_schedule = chain_config.transactions_manager.refresh_schedule.clone();
+        tokio::spawn(async move {
+            tx_manager_for_checker
+                .start_background_checker(refresh_schedule)
+                .await;
+        });
 
         chain_context.insert(
             chain_id,

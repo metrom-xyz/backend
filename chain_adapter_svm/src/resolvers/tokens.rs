@@ -209,8 +209,8 @@ mod test {
         let jup = pubkey!("JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN");
 
         let mut pubkeys = HashSet::new();
-        pubkeys.insert(wsol.clone());
-        pubkeys.insert(jup.clone());
+        pubkeys.insert(wsol);
+        pubkeys.insert(jup);
 
         let mut resolved = resolver.resolve(pubkeys).await.unwrap();
 

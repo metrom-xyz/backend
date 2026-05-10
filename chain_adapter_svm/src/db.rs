@@ -1,4 +1,5 @@
 pub mod tokens;
+pub mod transactions;
 
 #[cfg(test)]
 use std::collections::{HashMap, HashSet};
@@ -8,6 +9,11 @@ use anchor_lang::prelude::Pubkey;
 #[cfg(test)]
 use metrom_chain_adapter_commons::Token;
 use metrom_commons::db::DbConnectError;
+#[cfg(test)]
+use solana_signature::Signature;
+
+#[cfg(test)]
+use crate::types::transactions::{Transaction, UpdatedTransaction};
 
 pub struct Db(#[allow(unused)] deadpool_postgres::Pool);
 
@@ -46,5 +52,25 @@ mockall::mock! {
             chain_id: i32,
             tokens: HashMap<Pubkey, Token>,
         ) -> anyhow::Result<u64>;
+
+        // transactions related
+
+        pub async fn get_transactions(
+            &self,
+            chain_id: i32,
+        ) -> anyhow::Result<Vec<Transaction>>;
+
+        pub async fn insert_transaction(
+            &self,
+            chain_id: i32,
+            tx: Transaction,
+        ) -> anyhow::Result<()>;
+
+        pub async fn update_transactions(
+            &self,
+            chain_id: i32,
+            deletable_signatures: Vec<Signature>,
+            updated_transaction: Option<UpdatedTransaction>,
+        ) -> anyhow::Result<()>;
     }
 }
