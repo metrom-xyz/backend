@@ -1,3 +1,4 @@
+mod datasource;
 mod db;
 mod instructions;
 mod processor;
@@ -9,15 +10,13 @@ use std::{sync::Arc, time::Duration};
 use anyhow::{Context, Result};
 use carbon_core::pipeline::Pipeline;
 use carbon_log_metrics::LogMetrics;
-use carbon_metrom_decoder::MetromDecoder;
-use carbon_rpc_block_crawler_datasource::{RpcBlockConfig, RpcBlockCrawler};
+use carbon_metrom_decoder::{MetromDecoder, PROGRAM_ID};
 use metrom_chain_adapter_client::ChainAdapterClient;
-use solana_client::rpc_config::EncodingConfig;
-use solana_transaction_status::UiTransactionEncoding;
 use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
 
 use crate::{
+    datasource::MetromIndexerDatasource,
     db::Db,
     processor::{MetromBlockDetailsProcessor, MetromInstructionProcessor},
     types::Config,
@@ -64,14 +63,10 @@ async fn main() -> Result<()> {
         let block_details_processor = MetromBlockDetailsProcessor::new(chain_id, db);
 
         let mut pipeline = Pipeline::builder()
-            .datasource(RpcBlockCrawler::new(
+            .datasource(MetromIndexerDatasource::new(
                 chain_config.rpc_url,
+                PROGRAM_ID,
                 start_slot,
-                None,
-                None,
-                RpcBlockConfig::new_with_encoding(&Some(UiTransactionEncoding::Binary)),
-                Some(5),
-                Some(1),
             ))
             .instruction(MetromDecoder, instruction_processor)
             .block_details(block_details_processor)

@@ -69,9 +69,9 @@ impl Db {
                 ON CONFLICT (chain_id)
                 DO UPDATE
                 SET
-                    last_success_slot = EXCLUDED.last_success_slot,
+                    last_success_slot = GREATEST(checkpoints.last_success_slot, EXCLUDED.last_success_slot),
                     last_updated = EXCLUDED.last_updated,
-                    last_success_timestamp = EXCLUDED.last_success_timestamp",
+                    last_success_timestamp = GREATEST(checkpoints.last_success_timestamp, EXCLUDED.last_success_timestamp)",
                 &[
                     &chain_id,
                     &native_u64_to_wrapped_u64(slot)?,
@@ -111,9 +111,9 @@ impl BatchDb {
                 ON CONFLICT (chain_id)
                 DO UPDATE
                 SET
-                    last_success_slot = EXCLUDED.last_success_slot,
+                    last_success_slot = GREATEST(checkpoints.last_success_slot, EXCLUDED.last_success_slot),
                     last_updated = EXCLUDED.last_updated,
-                    last_success_timestamp = EXCLUDED.last_success_timestamp",
+                    last_success_timestamp = GREATEST(checkpoints.last_success_timestamp, EXCLUDED.last_success_timestamp)",
                 &[
                     &chain_id,
                     &native_u64_to_wrapped_u64(slot)?,

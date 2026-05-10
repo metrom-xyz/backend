@@ -3050,24 +3050,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "carbon-rpc-block-crawler-datasource"
-version = "0.12.0"
-source = "git+https://github.com/metrom-xyz/carbon.git#ab948f0db24e86e045c1b676dd16fa651e6d6258"
-dependencies = [
- "async-stream",
- "async-trait",
- "carbon-core",
- "futures",
- "log",
- "solana-client",
- "solana-commitment-config",
- "solana-hash 3.1.0",
- "solana-transaction-status",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
 name = "carbon-test-utils"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6929,18 +6911,22 @@ dependencies = [
  "carbon-core",
  "carbon-log-metrics",
  "carbon-metrom-decoder",
- "carbon-rpc-block-crawler-datasource",
  "chrono",
  "clap",
  "deadpool-postgres",
+ "futures",
  "metrom-chain-adapter-client",
  "metrom-commons",
  "serde",
  "serde_json",
  "solana-client",
+ "solana-commitment-config",
+ "solana-pubkey 3.0.0",
+ "solana-signature",
  "solana-transaction-status",
  "tokio",
  "tokio-postgres",
+ "tokio-util",
  "tracing",
 ]
 
