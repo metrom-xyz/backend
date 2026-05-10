@@ -12,7 +12,7 @@ use crate::types::address::Address;
 pub enum ChainType {
     Evm,
     Aptos,
-    Solana,
+    Svm,
 }
 
 impl ChainType {
@@ -20,7 +20,7 @@ impl ChainType {
         match self {
             ChainType::Evm => Address::ZERO_B160,
             ChainType::Aptos => Address::ZERO_B256,
-            ChainType::Solana => Address::ZERO_B256,
+            ChainType::Svm => Address::ZERO_B256,
         }
     }
 }
@@ -48,7 +48,7 @@ impl Display for ChainType {
         match self {
             ChainType::Evm => write!(f, "evm"),
             ChainType::Aptos => write!(f, "aptos"),
-            ChainType::Solana => write!(f, "solana"),
+            ChainType::Svm => write!(f, "svm"),
         }
     }
 }

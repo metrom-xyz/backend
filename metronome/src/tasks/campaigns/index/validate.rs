@@ -88,7 +88,7 @@ pub async fn validate(
                     kind
                 )
                 .await,
-            ChainType::Solana =>
+            ChainType::Svm =>
                 solana::extract_target(
                     data_sources_registry.clone(),
                     resolver_client.clone(),

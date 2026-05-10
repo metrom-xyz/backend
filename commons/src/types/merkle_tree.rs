@@ -133,7 +133,7 @@ fn encode_reward_assignment(
     match target_chain_type {
         ChainType::Evm => abi_encode_reward_assignment(reward_assignment),
         ChainType::Aptos => bcs_encode_reward_assignment(reward_assignment),
-        ChainType::Solana => svm_encode_reward_assignment(reward_assignment),
+        ChainType::Svm => svm_encode_reward_assignment(reward_assignment),
     }
 }
 
