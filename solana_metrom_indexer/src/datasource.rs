@@ -86,10 +86,20 @@ async fn run(
     };
 
     let head = rpc.get_slot().await?;
+    tracing::info!(head, start_slot, "Datasource started, fetched head slot");
     let mut last_seen_sig: Option<Signature> = None;
 
     if head >= start_slot {
+        tracing::info!(
+            from = start_slot,
+            to = head,
+            "Backfill: collecting program signatures"
+        );
         let sigs_in_range = collect_sigs_back_until(&rpc, &program_id, start_slot, &cancel).await?;
+        tracing::info!(
+            sigs = sigs_in_range.len(),
+            "Backfill: signature collection complete, starting chunked forward processing"
+        );
         last_seen_sig = process_chunked_forward(
             &rpc,
             tx_cfg,
@@ -102,6 +112,13 @@ async fn run(
         )
         .await?
         .or(last_seen_sig);
+        tracing::info!("Backfill: complete, switching to live polling");
+    } else {
+        tracing::info!(
+            head,
+            start_slot,
+            "Head slot is behind start_slot, skipping backfill"
+        );
     }
 
     loop {
@@ -110,6 +127,12 @@ async fn run(
         }
 
         let new_sigs = collect_sigs_until(&rpc, &program_id, last_seen_sig, &cancel).await?;
+        if !new_sigs.is_empty() {
+            tracing::info!(
+                new_sigs = new_sigs.len(),
+                "Live polling: new signatures fetched"
+            );
+        }
         for sig_meta in &new_sigs {
             if cancel.is_cancelled() {
                 return Ok(());
@@ -170,6 +193,7 @@ async fn collect_sigs_back_until(
 ) -> anyhow::Result<Vec<RpcConfirmedTransactionStatusWithSignature>> {
     let mut collected: Vec<RpcConfirmedTransactionStatusWithSignature> = vec![];
     let mut before: Option<Signature> = None;
+    let mut page_idx: usize = 0;
     loop {
         if cancel.is_cancelled() {
             return Ok(vec![]);
@@ -184,16 +208,34 @@ async fn collect_sigs_back_until(
             .get_signatures_for_address_with_config(program_id, cfg)
             .await?;
         if page.is_empty() {
+            tracing::info!(
+                pages_fetched = page_idx,
+                collected = collected.len(),
+                "Backfill: reached end of signature history"
+            );
             break;
         }
         let oldest = page.last().expect("non-empty checked above");
         let oldest_slot = oldest.slot;
         let oldest_sig = Signature::from_str(&oldest.signature)?;
+        let page_len = page.len();
+        let mut kept_in_page: usize = 0;
         for s in page {
             if s.slot >= floor_slot {
                 collected.push(s);
+                kept_in_page += 1;
             }
         }
+        page_idx += 1;
+        tracing::info!(
+            page = page_idx,
+            page_len,
+            kept = kept_in_page,
+            total_collected = collected.len(),
+            oldest_slot,
+            floor_slot,
+            "Backfill: fetched signature page"
+        );
         if oldest_slot < floor_slot {
             break;
         }
@@ -250,9 +292,20 @@ async fn process_chunked_forward(
     id: &DatasourceId,
     cancel: &CancellationToken,
 ) -> anyhow::Result<Option<Signature>> {
+    let total_slots = head.saturating_sub(start_slot).saturating_add(1);
+    let total_chunks = total_slots.div_ceil(CHUNK_SLOTS);
+    tracing::info!(
+        start_slot,
+        head,
+        total_slots,
+        total_chunks,
+        sigs = sigs.len(),
+        "Forward processing: starting"
+    );
     let mut last_seen: Option<Signature> = None;
     let mut sig_idx = 0;
     let mut cursor = start_slot;
+    let mut chunk_idx: u64 = 0;
     while cursor <= head {
         if cancel.is_cancelled() {
             return Ok(last_seen);
@@ -264,6 +317,18 @@ async fn process_chunked_forward(
             sig_idx += 1;
         }
         let chunk = &sigs[chunk_start_idx..sig_idx];
+
+        chunk_idx += 1;
+        if chunk_idx % 100 == 0 || !chunk.is_empty() {
+            tracing::info!(
+                chunk = chunk_idx,
+                total_chunks,
+                cursor,
+                chunk_end,
+                chunk_sigs = chunk.len(),
+                "Forward processing: chunk"
+            );
+        }
 
         for sig_meta in chunk {
             if cancel.is_cancelled() {
