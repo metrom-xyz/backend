@@ -22,7 +22,7 @@ use metrom_commons::{
         campaign_target::CampaignTarget, chain_type::ChainType, serde::SerdeU256,
     },
 };
-use metrom_resolver_client::{AmmPool, Token, TokenWithAddress};
+use metrom_resolver_client::{AmmPool, Erc4626Vault, Token, TokenWithAddress};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
@@ -33,7 +33,10 @@ use crate::{
         AugmentedSpecification, Boosting, Campaign, Distributables, ExtendedCampaignTarget,
         ItemCampaign, TurtleIncentive,
     },
-    types::{call_context::CallContext, utoipa::AmmPoolWithId},
+    types::{
+        call_context::CallContext,
+        utoipa::{AmmPoolWithId, Erc4626Vault as ApiErc4626Vault},
+    },
 };
 
 const MAX_PAGE_SIZE: i32 = 20;
@@ -120,8 +123,8 @@ pub enum ProcessedCampaignTargetPayload {
     Erc4626Vault {
         /// The targeted brand (e.g. "yearn")
         brand: String,
-        /// The targeted vault (an ERC-20 share token resolved with metadata)
-        vault: TokenWithAddress,
+        /// The targeted vault
+        vault: ApiErc4626Vault,
     },
     #[serde(rename_all = "camelCase")]
     ChateauNetMint {
@@ -463,6 +466,7 @@ pub async fn get_campaign(
 struct ResolverSelectors {
     tokens: ByChainTypeAndId<HashSet<Address>>,
     amm_pools: ByChainTypeAndId<HashSet<AmmPoolId>>,
+    erc4626s: ByChainTypeAndId<HashMap<String, HashSet<Address>>>,
 }
 
 pub async fn process_campaigns(
@@ -526,8 +530,13 @@ pub async fn process_campaigns(
                         .insert(target.asset);
                 }
                 CampaignTarget::Erc4626Vault(target) => {
-                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                        .insert(target.vault);
+                    nested_entry_or_default!(
+                        selectors.erc4626s,
+                        chain_type,
+                        chain_id,
+                        target.brand.clone()
+                    )
+                    .insert(target.vault);
                 }
             },
             ExtendedCampaignTarget::AmmPoolNetSwapVolume {
@@ -545,7 +554,7 @@ pub async fn process_campaigns(
         };
     }
 
-    let (tokens, amm_pools) = try_join!(
+    let (tokens, amm_pools, erc4626_vaults) = try_join!(
         call_context
             .resolver
             .resolve_unpriced_tokens(selectors.tokens)
@@ -554,6 +563,10 @@ pub async fn process_campaigns(
             .resolver
             .resolve_amm_pools_without_tvl(selectors.amm_pools)
             .map_err(|err| anyhow::anyhow!("Could not resolve AMM pools: {err:?}")),
+        call_context
+            .resolver
+            .resolve_erc4626_vaults(selectors.erc4626s)
+            .map_err(|err| anyhow::anyhow!("Could not resolve ERC4626 vaults: {err:?}")),
     )?;
 
     let mut processed_campaigns = vec![];
@@ -578,7 +591,14 @@ pub async fn process_campaigns(
             to: campaign.to.and_utc(),
             created_at: campaign.created_at.and_utc(),
             snapshotted_at: snapshotted_at.map(|time| time.and_utc()),
-            target: process_target(chain_type, chain_id, campaign.target, &tokens, &amm_pools)?,
+            target: process_target(
+                chain_type,
+                chain_id,
+                campaign.target,
+                &tokens,
+                &amm_pools,
+                &erc4626_vaults,
+            )?,
             specification: campaign.specification,
             opportunities_amount: campaign.opportunities_amount,
             has_kpi: campaign.has_kpi,
@@ -655,6 +675,7 @@ fn process_target(
     target: ExtendedCampaignTarget,
     tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
     amm_pools: &ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>,
+    erc4626_vaults: &ByChainTypeAndId<HashMap<String, HashMap<Address, Erc4626Vault>>>,
 ) -> anyhow::Result<ProcessedCampaignTarget> {
     let payload = match target {
         ExtendedCampaignTarget::Base(target) => match target {
@@ -758,10 +779,33 @@ fn process_target(
                 strategy_id: target.strategy_id,
                 asset: resolve_token_with_address(tokens, chain_type, chain_id, target.asset)?,
             },
-            CampaignTarget::Erc4626Vault(target) => ProcessedCampaignTargetPayload::Erc4626Vault {
-                brand: target.brand,
-                vault: resolve_token_with_address(tokens, chain_type, chain_id, target.vault)?,
-            },
+            CampaignTarget::Erc4626Vault(target) => {
+                let resolved = get_nested!(
+                    erc4626_vaults,
+                    chain_type,
+                    chain_id,
+                    target.brand,
+                    target.vault
+                ).with_context(|| format!(
+                    "Could not find resolved ERC4626 vault with brand {} and address {} in chain with type {} and id {}",
+                    target.brand,
+                    target.vault,
+                    chain_type,
+                    chain_id
+                ))?;
+                ProcessedCampaignTargetPayload::Erc4626Vault {
+                    brand: target.brand,
+                    vault: ApiErc4626Vault {
+                        address: resolved.address,
+                        asset: resolved.asset,
+                        asset_decimals: resolved.asset_decimals,
+                        name: resolved.name.clone(),
+                        symbol: resolved.symbol.clone(),
+                        total_assets: resolved.total_assets.into(),
+                        usd_tvl: resolved.usd_tvl,
+                    },
+                }
+            }
         },
         ExtendedCampaignTarget::AmmPoolNetSwapVolume {
             pool_id,
