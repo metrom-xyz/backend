@@ -9,21 +9,20 @@ use carbon_core::{
     metrics::MetricsCollection,
     transformers::transaction_metadata_from_original_meta,
 };
-use futures::{StreamExt, stream};
 use solana_client::{
     nonblocking::rpc_client::RpcClient, rpc_client::GetConfirmedSignaturesForAddress2Config,
     rpc_client::SerializableTransaction, rpc_config::RpcTransactionConfig,
+    rpc_response::RpcConfirmedTransactionStatusWithSignature,
 };
 use solana_commitment_config::CommitmentConfig;
 use solana_pubkey::Pubkey;
 use solana_signature::Signature;
-use solana_transaction_status::UiTransactionEncoding;
+use solana_transaction_status::{EncodedConfirmedTransactionWithStatusMeta, UiTransactionEncoding};
 use tokio::sync::mpsc::Sender;
 use tokio_util::sync::CancellationToken;
 
 const SIG_PAGE_LIMIT: usize = 1000;
-const TX_FETCH_CONCURRENCY: usize = 30;
-const SLOT_TICK_INTERVAL: Duration = Duration::from_millis(400);
+const CHUNK_SLOTS: u64 = 150;
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 pub struct MetromIndexerDatasource {
@@ -58,23 +57,9 @@ impl Datasource for MetromIndexerDatasource {
         let program_id = self.program_id;
         let start_slot = self.start_slot;
 
-        let rpc_tick = rpc.clone();
-        let sender_tick = sender.clone();
-        let id_tick = id.clone();
-        let cancel_tick = cancel.clone();
         tokio::spawn(async move {
-            slot_ticker(rpc_tick, sender_tick, id_tick, cancel_tick).await;
-        });
-
-        let rpc_tx = rpc.clone();
-        let sender_tx = sender.clone();
-        let id_tx = id.clone();
-        let cancel_tx = cancel.clone();
-        tokio::spawn(async move {
-            if let Err(e) =
-                tx_pump(rpc_tx, program_id, start_slot, sender_tx, id_tx, cancel_tx).await
-            {
-                tracing::error!("tx_pump terminated: {e:?}");
+            if let Err(err) = run(rpc, program_id, start_slot, sender, id, cancel).await {
+                tracing::error!("metrom indexer datasource terminated: {err:?}");
             }
         });
 
@@ -86,48 +71,7 @@ impl Datasource for MetromIndexerDatasource {
     }
 }
 
-async fn slot_ticker(
-    rpc: Arc<RpcClient>,
-    sender: Sender<(Update, DatasourceId)>,
-    id: DatasourceId,
-    cancel: CancellationToken,
-) {
-    let mut last_slot: u64 = 0;
-    let mut interval = tokio::time::interval(SLOT_TICK_INTERVAL);
-    loop {
-        tokio::select! {
-            _ = cancel.cancelled() => break,
-            _ = interval.tick() => {
-                let slot = match rpc.get_slot().await {
-                    Ok(s) => s,
-                    Err(e) => {
-                        tracing::warn!("slot_ticker get_slot error: {e:?}");
-                        continue;
-                    }
-                };
-                if slot <= last_slot {
-                    continue;
-                }
-                let block_time = rpc.get_block_time(slot).await.ok();
-                let update = Update::BlockDetails(BlockDetails {
-                    slot,
-                    block_hash: None,
-                    previous_block_hash: None,
-                    rewards: None,
-                    num_reward_partitions: None,
-                    block_time,
-                    block_height: None,
-                });
-                if sender.send((update, id.clone())).await.is_err() {
-                    break;
-                }
-                last_slot = slot;
-            }
-        }
-    }
-}
-
-async fn tx_pump(
+async fn run(
     rpc: Arc<RpcClient>,
     program_id: Pubkey,
     start_slot: u64,
@@ -135,109 +79,265 @@ async fn tx_pump(
     id: DatasourceId,
     cancel: CancellationToken,
 ) -> anyhow::Result<()> {
-    let mut before: Option<Signature> = None;
-    let mut until: Option<Signature> = None;
-    let mut most_recent: Option<Signature> = None;
-
     let tx_cfg = RpcTransactionConfig {
         encoding: Some(UiTransactionEncoding::Base64),
         commitment: Some(CommitmentConfig::confirmed()),
         max_supported_transaction_version: Some(0),
     };
 
+    let head = rpc.get_slot().await?;
+    let mut last_seen_sig: Option<Signature> = None;
+
+    if head >= start_slot {
+        let sigs_in_range = collect_sigs_back_until(&rpc, &program_id, start_slot, &cancel).await?;
+        last_seen_sig = process_chunked_forward(
+            &rpc,
+            tx_cfg,
+            start_slot,
+            head,
+            &sigs_in_range,
+            &sender,
+            &id,
+            &cancel,
+        )
+        .await?
+        .or(last_seen_sig);
+    }
+
     loop {
         if cancel.is_cancelled() {
             return Ok(());
         }
 
+        let new_sigs = collect_sigs_until(&rpc, &program_id, last_seen_sig, &cancel).await?;
+        for sig_meta in &new_sigs {
+            if cancel.is_cancelled() {
+                return Ok(());
+            }
+            if sig_meta.err.is_some() {
+                continue;
+            }
+            let sig = match Signature::from_str(&sig_meta.signature) {
+                Ok(s) => s,
+                Err(err) => {
+                    tracing::warn!("Could not parse signature {}: {err:?}", sig_meta.signature);
+                    continue;
+                }
+            };
+            let encoded = match rpc.get_transaction_with_config(&sig, tx_cfg).await {
+                Ok(e) => e,
+                Err(err) => {
+                    tracing::warn!("Could not fetch transaction {sig}: {err:?}");
+                    continue;
+                }
+            };
+            if let Some(update) = encoded_to_update(sig_meta.slot, sig_meta.block_time, encoded)
+                && sender.send((update, id.clone())).await.is_err()
+            {
+                return Ok(());
+            }
+        }
+        if let Some(last) = new_sigs.last() {
+            last_seen_sig = Signature::from_str(&last.signature)
+                .ok()
+                .or(last_seen_sig);
+        }
+
+        let head_now = rpc.get_slot().await?;
+        let head_block_time = rpc.get_block_time(head_now).await.ok();
+        let watermark = Update::BlockDetails(BlockDetails {
+            slot: head_now,
+            block_hash: None,
+            previous_block_hash: None,
+            rewards: None,
+            num_reward_partitions: None,
+            block_time: head_block_time,
+            block_height: None,
+        });
+        if sender.send((watermark, id.clone())).await.is_err() {
+            return Ok(());
+        }
+
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
+async fn collect_sigs_back_until(
+    rpc: &RpcClient,
+    program_id: &Pubkey,
+    floor_slot: u64,
+    cancel: &CancellationToken,
+) -> anyhow::Result<Vec<RpcConfirmedTransactionStatusWithSignature>> {
+    let mut collected: Vec<RpcConfirmedTransactionStatusWithSignature> = vec![];
+    let mut before: Option<Signature> = None;
+    loop {
+        if cancel.is_cancelled() {
+            return Ok(vec![]);
+        }
+        let cfg = GetConfirmedSignaturesForAddress2Config {
+            before,
+            until: None,
+            limit: Some(SIG_PAGE_LIMIT),
+            commitment: Some(CommitmentConfig::confirmed()),
+        };
+        let page = rpc
+            .get_signatures_for_address_with_config(program_id, cfg)
+            .await?;
+        if page.is_empty() {
+            break;
+        }
+        let oldest = page.last().expect("non-empty checked above");
+        let oldest_slot = oldest.slot;
+        let oldest_sig = Signature::from_str(&oldest.signature)?;
+        for s in page {
+            if s.slot >= floor_slot {
+                collected.push(s);
+            }
+        }
+        if oldest_slot < floor_slot {
+            break;
+        }
+        before = Some(oldest_sig);
+    }
+    collected.reverse();
+    Ok(collected)
+}
+
+async fn collect_sigs_until(
+    rpc: &RpcClient,
+    program_id: &Pubkey,
+    until: Option<Signature>,
+    cancel: &CancellationToken,
+) -> anyhow::Result<Vec<RpcConfirmedTransactionStatusWithSignature>> {
+    let mut collected: Vec<RpcConfirmedTransactionStatusWithSignature> = vec![];
+    let mut before: Option<Signature> = None;
+    loop {
+        if cancel.is_cancelled() {
+            return Ok(vec![]);
+        }
         let cfg = GetConfirmedSignaturesForAddress2Config {
             before,
             until,
             limit: Some(SIG_PAGE_LIMIT),
             commitment: Some(CommitmentConfig::confirmed()),
         };
-        let sigs = rpc
-            .get_signatures_for_address_with_config(&program_id, cfg)
+        let page = rpc
+            .get_signatures_for_address_with_config(program_id, cfg)
             .await?;
-
-        if sigs.is_empty() {
-            before = None;
-            if most_recent.is_some() {
-                until = most_recent;
-                most_recent = None;
-            }
-            tokio::time::sleep(POLL_INTERVAL).await;
-            continue;
+        if page.is_empty() {
+            break;
         }
-
-        if most_recent.is_none() {
-            most_recent = Signature::from_str(&sigs[0].signature).ok();
+        let oldest_sig = Signature::from_str(&page.last().expect("non-empty checked above").signature)?;
+        let page_full = page.len() == SIG_PAGE_LIMIT;
+        collected.extend(page);
+        if !page_full {
+            break;
         }
-
-        let last = sigs.last().expect("non-empty checked above");
-        let last_sig = Signature::from_str(&last.signature)?;
-        let last_slot = last.slot;
-
-        let in_range: Vec<(u64, Option<i64>, String)> = sigs
-            .iter()
-            .filter(|s| s.slot >= start_slot && s.err.is_none())
-            .map(|s| (s.slot, s.block_time, s.signature.clone()))
-            .collect();
-
-        let rpc_clone = rpc.clone();
-        let txs: Vec<_> = stream::iter(in_range)
-            .map(|(slot, block_time, sig_str)| {
-                let rpc = rpc_clone.clone();
-                async move {
-                    let sig = Signature::from_str(&sig_str).ok()?;
-                    let encoded = rpc.get_transaction_with_config(&sig, tx_cfg).await.ok()?;
-                    Some((slot, block_time, sig, encoded))
-                }
-            })
-            .buffer_unordered(TX_FETCH_CONCURRENCY)
-            .filter_map(|x| async move { x })
-            .collect()
-            .await;
-
-        for (slot, block_time, signature, encoded) in txs {
-            let Some(meta_original) = encoded.transaction.meta.clone() else {
-                continue;
-            };
-            if meta_original.status.is_err() {
-                continue;
-            }
-            let Some(decoded) = encoded.transaction.transaction.decode() else {
-                continue;
-            };
-            let Ok(meta_needed) = transaction_metadata_from_original_meta(meta_original) else {
-                continue;
-            };
-            let update = Update::Transaction(Box::new(TransactionUpdate {
-                signature: *decoded.get_signature(),
-                transaction: decoded,
-                meta: meta_needed,
-                is_vote: false,
-                slot,
-                index: None,
-                block_time,
-                block_hash: None,
-            }));
-            if sender.send((update, id.clone())).await.is_err() {
-                return Ok(());
-            }
-            let _ = signature;
-        }
-
-        if last_slot < start_slot {
-            before = None;
-            if most_recent.is_some() {
-                until = most_recent;
-                most_recent = None;
-            }
-            tokio::time::sleep(POLL_INTERVAL).await;
-            continue;
-        }
-
-        before = Some(last_sig);
+        before = Some(oldest_sig);
     }
+    collected.reverse();
+    Ok(collected)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn process_chunked_forward(
+    rpc: &RpcClient,
+    tx_cfg: RpcTransactionConfig,
+    start_slot: u64,
+    head: u64,
+    sigs: &[RpcConfirmedTransactionStatusWithSignature],
+    sender: &Sender<(Update, DatasourceId)>,
+    id: &DatasourceId,
+    cancel: &CancellationToken,
+) -> anyhow::Result<Option<Signature>> {
+    let mut last_seen: Option<Signature> = None;
+    let mut sig_idx = 0;
+    let mut cursor = start_slot;
+    while cursor <= head {
+        if cancel.is_cancelled() {
+            return Ok(last_seen);
+        }
+        let chunk_end = (cursor + CHUNK_SLOTS - 1).min(head);
+
+        let chunk_start_idx = sig_idx;
+        while sig_idx < sigs.len() && sigs[sig_idx].slot <= chunk_end {
+            sig_idx += 1;
+        }
+        let chunk = &sigs[chunk_start_idx..sig_idx];
+
+        for sig_meta in chunk {
+            if cancel.is_cancelled() {
+                return Ok(last_seen);
+            }
+            if sig_meta.err.is_some() {
+                continue;
+            }
+            let sig = match Signature::from_str(&sig_meta.signature) {
+                Ok(s) => s,
+                Err(err) => {
+                    tracing::warn!("Could not parse signature {}: {err:?}", sig_meta.signature);
+                    continue;
+                }
+            };
+            let encoded = match rpc.get_transaction_with_config(&sig, tx_cfg).await {
+                Ok(e) => e,
+                Err(err) => {
+                    tracing::warn!("Could not fetch transaction {sig}: {err:?}");
+                    continue;
+                }
+            };
+            if let Some(update) = encoded_to_update(sig_meta.slot, sig_meta.block_time, encoded)
+                && sender.send((update, id.clone())).await.is_err()
+            {
+                return Ok(last_seen);
+            }
+        }
+
+        let chunk_block_time = match chunk.last().and_then(|s| s.block_time) {
+            Some(bt) => Some(bt),
+            None => rpc.get_block_time(chunk_end).await.ok(),
+        };
+        let watermark = Update::BlockDetails(BlockDetails {
+            slot: chunk_end,
+            block_hash: None,
+            previous_block_hash: None,
+            rewards: None,
+            num_reward_partitions: None,
+            block_time: chunk_block_time,
+            block_height: None,
+        });
+        if sender.send((watermark, id.clone())).await.is_err() {
+            return Ok(last_seen);
+        }
+
+        if let Some(last) = chunk.last() {
+            last_seen = Signature::from_str(&last.signature).ok().or(last_seen);
+        }
+
+        cursor = chunk_end.saturating_add(1);
+    }
+    Ok(last_seen)
+}
+
+fn encoded_to_update(
+    slot: u64,
+    block_time: Option<i64>,
+    encoded: EncodedConfirmedTransactionWithStatusMeta,
+) -> Option<Update> {
+    let meta_original = encoded.transaction.meta.clone()?;
+    if meta_original.status.is_err() {
+        return None;
+    }
+    let decoded = encoded.transaction.transaction.decode()?;
+    let meta_needed = transaction_metadata_from_original_meta(meta_original).ok()?;
+    Some(Update::Transaction(Box::new(TransactionUpdate {
+        signature: *decoded.get_signature(),
+        transaction: decoded,
+        meta: meta_needed,
+        is_vote: false,
+        slot,
+        index: None,
+        block_time,
+        block_hash: None,
+    })))
 }

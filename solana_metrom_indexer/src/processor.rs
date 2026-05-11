@@ -55,10 +55,12 @@ impl MetromInstructionProcessor {
         let (metadata, instruction, _nested_instructions, _) = input;
 
         let slot = metadata.transaction_metadata.slot;
-        let block_time =
-            DateTime::from_timestamp(metadata.transaction_metadata.block_time.unwrap(), 0)
-                .unwrap()
-                .naive_utc();
+        let block_time = metadata
+            .transaction_metadata
+            .block_time
+            .and_then(|t| DateTime::from_timestamp(t, 0))
+            .map(|dt| dt.naive_utc())
+            .unwrap_or_else(|| chrono::Utc::now().naive_utc());
 
         let mut batch_db = self.db.begin_indexing().await?;
 
@@ -150,9 +152,11 @@ impl Processor for MetromBlockDetailsProcessor {
         input: Self::InputType,
         _: Arc<MetricsCollection>,
     ) -> CarbonResult<()> {
-        let block_time = DateTime::from_timestamp(input.block_time.unwrap(), 0)
-            .unwrap()
-            .naive_utc();
+        let block_time = input
+            .block_time
+            .and_then(|t| DateTime::from_timestamp(t, 0))
+            .map(|dt| dt.naive_utc())
+            .unwrap_or_else(|| chrono::Utc::now().naive_utc());
         self.db
             .update_checkpointing(self.chain_id, input.slot, block_time)
             .await
