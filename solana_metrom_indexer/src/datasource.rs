@@ -9,6 +9,7 @@ use carbon_core::{
     metrics::MetricsCollection,
     transformers::transaction_metadata_from_original_meta,
 };
+use futures::stream::{self, StreamExt};
 use solana_client::{
     nonblocking::rpc_client::RpcClient, rpc_client::GetConfirmedSignaturesForAddress2Config,
     rpc_client::SerializableTransaction, rpc_config::RpcTransactionConfig,
@@ -24,6 +25,8 @@ use tokio_util::sync::CancellationToken;
 const SIG_PAGE_LIMIT: usize = 1000;
 const CHUNK_SLOTS: u64 = 150;
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
+const TX_FETCH_CONCURRENCY: usize = 32;
+const HEAD_LAG_SLOTS: u64 = 32;
 
 pub struct MetromIndexerDatasource {
     rpc_url: String,
@@ -52,7 +55,7 @@ impl Datasource for MetromIndexerDatasource {
     ) -> CarbonResult<()> {
         let rpc = Arc::new(RpcClient::new_with_commitment(
             self.rpc_url.clone(),
-            CommitmentConfig::confirmed(),
+            CommitmentConfig::finalized(),
         ));
         let program_id = self.program_id;
         let start_slot = self.start_slot;
@@ -81,11 +84,11 @@ async fn run(
 ) -> anyhow::Result<()> {
     let tx_cfg = RpcTransactionConfig {
         encoding: Some(UiTransactionEncoding::Base64),
-        commitment: Some(CommitmentConfig::confirmed()),
+        commitment: Some(CommitmentConfig::finalized()),
         max_supported_transaction_version: Some(0),
     };
 
-    let head = rpc.get_slot().await?;
+    let head = rpc.get_slot().await?.saturating_sub(HEAD_LAG_SLOTS);
     tracing::info!(head, start_slot, "Datasource started, fetched head slot");
     let mut last_seen_sig: Option<Signature> = None;
 
@@ -133,28 +136,15 @@ async fn run(
                 "Live polling: new signatures fetched"
             );
         }
-        for sig_meta in &new_sigs {
+        let mut fetched =
+            fetch_transactions_concurrent(&rpc, tx_cfg, &new_sigs, &cancel).await;
+        fetched.sort_by_key(|(slot, _, _)| *slot);
+
+        for (slot, block_time, encoded) in fetched {
             if cancel.is_cancelled() {
                 return Ok(());
             }
-            if sig_meta.err.is_some() {
-                continue;
-            }
-            let sig = match Signature::from_str(&sig_meta.signature) {
-                Ok(s) => s,
-                Err(err) => {
-                    tracing::warn!("Could not parse signature {}: {err:?}", sig_meta.signature);
-                    continue;
-                }
-            };
-            let encoded = match rpc.get_transaction_with_config(&sig, tx_cfg).await {
-                Ok(e) => e,
-                Err(err) => {
-                    tracing::warn!("Could not fetch transaction {sig}: {err:?}");
-                    continue;
-                }
-            };
-            if let Some(update) = encoded_to_update(sig_meta.slot, sig_meta.block_time, encoded)
+            if let Some(update) = encoded_to_update(slot, block_time, encoded)
                 && sender.send((update, id.clone())).await.is_err()
             {
                 return Ok(());
@@ -166,7 +156,7 @@ async fn run(
                 .or(last_seen_sig);
         }
 
-        let head_now = rpc.get_slot().await?;
+        let head_now = rpc.get_slot().await?.saturating_sub(HEAD_LAG_SLOTS);
         let head_block_time = rpc.get_block_time(head_now).await.ok();
         let watermark = Update::BlockDetails(BlockDetails {
             slot: head_now,
@@ -202,7 +192,7 @@ async fn collect_sigs_back_until(
             before,
             until: None,
             limit: Some(SIG_PAGE_LIMIT),
-            commitment: Some(CommitmentConfig::confirmed()),
+            commitment: Some(CommitmentConfig::finalized()),
         };
         let page = rpc
             .get_signatures_for_address_with_config(program_id, cfg)
@@ -261,7 +251,7 @@ async fn collect_sigs_until(
             before,
             until,
             limit: Some(SIG_PAGE_LIMIT),
-            commitment: Some(CommitmentConfig::confirmed()),
+            commitment: Some(CommitmentConfig::finalized()),
         };
         let page = rpc
             .get_signatures_for_address_with_config(program_id, cfg)
@@ -330,28 +320,15 @@ async fn process_chunked_forward(
             );
         }
 
-        for sig_meta in chunk {
+        let mut fetched =
+            fetch_transactions_concurrent(rpc, tx_cfg, chunk, cancel).await;
+        fetched.sort_by_key(|(slot, _, _)| *slot);
+
+        for (slot, block_time, encoded) in fetched {
             if cancel.is_cancelled() {
                 return Ok(last_seen);
             }
-            if sig_meta.err.is_some() {
-                continue;
-            }
-            let sig = match Signature::from_str(&sig_meta.signature) {
-                Ok(s) => s,
-                Err(err) => {
-                    tracing::warn!("Could not parse signature {}: {err:?}", sig_meta.signature);
-                    continue;
-                }
-            };
-            let encoded = match rpc.get_transaction_with_config(&sig, tx_cfg).await {
-                Ok(e) => e,
-                Err(err) => {
-                    tracing::warn!("Could not fetch transaction {sig}: {err:?}");
-                    continue;
-                }
-            };
-            if let Some(update) = encoded_to_update(sig_meta.slot, sig_meta.block_time, encoded)
+            if let Some(update) = encoded_to_update(slot, block_time, encoded)
                 && sender.send((update, id.clone())).await.is_err()
             {
                 return Ok(last_seen);
@@ -382,6 +359,44 @@ async fn process_chunked_forward(
         cursor = chunk_end.saturating_add(1);
     }
     Ok(last_seen)
+}
+
+async fn fetch_transactions_concurrent(
+    rpc: &RpcClient,
+    tx_cfg: RpcTransactionConfig,
+    sigs: &[RpcConfirmedTransactionStatusWithSignature],
+    cancel: &CancellationToken,
+) -> Vec<(u64, Option<i64>, EncodedConfirmedTransactionWithStatusMeta)> {
+    let inputs: Vec<(String, u64, Option<i64>)> = sigs
+        .iter()
+        .filter(|s| s.err.is_none())
+        .map(|s| (s.signature.clone(), s.slot, s.block_time))
+        .collect();
+
+    stream::iter(inputs)
+        .map(|(sig_str, slot, block_time)| async move {
+            if cancel.is_cancelled() {
+                return None;
+            }
+            let sig = match Signature::from_str(&sig_str) {
+                Ok(s) => s,
+                Err(err) => {
+                    tracing::warn!("Could not parse signature {sig_str}: {err:?}");
+                    return None;
+                }
+            };
+            match rpc.get_transaction_with_config(&sig, tx_cfg).await {
+                Ok(encoded) => Some((slot, block_time, encoded)),
+                Err(err) => {
+                    tracing::warn!("Could not fetch transaction {sig}: {err:?}");
+                    None
+                }
+            }
+        })
+        .buffer_unordered(TX_FETCH_CONCURRENCY)
+        .filter_map(|x| async move { x })
+        .collect()
+        .await
 }
 
 fn encoded_to_update(

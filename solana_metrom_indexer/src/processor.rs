@@ -64,54 +64,69 @@ impl MetromInstructionProcessor {
 
         let mut batch_db = self.db.begin_indexing().await?;
 
-        let context = ProcessorContext {
-            chain_id: self.chain_id,
-            db: &batch_db,
-            chain_adapter_client: &self.chain_adapter_client,
-            metadata,
-            instruction: instruction.clone(),
-            program_id: Address::B256(instruction.program_id.to_bytes().into()),
-        };
+        let result = async {
+            let context = ProcessorContext {
+                chain_id: self.chain_id,
+                db: &batch_db,
+                chain_adapter_client: &self.chain_adapter_client,
+                metadata,
+                instruction: instruction.clone(),
+                program_id: Address::B256(instruction.program_id.to_bytes().into()),
+            };
 
-        match instruction.data {
-            MetromInstruction::Initialize(instruction) => {
-                handle_initialize(context, instruction).await?;
+            match instruction.data {
+                MetromInstruction::Initialize(instruction) => {
+                    handle_initialize(context, instruction).await?;
+                }
+                MetromInstruction::CreateRewardsCampaign(instruction) => {
+                    handle_create_rewards_campaign(context, instruction).await?;
+                }
+                MetromInstruction::CreatePointsCampaign(instruction) => {
+                    handle_create_points_campaign(context, instruction).await?;
+                }
+                MetromInstruction::SetMinimumRewardTokenRate(instruction) => {
+                    handle_set_minimum_token_rate(context, instruction.minimum_rate, true).await?;
+                }
+                MetromInstruction::SetMinimumFeeTokenRate(instruction) => {
+                    handle_set_minimum_token_rate(context, instruction.minimum_rate, false).await?;
+                }
+                MetromInstruction::AcceptCampaignOwnership(_) => {
+                    handle_accept_campaign_ownership(context).await?;
+                }
+                MetromInstruction::ClaimReward(instruction) => {
+                    handle_claim_reward(context, instruction).await?;
+                }
+                MetromInstruction::DistributeRewards(instruction) => {
+                    handle_distribute_reward(context, instruction).await?;
+                }
+                _ => {}
             }
-            MetromInstruction::CreateRewardsCampaign(instruction) => {
-                handle_create_rewards_campaign(context, instruction).await?;
-            }
-            MetromInstruction::CreatePointsCampaign(instruction) => {
-                handle_create_points_campaign(context, instruction).await?;
-            }
-            MetromInstruction::SetMinimumRewardTokenRate(instruction) => {
-                handle_set_minimum_token_rate(context, instruction.minimum_rate, true).await?;
-            }
-            MetromInstruction::SetMinimumFeeTokenRate(instruction) => {
-                handle_set_minimum_token_rate(context, instruction.minimum_rate, false).await?;
-            }
-            MetromInstruction::AcceptCampaignOwnership(_) => {
-                handle_accept_campaign_ownership(context).await?;
-            }
-            MetromInstruction::ClaimReward(instruction) => {
-                handle_claim_reward(context, instruction).await?;
-            }
-            MetromInstruction::DistributeRewards(instruction) => {
-                handle_distribute_reward(context, instruction).await?;
-            }
-            _ => {}
+
+            batch_db
+                .update_checkpointing(self.chain_id, slot, block_time)
+                .await
+                .with_context(|| {
+                    format!(
+                        "Could not update checkpoint with slot {slot} and timestamp {block_time}",
+                    )
+                })?;
+
+            anyhow::Ok(())
         }
+        .await;
 
-        batch_db
-            .update_checkpointing(self.chain_id, slot, block_time)
-            .await
-            .with_context(|| {
-                format!("Could not update checkpoint with slot {slot} and timestamp {block_time}",)
-            })?;
-
-        batch_db
-            .commit()
-            .await
-            .context("Could not commit batch DB")?;
+        match result {
+            Ok(()) => batch_db
+                .commit()
+                .await
+                .context("Could not commit batch DB")?,
+            Err(err) => {
+                if let Err(rb_err) = batch_db.rollback().await {
+                    tracing::error!("Could not rollback batch DB after error: {rb_err:?}");
+                }
+                return Err(err);
+            }
+        }
 
         Ok(())
     }

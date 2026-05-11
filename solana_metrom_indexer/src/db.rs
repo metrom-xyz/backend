@@ -129,4 +129,9 @@ impl BatchDb {
         self.0.execute("COMMIT", &[]).await?;
         Ok(())
     }
+
+    pub async fn rollback(&mut self) -> anyhow::Result<()> {
+        self.0.execute("ROLLBACK", &[]).await?;
+        Ok(())
+    }
 }
