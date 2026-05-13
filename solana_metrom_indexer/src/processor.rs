@@ -12,6 +12,7 @@ use carbon_metrom_decoder::instructions::MetromInstruction;
 use chrono::DateTime;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     db::{BatchDb, Db},
@@ -37,14 +38,21 @@ pub struct MetromInstructionProcessor {
     chain_id: i32,
     db: Arc<Db>,
     chain_adapter_client: ChainAdapterClient,
+    cancel: CancellationToken,
 }
 
 impl MetromInstructionProcessor {
-    pub fn new(chain_id: i32, db: Arc<Db>, chain_adapter_client: ChainAdapterClient) -> Self {
+    pub fn new(
+        chain_id: i32,
+        db: Arc<Db>,
+        chain_adapter_client: ChainAdapterClient,
+        cancel: CancellationToken,
+    ) -> Self {
         Self {
             chain_id,
             db,
             chain_adapter_client,
+            cancel,
         }
     }
 
@@ -141,20 +149,30 @@ impl Processor for MetromInstructionProcessor {
         input: Self::InputType,
         _: Arc<MetricsCollection>,
     ) -> CarbonResult<()> {
-        self.process_inner(input)
-            .await
-            .map_err(|err| Error::Custom(err.to_string()))
+        match self.process_inner(input).await {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                tracing::error!("Fatal error while processing instruction, cancelling pipeline: {err:?}");
+                self.cancel.cancel();
+                Err(Error::Custom(err.to_string()))
+            }
+        }
     }
 }
 
 pub struct MetromBlockDetailsProcessor {
     chain_id: i32,
     db: Arc<Db>,
+    cancel: CancellationToken,
 }
 
 impl MetromBlockDetailsProcessor {
-    pub fn new(chain_id: i32, db: Arc<Db>) -> Self {
-        Self { chain_id, db }
+    pub fn new(chain_id: i32, db: Arc<Db>, cancel: CancellationToken) -> Self {
+        Self {
+            chain_id,
+            db,
+            cancel,
+        }
     }
 }
 
@@ -172,10 +190,17 @@ impl Processor for MetromBlockDetailsProcessor {
             .and_then(|t| DateTime::from_timestamp(t, 0))
             .map(|dt| dt.naive_utc())
             .unwrap_or_else(|| chrono::Utc::now().naive_utc());
-        self.db
+        if let Err(err) = self
+            .db
             .update_checkpointing(self.chain_id, input.slot, block_time)
             .await
-            .map_err(|_| Error::Custom("Could not update checkpointing".to_string()))?;
+        {
+            tracing::error!(
+                "Fatal error while updating checkpoint, cancelling pipeline: {err:?}"
+            );
+            self.cancel.cancel();
+            return Err(Error::Custom(err.to_string()));
+        }
         tracing::info!(
             "Updated checkpoint to slot {} and timestamp {}",
             input.slot,

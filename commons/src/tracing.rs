@@ -1,5 +1,6 @@
 use thiserror::Error;
 use tracing::subscriber::SetGlobalDefaultError;
+use tracing_log::log_tracer::SetLoggerError;
 use tracing_subscriber::{
     EnvFilter, FmtSubscriber,
     filter::{FromEnvError, LevelFilter},
@@ -9,11 +10,15 @@ use tracing_subscriber::{
 pub enum SetupTracingError {
     #[error("Could not setup env filter")]
     EnvFilter(#[source] FromEnvError),
+    #[error("Could not setup log to tracing bridge")]
+    LogTracer(#[source] SetLoggerError),
     #[error("Could not setup global subscriber")]
     GlobalSubscriber(#[source] SetGlobalDefaultError),
 }
 
 pub fn setup() -> Result<(), SetupTracingError> {
+    tracing_log::LogTracer::init().map_err(SetupTracingError::LogTracer)?;
+
     let tracing_env_filter = EnvFilter::builder()
         .with_default_directive(LevelFilter::INFO.into())
         .from_env()

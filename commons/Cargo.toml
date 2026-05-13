@@ -51,6 +51,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tokio-postgres = { workspace = true, features = ["with-serde_json-1"] }
 tracing.workspace = true
+tracing-log.workspace = true
 tracing-subscriber = { workspace = true, features = [
     "fmt",
     "env-filter",

@@ -13,6 +13,7 @@ use carbon_log_metrics::LogMetrics;
 use carbon_metrom_decoder::{MetromDecoder, PROGRAM_ID};
 use metrom_chain_adapter_client::ChainAdapterClient;
 use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, error_span};
 
 use crate::{
@@ -58,9 +59,16 @@ async fn main() -> Result<()> {
             .unwrap_or(chain_config.start_slot);
         tracing::info!("Starting slot: {start_slot}");
 
-        let instruction_processor =
-            MetromInstructionProcessor::new(chain_id, db.clone(), chain_adapter_client);
-        let block_details_processor = MetromBlockDetailsProcessor::new(chain_id, db);
+        let cancel = CancellationToken::new();
+
+        let instruction_processor = MetromInstructionProcessor::new(
+            chain_id,
+            db.clone(),
+            chain_adapter_client,
+            cancel.clone(),
+        );
+        let block_details_processor =
+            MetromBlockDetailsProcessor::new(chain_id, db, cancel.clone());
 
         let mut pipeline = Pipeline::builder()
             .datasource(MetromIndexerDatasource::new(
@@ -71,6 +79,7 @@ async fn main() -> Result<()> {
             .instruction(MetromDecoder, instruction_processor)
             .block_details(block_details_processor)
             .metrics(Arc::new(LogMetrics::new()))
+            .datasource_cancellation_token(cancel)
             .build()?;
 
         tasks.spawn(async move {
