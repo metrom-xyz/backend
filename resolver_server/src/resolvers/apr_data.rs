@@ -27,10 +27,10 @@ use metrom_resolver_commons::{
 use moka::future::Cache;
 
 use crate::resolvers::{
-    aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
-    defillama::DefiLlamaResolver, erc4626::Erc4626Resolver, gmx_v1::GmxV1Resolver,
-    liquity_v2::LiquityV2Resolver, odyssey::OdysseyResolver, prices::PricesResolver,
-    tokens::TokensResolver,
+    aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
+    coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, erc4626::Erc4626Resolver,
+    gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver, odyssey::OdysseyResolver,
+    prices::PricesResolver, tokens::TokensResolver,
 };
 
 const F64_SECONDS_IN_DAY: f64 = 86_400.0;
@@ -72,6 +72,7 @@ impl AprDataResolver {
         aave_v3_resolver: &AaveV3Resolver,
         odyssey_resolver: &OdysseyResolver,
         erc4626_resolver: &Erc4626Resolver,
+        addresses_resolver: &AddressesResolver,
     ) -> Result<AprData, ApiError> {
         let mut resolved = AprData::default();
 
@@ -111,6 +112,7 @@ impl AprDataResolver {
                 HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>>,
             odyssey_strategy_assets: HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>>,
             erc4626_vaults: HashMap<String, HashSet<Address>>,
+            erc4626_vault_holders: HashMap<String, HashSet<Address>>,
         }
 
         let mut selectors = ResolverSelectors::default();
@@ -227,6 +229,16 @@ impl AprDataResolver {
                 CampaignTarget::Erc4626Vault(ref target) => {
                     nested_entry_or_default!(selectors.erc4626_vaults, target.brand.clone())
                         .insert(target.vault);
+
+                    if let Some(ref specification) = selector.specification
+                        && (specification.whitelist.is_some() || specification.blacklist.is_some())
+                    {
+                        nested_entry_or_default!(
+                            selectors.erc4626_vault_holders,
+                            target.brand.clone()
+                        )
+                        .insert(target.vault);
+                    }
                 }
             }
         }
@@ -243,6 +255,7 @@ impl AprDataResolver {
             aave_v3_net_supplies,
             odyssey_strategy_assets,
             erc4626_vaults,
+            erc4626_holder_shares,
         ) = try_join!(
             tokens_resolver.resolve_priced(
                 selectors.priced_tokens,
@@ -301,6 +314,11 @@ impl AprDataResolver {
                 prices_resolver
             ),
             erc4626_resolver.resolve_vaults(selectors.erc4626_vaults),
+            erc4626_resolver.resolve_vault_holder_shares(
+                chain_adapter_client,
+                addresses_resolver,
+                selectors.erc4626_vault_holders,
+            ),
         )?;
 
         'outer: for (campaign_id, selector) in unresolved_apr_data {
@@ -569,7 +587,7 @@ impl AprDataResolver {
                     )
                 }
                 CampaignTarget::Erc4626Vault(ref target) => {
-                    let usd_tvl = match get_nested!(
+                    let total_usd_tvl = match get_nested!(
                         erc4626_vaults,
                         target.brand,
                         target.vault
@@ -587,7 +605,70 @@ impl AprDataResolver {
                         }
                     };
 
-                    (usd_tvl, usd_tvl)
+                    let whitelist = selector
+                        .specification
+                        .as_ref()
+                        .and_then(|s| s.whitelist.as_ref());
+                    let blacklist = selector
+                        .specification
+                        .as_ref()
+                        .and_then(|s| s.blacklist.as_ref());
+
+                    let apr_adjusted_usd_tvl = if whitelist.is_none() && blacklist.is_none() {
+                        total_usd_tvl
+                    } else {
+                        let holders = match get_nested!(
+                            erc4626_holder_shares,
+                            target.brand,
+                            target.vault
+                        ) {
+                            Some(holders) => holders,
+                            None => {
+                                tracing::warn!(
+                                    "Missing resolved ERC-4626 vault holder shares in chain with type {}, id {}, for brand {} and vault {}, skipping",
+                                    self.chain_type,
+                                    self.chain_id,
+                                    target.brand,
+                                    target.vault,
+                                );
+                                continue 'outer;
+                            }
+                        };
+
+                        let total_shares: U256 = holders.values().copied().sum();
+                        if total_shares.is_zero() {
+                            0.0
+                        } else {
+                            let effective_shares = if let Some(whitelist) = whitelist {
+                                let mut acc = U256::ZERO;
+                                for address in whitelist {
+                                    if let Some(balance) = holders.get(address) {
+                                        acc += *balance;
+                                    }
+                                }
+                                acc
+                            } else {
+                                let mut acc = total_shares;
+                                if let Some(blacklist) = blacklist {
+                                    for address in blacklist {
+                                        if let Some(balance) = holders.get(address) {
+                                            acc = acc.checked_sub(*balance).unwrap_or(U256::ZERO);
+                                        }
+                                    }
+                                }
+                                acc
+                            };
+
+                            let multiplier_ppm: u64 = (effective_shares * U256_1_000_000
+                                / total_shares)
+                                .min(U256_1_000_000)
+                                .try_into()
+                                .unwrap();
+                            total_usd_tvl * (multiplier_ppm as f64) / 1_000_000.0
+                        }
+                    };
+
+                    (total_usd_tvl, apr_adjusted_usd_tvl)
                 }
             };
 

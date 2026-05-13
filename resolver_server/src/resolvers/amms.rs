@@ -126,23 +126,58 @@ impl AmmResolver {
             return Ok(resolved);
         }
 
-        let mut priceable_futures: FuturesUnordered<_> = self
-            .data_sources
-            .priceable_dexes(self.chain_type, self.chain_id)
-            .map(|(_, data_source)| {
-                data_source.fetch_priceable_pools_by_ids(unresolved_ids.clone())
-            })
-            .collect();
-        let mut base_token_futures: FuturesUnordered<_> = self
-            .data_sources
-            .base_token_dexes(self.chain_type, self.chain_id)
-            .map(|(_, data_source)| {
-                data_source.fetch_priceable_pools_by_ids(
+        // Partition unresolved ids by whether the DB already knows their
+        // dex. Known-dex ids dispatch to a single subgraph; unknown ids
+        // (cold pools never seen before) fall back to a full fan-out.
+        let mut dex_known_ids: HashMap<String, Vec<AmmPoolId>> = HashMap::new();
+        let mut dex_unknown_ids: Vec<AmmPoolId> = Vec::new();
+        for id in &unresolved_ids {
+            if let Some(pool) = resolved.get(id) {
+                dex_known_ids.entry(pool.dex.clone()).or_default().push(*id);
+            } else {
+                dex_unknown_ids.push(*id);
+            }
+        }
+
+        let mut priceable_futures: FuturesUnordered<_> = FuturesUnordered::new();
+        let mut base_token_futures: FuturesUnordered<_> = FuturesUnordered::new();
+
+        for (dex, ids) in &dex_known_ids {
+            if let Ok(data_source) =
+                self.data_sources
+                    .try_get_priceable_dex(self.chain_type, self.chain_id, dex)
+            {
+                priceable_futures.push(data_source.fetch_priceable_pools_by_ids(ids.clone()));
+            }
+            if let Ok(data_source) =
+                self.data_sources
+                    .try_get_base_token_dex(self.chain_type, self.chain_id, dex)
+            {
+                base_token_futures.push(data_source.fetch_priceable_pools_by_ids(
                     &self.base_token_addresses,
-                    unresolved_ids.clone(),
-                )
-            })
-            .collect();
+                    ids.clone(),
+                ));
+            }
+        }
+
+        if !dex_unknown_ids.is_empty() {
+            for (_, data_source) in self
+                .data_sources
+                .priceable_dexes(self.chain_type, self.chain_id)
+            {
+                priceable_futures
+                    .push(data_source.fetch_priceable_pools_by_ids(dex_unknown_ids.clone()));
+            }
+            for (_, data_source) in self
+                .data_sources
+                .base_token_dexes(self.chain_type, self.chain_id)
+            {
+                base_token_futures.push(data_source.fetch_priceable_pools_by_ids(
+                    &self.base_token_addresses,
+                    dex_unknown_ids.clone(),
+                ));
+            }
+        }
 
         let mut priceable_pools = HashMap::new();
         while let Some(result) = priceable_futures.next().await {
@@ -349,6 +384,25 @@ impl AmmResolver {
         self.all_pools_with_tvl_cache
             .insert(dex.clone(), resolved.clone())
             .await;
+
+        for (id, pool) in &resolved {
+            if let Some(usd_tvl) = pool.usd_tvl {
+                self.tvl_cache.insert(*id, usd_tvl).await;
+            }
+            if let Some(liquidity) = pool.liquidity {
+                self.liquidity_cache.insert(*id, liquidity).await;
+            }
+        }
+
+        if let Err(err) = self
+            .db
+            .write_amm_pools(self.chain_type, self.chain_id, resolved.clone())
+            .await
+        {
+            tracing::error!(
+                "An error occurred while writing the resolved AMM pools to the database: {err:?}"
+            )
+        }
 
         Ok(resolved)
     }

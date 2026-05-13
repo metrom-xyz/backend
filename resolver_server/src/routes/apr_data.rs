@@ -43,6 +43,7 @@ pub async fn resolve(
                         &chain_call_context.resolvers.aave_v3,
                         &chain_call_context.resolvers.odyssey,
                         &chain_call_context.resolvers.erc4626,
+                        &chain_call_context.resolvers.addresses,
                     )
                     .map_ok(move |apr_datas| (chain_type, chain_id, apr_datas)),
             );
