@@ -12,6 +12,7 @@ impl BatchDb {
         &self,
         chain_id: i32,
         transaction: &TransactionMetadata,
+        instruction_index: u32,
         metrom_address: Address,
         campaign_id: [u8; 32],
         root: [u8; 32],
@@ -42,7 +43,7 @@ impl BatchDb {
                 )",
                 &[
                     &chain_id,
-                    &get_instruction_id(transaction.slot, transaction.index.unwrap()),
+                    &get_instruction_id(transaction.slot, instruction_index),
                     &native_u64_to_wrapped_u64(transaction.slot)?,
                     &metrom_address,
                     &campaign_id.as_ref(),

@@ -2,7 +2,7 @@ CREATE TABLE
     create_points_campaign_events (
         chain_id INTEGER NOT NULL,
         id BYTEA NOT NULL,
-        transaction_hash BIGINT NOT NULL,
+        transaction_hash BYTEA NOT NULL,
         metrom_address BYTEA NOT NULL,
         campaign_id BYTEA NOT NULL,
         creation_block_number BIGINT NOT NULL,

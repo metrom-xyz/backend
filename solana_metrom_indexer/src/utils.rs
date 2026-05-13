@@ -6,6 +6,9 @@ pub fn native_u64_to_wrapped_u64(value: u64) -> anyhow::Result<U64> {
     Ok(out)
 }
 
-pub fn get_instruction_id(slot: u64, index: u64) -> Vec<u8> {
-    ((slot << 40) + index).to_be_bytes().to_vec()
+pub fn get_instruction_id(slot: u64, index: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity(12);
+    out.extend_from_slice(&slot.to_be_bytes());
+    out.extend_from_slice(&index.to_be_bytes());
+    out
 }

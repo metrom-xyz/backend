@@ -416,7 +416,6 @@ fn encoded_to_update(
         meta: meta_needed,
         is_vote: false,
         slot,
-        index: None,
         block_time,
         block_hash: None,
     })))

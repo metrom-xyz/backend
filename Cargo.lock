@@ -2964,7 +2964,8 @@ dependencies = [
 [[package]]
 name = "carbon-core"
 version = "0.12.0"
-source = "git+https://github.com/metrom-xyz/carbon.git#ab948f0db24e86e045c1b676dd16fa651e6d6258"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71498aece4ecab92457e81078eb22ec07cff87c1e599570355bd1f518185c922"
 dependencies = [
  "async-trait",
  "axum 0.8.9",
@@ -2974,7 +2975,6 @@ dependencies = [
  "bs58",
  "carbon-macros",
  "carbon-proc-macros",
- "chrono",
  "juniper",
  "juniper_axum",
  "log",
@@ -2982,7 +2982,6 @@ dependencies = [
  "serde",
  "serde_json",
  "solana-account",
- "solana-clock",
  "solana-hash 3.1.0",
  "solana-instruction",
  "solana-message",
@@ -3003,7 +3002,8 @@ dependencies = [
 [[package]]
 name = "carbon-log-metrics"
 version = "0.12.0"
-source = "git+https://github.com/metrom-xyz/carbon.git#ab948f0db24e86e045c1b676dd16fa651e6d6258"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e0155ad8562c3ee6c97c2b1f8fa7c2ca95a55d65b9c9f2fbfe571483adedbf6"
 dependencies = [
  "async-trait",
  "carbon-core",
@@ -3014,7 +3014,8 @@ dependencies = [
 [[package]]
 name = "carbon-macros"
 version = "0.12.0"
-source = "git+https://github.com/metrom-xyz/carbon.git#ab948f0db24e86e045c1b676dd16fa651e6d6258"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "50085799d24728d29148fd8b7a618b39f88c5f0784112c883ce46908e7d0b168"
 
 [[package]]
 name = "carbon-metrom-decoder"
@@ -3039,7 +3040,8 @@ dependencies = [
 [[package]]
 name = "carbon-proc-macros"
 version = "0.12.0"
-source = "git+https://github.com/metrom-xyz/carbon.git#ab948f0db24e86e045c1b676dd16fa651e6d6258"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b73cbb018afd27973e5d6297461d15d1c715bdaca0cb5bc19c68c42f0f7b8ba3"
 dependencies = [
  "borsh-derive-internal-satellite",
  "hex",

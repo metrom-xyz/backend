@@ -39,6 +39,7 @@ impl BatchDb {
         chain_adapter_client: &ChainAdapterClient,
         metrom_address: Address,
         transaction: &TransactionMetadata,
+        instruction_index: u32,
         campaign: RewardsCampaign,
     ) -> anyhow::Result<()> {
         self.insert_transaction(chain_id, transaction)
@@ -101,7 +102,7 @@ impl BatchDb {
             )
             .await?;
 
-        let event_id = get_instruction_id(transaction.slot, transaction.index.unwrap());
+        let event_id = get_instruction_id(transaction.slot, instruction_index);
 
         // insert campaign event
         self.0
@@ -175,6 +176,7 @@ impl BatchDb {
         chain_id: i32,
         metrom_address: Address,
         transaction: &TransactionMetadata,
+        instruction_index: u32,
         campaign: PointsCampaign,
     ) -> anyhow::Result<()> {
         self.insert_transaction(chain_id, transaction)
@@ -234,7 +236,7 @@ impl BatchDb {
             )
             .await?;
 
-        let event_id = get_instruction_id(transaction.slot, transaction.index.unwrap());
+        let event_id = get_instruction_id(transaction.slot, instruction_index);
 
         // insert campaign event
         self.0

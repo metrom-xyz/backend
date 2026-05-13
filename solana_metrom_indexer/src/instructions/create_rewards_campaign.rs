@@ -19,6 +19,7 @@ pub async fn handle_create_rewards_campaign<'a>(
             context.chain_adapter_client,
             context.program_id,
             &context.metadata.transaction_metadata,
+            context.metadata.index,
             RewardsCampaign {
                 id: context.instruction.accounts[3].pubkey.to_bytes(),
                 owner: context.instruction.accounts[0].pubkey.to_bytes(),

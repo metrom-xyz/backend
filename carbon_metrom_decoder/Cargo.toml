@@ -22,7 +22,7 @@ postgres = [
 graphql = ["carbon-core/graphql", "dep:juniper", "dep:base64", "serde"]
 
 [dependencies]
-carbon-core = { git = "https://github.com/metrom-xyz/carbon.git", features = [
+carbon-core = { version = "0.12.0", features = [
     "macros",
 ], default-features = false }
 borsh = { version = "1.5.1", features = ["derive"] }

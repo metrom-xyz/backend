@@ -14,6 +14,7 @@ pub async fn handle_distribute_reward<'a>(
         .insert_distribute_reward_event(
             context.chain_id,
             &context.metadata.transaction_metadata,
+            context.metadata.index,
             context.program_id,
             context.instruction.accounts[2].pubkey.to_bytes(),
             instruction.root,
