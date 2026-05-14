@@ -4,6 +4,7 @@ mod covalent;
 mod gql;
 pub mod registry;
 mod safe_api;
+mod svm_indexer;
 pub mod traits;
 mod utils;
 

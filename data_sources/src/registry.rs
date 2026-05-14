@@ -52,6 +52,7 @@ use crate::{
         odyssey::OdysseySubgraphClient,
     },
     safe_api::SafeApiClient,
+    svm_indexer::metrom::MetromSvmIndexerClient,
     traits::{
         aave_v3::AaveV3DataSource,
         amm::{
@@ -207,25 +208,41 @@ impl DataSourcesRegistryBuilder {
         chain_id: i32,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
-        self.metrom.entry(chain_type).or_default().insert(
-            chain_id,
-            match source {
-                DataSourceConfig::Api { url, .. } => {
-                    Some(Box::new(MetromSubgraphClient::new(url)?))
-                }
+        let client: Box<dyn MetromDataSource> = match (chain_type, source) {
+            (_, DataSourceConfig::Api { url, .. }) => Box::new(MetromSubgraphClient::new(url)?),
+            (
+                ChainType::Aptos,
                 DataSourceConfig::Db {
                     db_connection_string,
                     db_ca_certificate_path,
-                } => Some(Box::new(
-                    MetromAptosIndexerClient::new(
-                        chain_id,
-                        db_connection_string,
-                        db_ca_certificate_path,
-                    )
+                },
+            ) => Box::new(
+                MetromAptosIndexerClient::new(
+                    chain_id,
+                    db_connection_string,
+                    db_ca_certificate_path,
+                )
+                .await?,
+            ),
+            (
+                ChainType::Svm,
+                DataSourceConfig::Db {
+                    db_connection_string,
+                    db_ca_certificate_path,
+                },
+            ) => Box::new(
+                MetromSvmIndexerClient::new(chain_id, db_connection_string, db_ca_certificate_path)
                     .await?,
-                )),
-            },
-        );
+            ),
+            (_, DataSourceConfig::Db { .. }) => {
+                return Err(DataSourcesRegistryBuilderError::Unsupported);
+            }
+        };
+
+        self.metrom
+            .entry(chain_type)
+            .or_default()
+            .insert(chain_id, Some(client));
         Ok(())
     }
 
