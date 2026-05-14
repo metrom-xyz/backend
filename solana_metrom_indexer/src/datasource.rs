@@ -2,9 +2,7 @@ use std::{str::FromStr, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use carbon_core::{
-    datasource::{
-        BlockDetails, Datasource, DatasourceId, TransactionUpdate, Update, UpdateType,
-    },
+    datasource::{BlockDetails, Datasource, DatasourceId, TransactionUpdate, Update, UpdateType},
     error::CarbonResult,
     metrics::MetricsCollection,
     transformers::transaction_metadata_from_original_meta,
@@ -136,8 +134,7 @@ async fn run(
                 "Live polling: new signatures fetched"
             );
         }
-        let mut fetched =
-            fetch_transactions_concurrent(&rpc, tx_cfg, &new_sigs, &cancel).await;
+        let mut fetched = fetch_transactions_concurrent(&rpc, tx_cfg, &new_sigs, &cancel).await;
         fetched.sort_by_key(|(slot, _, _)| *slot);
 
         for (slot, block_time, encoded) in fetched {
@@ -151,9 +148,7 @@ async fn run(
             }
         }
         if let Some(last) = new_sigs.last() {
-            last_seen_sig = Signature::from_str(&last.signature)
-                .ok()
-                .or(last_seen_sig);
+            last_seen_sig = Signature::from_str(&last.signature).ok().or(last_seen_sig);
         }
 
         let head_now = rpc.get_slot().await?.saturating_sub(HEAD_LAG_SLOTS);
@@ -259,7 +254,8 @@ async fn collect_sigs_until(
         if page.is_empty() {
             break;
         }
-        let oldest_sig = Signature::from_str(&page.last().expect("non-empty checked above").signature)?;
+        let oldest_sig =
+            Signature::from_str(&page.last().expect("non-empty checked above").signature)?;
         let page_full = page.len() == SIG_PAGE_LIMIT;
         collected.extend(page);
         if !page_full {
@@ -309,7 +305,7 @@ async fn process_chunked_forward(
         let chunk = &sigs[chunk_start_idx..sig_idx];
 
         chunk_idx += 1;
-        if chunk_idx % 100 == 0 || !chunk.is_empty() {
+        if chunk_idx.is_multiple_of(100) || !chunk.is_empty() {
             tracing::info!(
                 chunk = chunk_idx,
                 total_chunks,
@@ -320,8 +316,7 @@ async fn process_chunked_forward(
             );
         }
 
-        let mut fetched =
-            fetch_transactions_concurrent(rpc, tx_cfg, chunk, cancel).await;
+        let mut fetched = fetch_transactions_concurrent(rpc, tx_cfg, chunk, cancel).await;
         fetched.sort_by_key(|(slot, _, _)| *slot);
 
         for (slot, block_time, encoded) in fetched {

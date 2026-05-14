@@ -201,18 +201,17 @@ impl Erc4626Resolver {
             return Ok(resolved);
         }
 
-        let latest_block =
-            chain_adapter_client
-                .fetch_latest_safe_block()
-                .await
-                .map_err(|cause| ApiError {
-                    status: StatusCode::INTERNAL_SERVER_ERROR,
-                    message: format!(
-                        "Could not fetch latest safe block on chain with type {} and id {}",
-                        self.chain_type, self.chain_id,
-                    ),
-                    cause: Some(cause.into()),
-                })?;
+        let latest_block = chain_adapter_client
+            .fetch_latest_safe_block()
+            .await
+            .map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "Could not fetch latest safe block on chain with type {} and id {}",
+                    self.chain_type, self.chain_id,
+                ),
+                cause: Some(cause.into()),
+            })?;
 
         let fungible_assets = self
             .data_sources
@@ -278,7 +277,7 @@ impl Erc4626Resolver {
             holders.retain(|address, _| {
                 classifications
                     .get(address)
-                    .map(|c| !(c.is_contract && !c.is_multisig))
+                    .map(|c| !c.is_contract || c.is_multisig)
                     .unwrap_or(true)
             });
             self.holder_shares_cache
