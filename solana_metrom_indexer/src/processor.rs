@@ -157,7 +157,9 @@ impl Processor for MetromInstructionProcessor {
         match self.process_inner(input).await {
             Ok(()) => Ok(()),
             Err(err) => {
-                tracing::error!("Fatal error while processing instruction, cancelling pipeline: {err:?}");
+                tracing::error!(
+                    "Fatal error while processing instruction, cancelling pipeline: {err:?}"
+                );
                 self.cancel.cancel();
                 Err(Error::Custom(err.to_string()))
             }
@@ -202,10 +204,6 @@ impl Processor for MetromBlockDetailsProcessor {
             .and_then(|t| DateTime::from_timestamp(t, 0))
             .map(|dt| dt.naive_utc())
         else {
-            tracing::warn!(
-                "Skipping block details checkpoint for slot {}: block time is unknown",
-                input.slot
-            );
             return Ok(());
         };
         if let Err(err) = self
@@ -213,9 +211,7 @@ impl Processor for MetromBlockDetailsProcessor {
             .update_checkpointing(self.chain_id, input.slot, block_time)
             .await
         {
-            tracing::error!(
-                "Fatal error while updating checkpoint, cancelling pipeline: {err:?}"
-            );
+            tracing::error!("Fatal error while updating checkpoint, cancelling pipeline: {err:?}");
             self.cancel.cancel();
             return Err(Error::Custom(err.to_string()));
         }

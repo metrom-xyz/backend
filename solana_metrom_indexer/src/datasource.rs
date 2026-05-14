@@ -316,6 +316,11 @@ async fn process_chunked_forward(
             );
         }
 
+        if chunk.is_empty() {
+            cursor = chunk_end.saturating_add(1);
+            continue;
+        }
+
         let mut fetched = fetch_transactions_concurrent(rpc, tx_cfg, chunk, cancel).await;
         fetched.sort_by_key(|(slot, _, _)| *slot);
 
@@ -330,21 +335,19 @@ async fn process_chunked_forward(
             }
         }
 
-        let chunk_block_time = match chunk.last().and_then(|s| s.block_time) {
-            Some(bt) => Some(bt),
-            None => rpc.get_block_time(chunk_end).await.ok(),
-        };
-        let watermark = Update::BlockDetails(BlockDetails {
-            slot: chunk_end,
-            block_hash: None,
-            previous_block_hash: None,
-            rewards: None,
-            num_reward_partitions: None,
-            block_time: chunk_block_time,
-            block_height: None,
-        });
-        if sender.send((watermark, id.clone())).await.is_err() {
-            return Ok(last_seen);
+        if let Some(chunk_block_time) = chunk.last().and_then(|s| s.block_time) {
+            let watermark = Update::BlockDetails(BlockDetails {
+                slot: chunk_end,
+                block_hash: None,
+                previous_block_hash: None,
+                rewards: None,
+                num_reward_partitions: None,
+                block_time: Some(chunk_block_time),
+                block_height: None,
+            });
+            if sender.send((watermark, id.clone())).await.is_err() {
+                return Ok(last_seen);
+            }
         }
 
         if let Some(last) = chunk.last() {
