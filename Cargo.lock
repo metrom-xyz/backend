@@ -6915,7 +6915,6 @@ dependencies = [
  "carbon-log-metrics",
  "carbon-metrom-decoder",
  "chrono",
- "clap",
  "deadpool-postgres",
  "futures",
  "metrom-chain-adapter-client",
