@@ -67,8 +67,7 @@ impl MetromInstructionProcessor {
             .transaction_metadata
             .block_time
             .and_then(|t| DateTime::from_timestamp(t, 0))
-            .map(|dt| dt.naive_utc())
-            .unwrap_or_else(|| chrono::Utc::now().naive_utc());
+            .map(|dt| dt.naive_utc());
 
         let mut batch_db = self.db.begin_indexing().await?;
 
@@ -110,14 +109,20 @@ impl MetromInstructionProcessor {
                 _ => {}
             }
 
-            batch_db
-                .update_checkpointing(self.chain_id, slot, block_time)
-                .await
-                .with_context(|| {
-                    format!(
-                        "Could not update checkpoint with slot {slot} and timestamp {block_time}",
-                    )
-                })?;
+            if let Some(block_time) = block_time {
+                batch_db
+                    .update_checkpointing(self.chain_id, slot, block_time)
+                    .await
+                    .with_context(|| {
+                        format!(
+                            "Could not update checkpoint with slot {slot} and timestamp {block_time}",
+                        )
+                    })?;
+            } else {
+                tracing::warn!(
+                    "Skipping checkpoint update for slot {slot}: block time is unknown"
+                );
+            }
 
             anyhow::Ok(())
         }
@@ -192,11 +197,17 @@ impl Processor for MetromBlockDetailsProcessor {
             );
             return Ok(());
         }
-        let block_time = input
+        let Some(block_time) = input
             .block_time
             .and_then(|t| DateTime::from_timestamp(t, 0))
             .map(|dt| dt.naive_utc())
-            .unwrap_or_else(|| chrono::Utc::now().naive_utc());
+        else {
+            tracing::warn!(
+                "Skipping block details checkpoint for slot {}: block time is unknown",
+                input.slot
+            );
+            return Ok(());
+        };
         if let Err(err) = self
             .db
             .update_checkpointing(self.chain_id, input.slot, block_time)
