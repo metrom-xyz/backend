@@ -185,6 +185,13 @@ impl Processor for MetromBlockDetailsProcessor {
         input: Self::InputType,
         _: Arc<MetricsCollection>,
     ) -> CarbonResult<()> {
+        if self.cancel.is_cancelled() {
+            tracing::warn!(
+                "Skipping block details checkpoint for slot {}: pipeline is cancelled",
+                input.slot
+            );
+            return Ok(());
+        }
         let block_time = input
             .block_time
             .and_then(|t| DateTime::from_timestamp(t, 0))

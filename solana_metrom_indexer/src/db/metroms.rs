@@ -16,6 +16,7 @@ impl BatchDb {
             .await
             .context("Could not insert transaction entity in the database")?;
 
+        let fee: i32 = fee.try_into().context("Fee overflows i32")?;
         self.0
             .execute(
                 "INSERT INTO metroms(chain_id, \"address\", transaction_hash, fee)
