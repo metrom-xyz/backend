@@ -1,4 +1,5 @@
 use carbon_core::transaction::TransactionMetadata;
+use chrono::DateTime;
 
 use crate::utils::native_u64_to_wrapped_u64;
 
@@ -29,7 +30,9 @@ impl BatchDb {
                     &chain_id,
                     &transaction.signature.as_ref(),
                     &native_u64_to_wrapped_u64(transaction.slot)?,
-                    &transaction.block_time.unwrap(),
+                    &DateTime::from_timestamp(transaction.block_time.unwrap(), 0)
+                        .unwrap()
+                        .naive_utc(),
                     &transaction.fee_payer.as_ref(),
                 ],
             )
