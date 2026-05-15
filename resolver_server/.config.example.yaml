@@ -7,10 +7,13 @@ api:
 pricing:
   cache_duration_seconds: 30
   minimum_base_token_usd_liquidity: 10
+  enable_dex_fallback: true
 chains:
   17000:
     rpc_url: http://foo.bar
     multicall3_address: 0x0000000000000000000000000000000000000001
+    defillama_id: ethereum
+    coingecko_id: ethereum
     amms:
       test-integral:
         subgraph_url: http://foo.bar

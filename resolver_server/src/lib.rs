@@ -74,6 +74,7 @@ pub async fn start() {
 
     let mut base_token_coingecko_ids = HashSet::new();
     let mut defillama_chain_ids: ByChainTypeAndId<String> = HashMap::new();
+    let mut coingecko_platform_ids: ByChainTypeAndId<String> = HashMap::new();
     let mut call_context: ByChainTypeAndId<ChainCallContext> = HashMap::new();
     for (chain_type, chains) in config.chains {
         for (chain_id, chain_config) in chains.configs {
@@ -84,6 +85,13 @@ pub async fn start() {
                     .entry(chain_type)
                     .or_default()
                     .insert(chain_id, defillama_id);
+            }
+
+            if let Some(coingecko_id) = chain_config.coingecko_id {
+                coingecko_platform_ids
+                    .entry(chain_type)
+                    .or_default()
+                    .insert(chain_id, coingecko_id);
             }
 
             let mut data_sources_builder = DataSourcesRegistry::builder();
@@ -162,6 +170,7 @@ pub async fn start() {
                 prices_cache_ttl,
                 chain_config.base_tokens,
                 data_sources.clone(),
+                chain_config.pricing.enable_dex_fallback.unwrap_or(false),
             );
 
             let liquity_v2_resolver = LiquityV2Resolver::new(
@@ -242,8 +251,12 @@ pub async fn start() {
         }
     }
 
-    let coingecko_resolver =
-        CoingeckoResolver::new(prices_cache_ttl, base_token_coingecko_ids, coingecko_client);
+    let coingecko_resolver = CoingeckoResolver::new(
+        prices_cache_ttl,
+        base_token_coingecko_ids,
+        coingecko_platform_ids,
+        coingecko_client,
+    );
     let defillama_resolver =
         DefiLlamaResolver::new(prices_cache_ttl, defillama_client, defillama_chain_ids);
 

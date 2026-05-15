@@ -28,6 +28,7 @@ pub struct ApiConfig {
 #[derive(Deserialize)]
 pub struct PricingConfig {
     pub minimum_base_token_usd_liquidity: f64,
+    pub enable_dex_fallback: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +60,7 @@ pub struct DataSourcesConfig {
 #[derive(Deserialize)]
 pub struct ChainConfig {
     pub defillama_id: Option<String>,
+    pub coingecko_id: Option<String>,
     pub pricing: PricingConfig,
     pub data_sources: DataSourcesConfig,
     pub base_tokens: HashMap<Address, String>,

@@ -9,6 +9,7 @@ use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use serde::Deserialize;
 
 use crate::clients::RetryableReqwestClient;
+use crate::types::address::Address;
 
 use super::get_retryable_http_client;
 
@@ -69,5 +70,38 @@ impl CoingeckoClient {
             ids.into_iter().collect::<Vec<String>>().join(",")
         ))
         .await
+    }
+
+    pub async fn fetch_token_prices_by_contract(
+        &self,
+        platform_id: &str,
+        addresses: HashSet<Address>,
+    ) -> anyhow::Result<HashMap<Address, f64>> {
+        if addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        let csv = addresses
+            .into_iter()
+            .map(|a| a.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+
+        let raw = self
+            .fetch_prices_inner(format!(
+                "{}/simple/token_price/{}?vs_currencies=usd&contract_addresses={}",
+                self.base_url, platform_id, csv
+            ))
+            .await?;
+
+        let mut out = HashMap::with_capacity(raw.len());
+        for (key, price) in raw {
+            let address: Address = key
+                .parse()
+                .with_context(|| format!("Could not parse Coingecko token address key {key}"))?;
+            out.insert(address, price);
+        }
+
+        Ok(out)
     }
 }
