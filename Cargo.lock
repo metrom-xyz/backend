@@ -6892,6 +6892,7 @@ dependencies = [
  "metrom-commons",
  "metrom-data-sources",
  "metrom-resolver-commons",
+ "mockall 0.13.1",
  "moka",
  "reqwest-middleware 0.5.1",
  "serde",

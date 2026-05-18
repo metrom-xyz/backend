@@ -16,6 +16,7 @@ use metrom_commons::{
     },
 };
 use metrom_resolver_commons::{OdysseyStrategyAsset, ResolveAmmPoolsQuery, ResolveTokensQuery};
+use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use thiserror::Error;
 
@@ -176,22 +177,6 @@ impl ResolverClient {
             token_addresses,
             Some(ResolveTokensQuery {
                 with_usd_prices: Some(true),
-                with_usd_total_supply: Some(false),
-            }),
-        )
-        .await
-    }
-
-    pub async fn resolve_priced_tokens_with_total_supply(
-        &self,
-        token_addresses: ByChainTypeAndId<HashSet<Address>>,
-    ) -> Result<ByChainTypeAndId<HashMap<Address, PricedTokenWithTotalSupply>>, ResolveError> {
-        self.resolve_multiple(
-            "tokens",
-            token_addresses,
-            Some(ResolveTokensQuery {
-                with_usd_prices: Some(false),
-                with_usd_total_supply: Some(true),
             }),
         )
         .await
@@ -228,7 +213,6 @@ impl ResolverClient {
             vec![token_address],
             Some(ResolveTokensQuery {
                 with_usd_prices: Some(true),
-                with_usd_total_supply: Some(false),
             }),
         )
         .await?
@@ -236,25 +220,30 @@ impl ResolverClient {
         .ok_or(ResolveError::Missing)
     }
 
-    pub async fn resolve_priced_token_with_total_supply(
+    pub async fn resolve_fungible_asset(
         &self,
         chain_type: ChainType,
         chain_id: i32,
-        token_address: Address,
+        address: Address,
     ) -> Result<PricedTokenWithTotalSupply, ResolveError> {
-        self.resolve_single::<_, HashMap<Address, PricedTokenWithTotalSupply>, _>(
-            "tokens",
-            chain_type,
-            chain_id,
-            vec![token_address],
-            Some(ResolveTokensQuery {
-                with_usd_prices: Some(false),
-                with_usd_total_supply: Some(true),
-            }),
-        )
-        .await?
-        .remove(&token_address)
-        .ok_or(ResolveError::Missing)
+        let response = self
+            .client
+            .get(format!(
+                "{}/fungible-assets/{}/{}/{}",
+                self.base_url, chain_type, chain_id, address
+            ))
+            .send()
+            .await
+            .map_err(ResolveError::Network)?;
+
+        if response.status() == StatusCode::NOT_FOUND {
+            return Err(ResolveError::Missing);
+        }
+
+        response
+            .json::<PricedTokenWithTotalSupply>()
+            .await
+            .map_err(ResolveError::Deserialize)
     }
 
     pub async fn resolve_amm_pools_without_tvl(

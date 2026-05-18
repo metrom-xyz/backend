@@ -29,4 +29,5 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+mockall.workspace = true
 wiremock = "0.6.5"

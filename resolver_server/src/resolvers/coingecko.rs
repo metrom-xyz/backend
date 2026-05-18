@@ -13,8 +13,10 @@ use moka::future::Cache;
 pub struct CoingeckoResolver {
     base_token_cache: Cache<String, f64>,
     contract_cache: Cache<(ChainType, i32, Address), f64>,
+    onchain_cache: Cache<(ChainType, i32, Address), f64>,
     coingecko_ids: HashSet<String>,
     platform_ids: ByChainTypeAndId<String>,
+    geckoterminal_ids: ByChainTypeAndId<String>,
     coingecko_client: CoingeckoClient,
 }
 
@@ -23,6 +25,7 @@ impl CoingeckoResolver {
         cache_ttl: Duration,
         coingecko_ids: HashSet<String>,
         platform_ids: ByChainTypeAndId<String>,
+        geckoterminal_ids: ByChainTypeAndId<String>,
         coingecko_client: CoingeckoClient,
     ) -> Self {
         Self {
@@ -34,8 +37,13 @@ impl CoingeckoResolver {
                 .max_capacity(10000)
                 .time_to_live(cache_ttl)
                 .build(),
+            onchain_cache: Cache::builder()
+                .max_capacity(10000)
+                .time_to_live(cache_ttl)
+                .build(),
             coingecko_ids,
             platform_ids,
+            geckoterminal_ids,
             coingecko_client,
         }
     }
@@ -94,8 +102,10 @@ impl CoingeckoResolver {
 
         let mut unresolved = HashSet::new();
         for address in addresses {
-            if let Some(cached_price) =
-                self.contract_cache.get(&(chain_type, chain_id, address)).await
+            if let Some(cached_price) = self
+                .contract_cache
+                .get(&(chain_type, chain_id, address))
+                .await
             {
                 resolved.insert(address, cached_price);
             } else {
@@ -115,6 +125,60 @@ impl CoingeckoResolver {
 
         for (address, price) in prices {
             self.contract_cache
+                .insert((chain_type, chain_id, address), price)
+                .await;
+            resolved.insert(address, price);
+        }
+
+        Ok(resolved)
+    }
+
+    pub async fn resolve_token_prices_onchain(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        addresses: HashSet<Address>,
+    ) -> anyhow::Result<HashMap<Address, f64>> {
+        let mut resolved = HashMap::new();
+
+        if addresses.is_empty() {
+            return Ok(resolved);
+        }
+
+        let network = match self
+            .geckoterminal_ids
+            .get(&chain_type)
+            .and_then(|by_id| by_id.get(&chain_id))
+        {
+            Some(id) => id,
+            None => return Ok(resolved),
+        };
+
+        let mut unresolved = HashSet::new();
+        for address in addresses {
+            if let Some(cached_price) = self
+                .onchain_cache
+                .get(&(chain_type, chain_id, address))
+                .await
+            {
+                resolved.insert(address, cached_price);
+            } else {
+                unresolved.insert(address);
+            }
+        }
+
+        if unresolved.is_empty() {
+            return Ok(resolved);
+        }
+
+        let prices = self
+            .coingecko_client
+            .fetch_token_prices_onchain(network, unresolved)
+            .await
+            .context("Could not fetch token prices by address from Coingecko on-chain")?;
+
+        for (address, price) in prices {
+            self.onchain_cache
                 .insert((chain_type, chain_id, address), price)
                 .await;
             resolved.insert(address, price);

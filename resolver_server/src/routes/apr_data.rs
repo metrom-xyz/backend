@@ -36,6 +36,7 @@ pub async fn resolve(
                         &chain_call_context.resolvers.tokens,
                         &call_context.coingecko_resolver,
                         &call_context.defillama_resolver,
+                        &call_context.covalent_resolver,
                         &chain_call_context.resolvers.prices,
                         &chain_call_context.resolvers.amm,
                         &chain_call_context.resolvers.liquity_v2,

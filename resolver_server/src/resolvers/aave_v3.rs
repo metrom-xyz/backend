@@ -16,7 +16,8 @@ use reqwest_middleware::reqwest::StatusCode;
 use metrom_commons::http::ApiError;
 
 use crate::resolvers::{
-    coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
+    coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
+    prices::PricesResolver,
 };
 
 pub struct AaveV3Resolver {
@@ -51,6 +52,7 @@ impl AaveV3Resolver {
         brands_and_markets: HashMap<String, HashMap<Address, HashSet<Address>>>,
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
+        covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
     ) -> Result<HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>, ApiError>
     {
@@ -138,7 +140,12 @@ impl AaveV3Resolver {
         }
 
         let resolved_prices = prices_resolver
-            .resolve(collateral_addresses, coingecko_resolver, defillama_resolver)
+            .resolve(
+                collateral_addresses,
+                coingecko_resolver,
+                defillama_resolver,
+                covalent_resolver,
+            )
             .await?;
 
         for (brand, markets) in partially_resolved {
@@ -209,6 +216,7 @@ impl AaveV3Resolver {
         selector: HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>>,
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
+        covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
     ) -> Result<
         HashMap<String, HashMap<Address, HashMap<AaveV3UsdNetSupplySelector, f64>>>,
@@ -313,7 +321,12 @@ impl AaveV3Resolver {
         }
 
         let resolved_prices = prices_resolver
-            .resolve(collateral_addresses, coingecko_resolver, defillama_resolver)
+            .resolve(
+                collateral_addresses,
+                coingecko_resolver,
+                defillama_resolver,
+                covalent_resolver,
+            )
             .await?;
 
         for (brand, markets) in partially_resolved {

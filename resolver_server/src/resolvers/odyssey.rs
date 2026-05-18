@@ -19,7 +19,8 @@ use reqwest_middleware::reqwest::StatusCode;
 use metrom_commons::http::ApiError;
 
 use crate::resolvers::{
-    coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
+    coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
+    prices::PricesResolver,
 };
 
 pub struct OdysseyResolver {
@@ -49,6 +50,7 @@ impl OdysseyResolver {
         strategy_assets: HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>>,
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
+        covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
     ) -> Result<
         HashMap<String, HashMap<SerdeNativeI32, HashMap<Address, OdysseyStrategyAsset>>>,
@@ -138,7 +140,12 @@ impl OdysseyResolver {
         }
 
         let resolved_prices = prices_resolver
-            .resolve(asset_addresses, coingecko_resolver, defillama_resolver)
+            .resolve(
+                asset_addresses,
+                coingecko_resolver,
+                defillama_resolver,
+                covalent_resolver,
+            )
             .await?;
 
         for (brand, strategies) in partially_resolved {

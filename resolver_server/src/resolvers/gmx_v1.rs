@@ -16,7 +16,8 @@ use reqwest_middleware::reqwest::StatusCode;
 use metrom_commons::http::ApiError;
 
 use crate::resolvers::{
-    coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
+    coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
+    prices::PricesResolver,
 };
 
 pub struct GmxV1Resolver {
@@ -46,6 +47,7 @@ impl GmxV1Resolver {
         brands_and_collaterals: HashMap<String, HashSet<Address>>,
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
+        covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
     ) -> Result<HashMap<String, HashMap<Address, GmxV1Collateral>>, ApiError> {
         let mut resolved = HashMap::new();
@@ -117,6 +119,7 @@ impl GmxV1Resolver {
                 ),
                 coingecko_resolver,
                 defillama_resolver,
+                covalent_resolver,
             )
             .await?;
 

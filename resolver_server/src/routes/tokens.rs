@@ -14,7 +14,7 @@ use metrom_commons::{
     http::ApiError,
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType},
 };
-use metrom_resolver_commons::{PricedToken, PricedTokenWithTotalSupply, ResolveTokensQuery};
+use metrom_resolver_commons::{PricedToken, ResolveTokensQuery};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 
@@ -25,7 +25,6 @@ use crate::types::CallContext;
 enum ResolvedTokens {
     Simple(HashMap<Address, Token>),
     Priced(HashMap<Address, PricedToken>),
-    PricedWithTvl(HashMap<Address, PricedTokenWithTotalSupply>),
 }
 
 pub async fn resolve(
@@ -35,6 +34,7 @@ pub async fn resolve(
 ) -> Result<impl IntoResponse, ApiError> {
     let coingecko_resolver = &call_context.coingecko_resolver;
     let defillama_resolver = &call_context.defillama_resolver;
+    let covalent_resolver = &call_context.covalent_resolver;
 
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
@@ -67,23 +67,7 @@ pub async fn resolve(
                                     &chain_call_context.chain_adapter_client,
                                     coingecko_resolver,
                                     defillama_resolver,
-                                    &chain_call_context.resolvers.prices,
-                                )
-                                .await?,
-                        )
-                    } else if query
-                        .with_usd_total_supply
-                        .is_some_and(|with_usd_tvls| with_usd_tvls)
-                    {
-                        ResolvedTokens::PricedWithTvl(
-                            chain_call_context
-                                .resolvers
-                                .tokens
-                                .resolve_priced_with_usd_total_supply(
-                                    addresses,
-                                    &chain_call_context.chain_adapter_client,
-                                    coingecko_resolver,
-                                    defillama_resolver,
+                                    covalent_resolver,
                                     &chain_call_context.resolvers.prices,
                                 )
                                 .await?,

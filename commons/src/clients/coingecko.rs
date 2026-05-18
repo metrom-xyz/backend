@@ -21,6 +21,21 @@ struct TokenPriceResponse {
     usd: f64,
 }
 
+#[derive(Deserialize)]
+struct OnchainTokenPriceResponse {
+    data: OnchainTokenPriceData,
+}
+
+#[derive(Deserialize)]
+struct OnchainTokenPriceData {
+    attributes: OnchainTokenPriceAttributes,
+}
+
+#[derive(Deserialize)]
+struct OnchainTokenPriceAttributes {
+    token_prices: HashMap<String, Option<String>>,
+}
+
 pub struct CoingeckoClient {
     base_url: String,
     api_key: String,
@@ -103,5 +118,101 @@ impl CoingeckoClient {
         }
 
         Ok(out)
+    }
+
+    pub async fn fetch_token_prices_onchain(
+        &self,
+        network: &str,
+        addresses: HashSet<Address>,
+    ) -> anyhow::Result<HashMap<Address, f64>> {
+        if addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        self.rate_limiter.until_ready().await;
+
+        let csv = addresses
+            .into_iter()
+            .map(|a| a.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+
+        let url = format!(
+            "{}/onchain/simple/networks/{}/token_price/{}",
+            self.base_url, network, csv,
+        );
+
+        let raw = self
+            .client
+            .get(&url)
+            .header("x-cg-pro-api-key", self.api_key.clone())
+            .send()
+            .await
+            .with_context(|| format!("Could not GET Coingecko on-chain endpoint {url}"))?;
+        let status = raw.status();
+        let body = raw
+            .text()
+            .await
+            .with_context(|| format!("Could not read Coingecko on-chain response body for {url}"))?;
+        let response: OnchainTokenPriceResponse = serde_json::from_str(&body)
+            .with_context(|| {
+                format!(
+                    "Could not deserialize Coingecko on-chain response (status {status}, url {url}): body = {}",
+                    crate::clients::truncate_for_log(&body, 2048)
+                )
+            })?;
+
+        let mut out = HashMap::with_capacity(response.data.attributes.token_prices.len());
+        for (key, price) in response.data.attributes.token_prices {
+            let Some(price_str) = price else { continue };
+            let address: Address = key
+                .parse()
+                .with_context(|| format!("Could not parse Coingecko on-chain address key {key}"))?;
+            let price: f64 = price_str
+                .parse()
+                .with_context(|| format!("Could not parse Coingecko on-chain price {price_str}"))?;
+            out.insert(address, price);
+        }
+
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    // Live opt-in test against real Coingecko on-chain API.
+    // Run with: COINGECKO_API_KEY=<key> cargo test -p metrom-commons --lib live_ -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn live_fetch_token_price_onchain_on_base_and_megaeth() {
+        let api_key = match std::env::var("COINGECKO_API_KEY") {
+            Ok(key) => key,
+            Err(_) => {
+                println!("COINGECKO_API_KEY not set; skipping live test");
+                return;
+            }
+        };
+
+        let client = CoingeckoClient::new(api_key).unwrap();
+        let asset: Address = "0xc338D75F175EA57777Ddc3b933bBFa0C1344ad24"
+            .parse()
+            .unwrap();
+
+        let mut input = HashSet::new();
+        input.insert(asset);
+
+        for network in &["base", "megaeth"] {
+            match client.fetch_token_prices_onchain(network, input.clone()).await {
+                Ok(prices) => println!("{network}: {prices:?}"),
+                Err(err) => {
+                    println!("{network}: ERROR");
+                    for (i, cause) in err.chain().enumerate() {
+                        println!("  [{i}] {cause}");
+                    }
+                }
+            }
+        }
     }
 }

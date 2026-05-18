@@ -8,9 +8,11 @@ use serde::Deserialize;
 
 use crate::resolvers::{
     aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
-    apr_data::AprDataResolver, coingecko::CoingeckoResolver, defillama::DefiLlamaResolver,
-    erc4626::Erc4626Resolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver,
-    odyssey::OdysseyResolver, prices::PricesResolver, tokens::TokensResolver,
+    apr_data::AprDataResolver, coingecko::CoingeckoResolver, covalent::CovalentResolver,
+    defillama::DefiLlamaResolver, erc4626::Erc4626Resolver,
+    fungible_assets::FungibleAssetsResolver, gmx_v1::GmxV1Resolver,
+    liquity_v2::LiquityV2Resolver, odyssey::OdysseyResolver, prices::PricesResolver,
+    tokens::TokensResolver,
 };
 
 #[derive(Deserialize)]
@@ -43,6 +45,7 @@ pub struct CachingConfig {
     pub token_usd_price_and_total_supply_cache_ttl: u64,
     pub odyssey_strategy_assets_cache_ttl: u64,
     pub erc4626_vaults_cache_ttl: u64,
+    pub fungible_asset_support_cache_ttl: u64,
 }
 
 #[derive(Deserialize)]
@@ -61,6 +64,8 @@ pub struct DataSourcesConfig {
 pub struct ChainConfig {
     pub defillama_id: Option<String>,
     pub coingecko_id: Option<String>,
+    pub geckoterminal_id: Option<String>,
+    pub covalent_id: Option<String>,
     pub pricing: PricingConfig,
     pub data_sources: DataSourcesConfig,
     pub base_tokens: HashMap<Address, String>,
@@ -78,6 +83,7 @@ pub struct Config {
     pub api: ApiConfig,
     pub caching: CachingConfig,
     pub coingecko_api_key: String,
+    pub covalent_api_key: String,
     pub chains: HashMap<ChainType, ChainTypeConfig>,
 }
 
@@ -92,6 +98,7 @@ pub struct Resolvers {
     pub odyssey: OdysseyResolver,
     pub apr_data: AprDataResolver,
     pub erc4626: Erc4626Resolver,
+    pub fungible_assets: Option<FungibleAssetsResolver>,
 }
 
 pub struct ChainCallContext {
@@ -102,6 +109,7 @@ pub struct ChainCallContext {
 pub struct CallContext {
     pub coingecko_resolver: CoingeckoResolver,
     pub defillama_resolver: DefiLlamaResolver,
+    pub covalent_resolver: CovalentResolver,
     chain_contexts: ByChainTypeAndId<ChainCallContext>,
 }
 
@@ -109,11 +117,13 @@ impl CallContext {
     pub fn new(
         coingecko_resolver: CoingeckoResolver,
         defillama_resolver: DefiLlamaResolver,
+        covalent_resolver: CovalentResolver,
         chain_contexts: ByChainTypeAndId<ChainCallContext>,
     ) -> Self {
         Self {
             coingecko_resolver,
             defillama_resolver,
+            covalent_resolver,
             chain_contexts,
         }
     }

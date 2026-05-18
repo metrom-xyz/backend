@@ -16,7 +16,8 @@ use reqwest_middleware::reqwest::StatusCode;
 use metrom_commons::http::ApiError;
 
 use crate::resolvers::{
-    coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
+    coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
+    prices::PricesResolver,
 };
 
 // TODO: to improve caching here we could store the full list of collateral addresses
@@ -53,6 +54,7 @@ impl LiquityV2Resolver {
         brands_and_collaterals: HashMap<String, HashSet<Address>>,
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
+        covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
     ) -> Result<HashMap<String, HashMap<Address, LiquityV2Collateral>>, ApiError> {
         let mut resolved = HashMap::new();
@@ -127,6 +129,7 @@ impl LiquityV2Resolver {
                 ),
                 coingecko_resolver,
                 defillama_resolver,
+                covalent_resolver,
             )
             .await?;
 

@@ -14,6 +14,8 @@ chains:
     multicall3_address: 0x0000000000000000000000000000000000000001
     defillama_id: ethereum
     coingecko_id: ethereum
+    geckoterminal_id: eth
+    covalent_id: eth-mainnet
     amms:
       test-integral:
         subgraph_url: http://foo.bar

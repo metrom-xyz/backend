@@ -24,6 +24,8 @@ pub trait FungibleAssetsDataSource: DataSource {
         asset: Address,
         block_number: i64,
     ) -> anyhow::Result<HashMap<Address, U256>>;
+
+    async fn is_asset_supported(&self, asset: Address) -> anyhow::Result<bool>;
 }
 
 mockall::mock! {
@@ -36,6 +38,8 @@ mockall::mock! {
             asset: Address,
             block_number: i64,
         ) -> anyhow::Result<HashMap<Address, U256>>;
+
+        async fn is_asset_supported(&self, asset: Address) -> anyhow::Result<bool>;
     }
 
     #[async_trait::async_trait]

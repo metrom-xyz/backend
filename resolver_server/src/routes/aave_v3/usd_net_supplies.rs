@@ -48,6 +48,7 @@ pub async fn resolve(
                         filters,
                         &call_context.coingecko_resolver,
                         &call_context.defillama_resolver,
+                        &call_context.covalent_resolver,
                         &chain_resolvers.prices,
                     )
                     .map_ok(move |usd_net_supplies| (chain_type, chain_id, usd_net_supplies)),

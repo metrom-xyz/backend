@@ -11,7 +11,7 @@ use metrom_commons::types::{
     specification::Specification,
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
-use metrom_resolver_client::ResolverClient;
+use metrom_resolver_client::{ResolveError, ResolverClient};
 
 pub async fn validate_amm_pool_liquidity_data(
     chain_type: ChainType,
@@ -111,16 +111,18 @@ pub async fn validate_hold_fungible_asset_target(
             )
         })?;
 
-    resolver_client
-        .resolve_priced_token_with_total_supply(chain_type, chain_id, asset)
+    match resolver_client
+        .resolve_fungible_asset(chain_type, chain_id, asset)
         .await
-        .with_context(|| {
-            format!(
-                "Could not resolve asset {asset} in chain with type {chain_type} and id {chain_id}"
-            )
-        })?;
-
-    Ok(HoldFungibleAssetTarget { asset })
+    {
+        Ok(_) => Ok(HoldFungibleAssetTarget { asset }),
+        Err(ResolveError::Missing) => anyhow::bail!(
+            "Fungible asset {asset} is not supported on chain with type {chain_type} and id {chain_id}"
+        ),
+        Err(cause) => Err(anyhow::Error::new(cause).context(format!(
+            "Could not resolve fungible asset {asset} on chain with type {chain_type} and id {chain_id}"
+        ))),
+    }
 }
 
 pub async fn validate_odyssey_target(

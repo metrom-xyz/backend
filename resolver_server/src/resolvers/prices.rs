@@ -11,7 +11,9 @@ use metrom_data_sources::registry::DataSourcesRegistry;
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
 
-use crate::resolvers::{coingecko::CoingeckoResolver, defillama::DefiLlamaResolver};
+use crate::resolvers::{
+    coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
+};
 
 use super::utils::resolve_priceable_pool_token_prices;
 
@@ -81,6 +83,7 @@ impl PricesResolver {
         addresses: HashSet<Address>,
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
+        covalent_resolver: &CovalentResolver,
     ) -> Result<HashMap<Address, f64>, ApiError> {
         let mut resolved = HashMap::new();
 
@@ -121,7 +124,7 @@ impl PricesResolver {
             return Ok(resolved);
         }
 
-        // try Coingecko by contract address before falling back to DefiLlama
+        // try Coingecko by contract (curated asset platforms) first
         let coingecko_contract_prices = coingecko_resolver
             .resolve_token_prices_by_contract(
                 self.chain_type,
@@ -149,12 +152,40 @@ impl PricesResolver {
             return Ok(resolved);
         }
 
-        // try with defillama now, otherwise fallback on "manual" dex based resolution
+        // try Coingecko on-chain (GeckoTerminal) next
+        let coingecko_onchain_prices = coingecko_resolver
+            .resolve_token_prices_onchain(
+                self.chain_type,
+                self.chain_id,
+                new_unresolved_addresses_v2.clone(),
+            )
+            .await
+            .map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: "Could not resolve token prices on Coingecko on-chain".into(),
+                cause: Some(cause),
+            })?;
+
+        let mut new_unresolved_addresses_v3: HashSet<Address> = HashSet::new();
+        for address in new_unresolved_addresses_v2 {
+            if let Some(usd_price) = coingecko_onchain_prices.get(&address) {
+                resolved.insert(address, *usd_price);
+                self.cache.insert(address, *usd_price).await;
+            } else {
+                new_unresolved_addresses_v3.insert(address);
+            }
+        }
+
+        if new_unresolved_addresses_v3.is_empty() {
+            return Ok(resolved);
+        }
+
+        // try with defillama now, otherwise fallback on Covalent / dex resolution
         let defillama_resolved_prices = defillama_resolver
             .resolve(
                 self.chain_type,
                 self.chain_id,
-                new_unresolved_addresses_v2.clone(),
+                new_unresolved_addresses_v3.clone(),
             )
             .await
             .map_err(|cause| ApiError {
@@ -163,19 +194,47 @@ impl PricesResolver {
                 cause: Some(cause),
             })?;
 
-        let mut new_unresolved_addresses_v3: HashSet<Address> = HashSet::new();
-        for address in new_unresolved_addresses_v2 {
+        let mut new_unresolved_addresses_v4: HashSet<Address> = HashSet::new();
+        for address in new_unresolved_addresses_v3 {
             if let Some(usd_price) = defillama_resolved_prices.get(&address) {
                 resolved.insert(address, *usd_price);
                 self.cache.insert(address, *usd_price).await;
             } else {
-                new_unresolved_addresses_v3.insert(address);
+                new_unresolved_addresses_v4.insert(address);
             }
         }
-        let new_unresolved_addresses_v3: Vec<Address> =
-            new_unresolved_addresses_v3.into_iter().collect();
 
-        if new_unresolved_addresses_v3.is_empty() {
+        if new_unresolved_addresses_v4.is_empty() {
+            return Ok(resolved);
+        }
+
+        // try Covalent prices before falling back to dex
+        let covalent_resolved_prices = covalent_resolver
+            .resolve(
+                self.chain_type,
+                self.chain_id,
+                new_unresolved_addresses_v4.clone(),
+            )
+            .await
+            .map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: "Could not resolve token prices on Covalent".into(),
+                cause: Some(cause),
+            })?;
+
+        let mut new_unresolved_addresses_v5: HashSet<Address> = HashSet::new();
+        for address in new_unresolved_addresses_v4 {
+            if let Some(usd_price) = covalent_resolved_prices.get(&address) {
+                resolved.insert(address, *usd_price);
+                self.cache.insert(address, *usd_price).await;
+            } else {
+                new_unresolved_addresses_v5.insert(address);
+            }
+        }
+        let new_unresolved_addresses_v5: Vec<Address> =
+            new_unresolved_addresses_v5.into_iter().collect();
+
+        if new_unresolved_addresses_v5.is_empty() {
             return Ok(resolved);
         }
 
@@ -184,7 +243,7 @@ impl PricesResolver {
                 status: StatusCode::INTERNAL_SERVER_ERROR,
                 message: format!(
                     "Could not resolve USD prices for {} token(s) on chain with type {} and id {} (dex fallback disabled)",
-                    new_unresolved_addresses_v3.len(),
+                    new_unresolved_addresses_v5.len(),
                     self.chain_type,
                     self.chain_id,
                 ),
@@ -199,7 +258,7 @@ impl PricesResolver {
             .map(|(_, data_source)| {
                 data_source.fetch_priceable_pools_by_tokens(
                     base_token_addresses.clone(),
-                    new_unresolved_addresses_v3.clone(),
+                    new_unresolved_addresses_v5.clone(),
                 )
             })
             .collect();
@@ -220,7 +279,7 @@ impl PricesResolver {
         let resolved_prices =
             resolve_priceable_pool_token_prices(&priceable_pools, None, &base_token_usd_prices);
 
-        for address in new_unresolved_addresses_v3 {
+        for address in new_unresolved_addresses_v5 {
             let usd_price = resolved_prices.get(&address).ok_or_else(|| ApiError {
                 status: StatusCode::INTERNAL_SERVER_ERROR,
                 message: format!(
@@ -239,7 +298,9 @@ impl PricesResolver {
 
 #[cfg(test)]
 mod test {
-    use metrom_commons::clients::{coingecko::CoingeckoClient, defillama::DefiLlamaClient};
+    use metrom_commons::clients::{
+        coingecko::CoingeckoClient, covalent::CovalentPricesClient, defillama::DefiLlamaClient,
+    };
     use metrom_commons::types::ByChainTypeAndId;
     use serde_json::json;
     use wiremock::{
@@ -278,11 +339,20 @@ mod test {
             Duration::from_secs(0),
             base_token_coingecko_ids,
             HashMap::new(),
+            HashMap::new(),
             coingecko_client,
         );
 
         let defillama_resolver =
             DefiLlamaResolver::new(Duration::from_secs(0), defillama_client, HashMap::new());
+
+        let covalent_client = CovalentPricesClient::new_with_base_url(
+            mock_server.uri(),
+            "k".into(),
+        )
+        .unwrap();
+        let covalent_resolver =
+            CovalentResolver::new(Duration::from_secs(0), covalent_client, HashMap::new());
 
         let resolver = PricesResolver::new(
             ChainType::Evm,
@@ -311,6 +381,7 @@ mod test {
                 base_token_addresses,
                 &coingecko_resolver,
                 &defillama_resolver,
+                &covalent_resolver,
             )
             .await
             .unwrap();
@@ -349,14 +420,22 @@ mod test {
         mock_server_uri: String,
         base_tokens: HashMap<Address, String>,
         enable_dex_fallback: bool,
-    ) -> (CoingeckoResolver, DefiLlamaResolver, PricesResolver) {
+    ) -> (
+        CoingeckoResolver,
+        DefiLlamaResolver,
+        CovalentResolver,
+        PricesResolver,
+    ) {
         let coingecko_client =
             CoingeckoClient::new_with_base_url(mock_server_uri.clone(), "k".into()).unwrap();
-        let defillama_client = DefiLlamaClient::new_with_base_url(mock_server_uri).unwrap();
+        let defillama_client = DefiLlamaClient::new_with_base_url(mock_server_uri.clone()).unwrap();
+        let covalent_client =
+            CovalentPricesClient::new_with_base_url(mock_server_uri, "k".into()).unwrap();
         let coingecko_resolver = CoingeckoResolver::new(
             Duration::from_secs(0),
             base_tokens.values().cloned().collect(),
-            platform_ids(ChainType::Evm, 1, "ethereum"),
+            HashMap::new(),
+            platform_ids(ChainType::Evm, 1, "eth"),
             coingecko_client,
         );
         let defillama_resolver = DefiLlamaResolver::new(
@@ -364,6 +443,8 @@ mod test {
             defillama_client,
             defillama_chain_ids(ChainType::Evm, 1, "ethereum"),
         );
+        let covalent_resolver =
+            CovalentResolver::new(Duration::from_secs(0), covalent_client, HashMap::new());
         let resolver = PricesResolver::new(
             ChainType::Evm,
             1,
@@ -372,11 +453,30 @@ mod test {
             Arc::new(DataSourcesRegistry::builder().build()),
             enable_dex_fallback,
         );
-        (coingecko_resolver, defillama_resolver, resolver)
+        (
+            coingecko_resolver,
+            defillama_resolver,
+            covalent_resolver,
+            resolver,
+        )
+    }
+
+    fn coingecko_onchain_token_prices_mock(addr: Address, price: &str) -> serde_json::Value {
+        json!({
+            "data": {
+                "id": "x",
+                "type": "simple_token_price",
+                "attributes": {
+                    "token_prices": {
+                        addr.to_string(): price
+                    }
+                }
+            }
+        })
     }
 
     #[tokio::test]
-    async fn test_coingecko_contract_resolves_non_base_token() {
+    async fn test_coingecko_curated_resolves_non_base_token() {
         let mock_server = wiremock::MockServer::start().await;
 
         let base_addr = Address::random();
@@ -390,25 +490,46 @@ mod test {
             .and(path_regex(r"^/simple/token_price/ethereum$"))
             .and(query_param("vs_currencies", "usd"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                quote_addr.to_string(): { "usd": 7.5 }
+                quote_addr.to_string(): { "usd": 8.0 }
             })))
             .mount(&mock_server)
             .await;
 
-        let (cg, dl, resolver) = build_resolvers(mock_server.uri(), base_tokens, false);
+        let coingecko_client =
+            CoingeckoClient::new_with_base_url(mock_server.uri(), "k".into()).unwrap();
+        let defillama_client = DefiLlamaClient::new_with_base_url(mock_server.uri()).unwrap();
+        let covalent_client =
+            CovalentPricesClient::new_with_base_url(mock_server.uri(), "k".into()).unwrap();
+        let cg = CoingeckoResolver::new(
+            Duration::from_secs(0),
+            base_tokens.values().cloned().collect(),
+            platform_ids(ChainType::Evm, 1, "ethereum"),
+            HashMap::new(),
+            coingecko_client,
+        );
+        let dl =
+            DefiLlamaResolver::new(Duration::from_secs(0), defillama_client, HashMap::new());
+        let cv = CovalentResolver::new(Duration::from_secs(0), covalent_client, HashMap::new());
+        let resolver = PricesResolver::new(
+            ChainType::Evm,
+            1,
+            Duration::from_secs(0),
+            base_tokens,
+            Arc::new(DataSourcesRegistry::builder().build()),
+            false,
+        );
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
-        let mut resolved = resolver.resolve(input, &cg, &dl).await.unwrap();
+        let mut resolved = resolver.resolve(input, &cg, &dl, &cv).await.unwrap();
         assert_eq!(resolved.remove(&base_addr).unwrap(), 1.0);
-        assert_eq!(resolved.remove(&quote_addr).unwrap(), 7.5);
-        assert!(resolved.is_empty());
+        assert_eq!(resolved.remove(&quote_addr).unwrap(), 8.0);
     }
 
     #[tokio::test]
-    async fn test_defillama_resolves_when_coingecko_contract_misses() {
+    async fn test_coingecko_onchain_resolves_non_base_token() {
         let mock_server = wiremock::MockServer::start().await;
 
         let base_addr = Address::random();
@@ -419,8 +540,45 @@ mod test {
         setup_base_token_mock(&mock_server).await;
 
         Mock::given(method("GET"))
-            .and(path_regex(r"^/simple/token_price/ethereum$"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+            .and(path_regex(r"^/onchain/simple/networks/eth/token_price/.+$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                coingecko_onchain_token_prices_mock(quote_addr, "7.5"),
+            ))
+            .mount(&mock_server)
+            .await;
+
+        let (cg, dl, cv, resolver) = build_resolvers(mock_server.uri(), base_tokens, false);
+
+        let mut input = HashSet::new();
+        input.insert(base_addr);
+        input.insert(quote_addr);
+
+        let mut resolved = resolver.resolve(input, &cg, &dl, &cv).await.unwrap();
+        assert_eq!(resolved.remove(&base_addr).unwrap(), 1.0);
+        assert_eq!(resolved.remove(&quote_addr).unwrap(), 7.5);
+        assert!(resolved.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_defillama_resolves_when_coingecko_onchain_misses() {
+        let mock_server = wiremock::MockServer::start().await;
+
+        let base_addr = Address::random();
+        let quote_addr = Address::random();
+        let mut base_tokens = HashMap::new();
+        base_tokens.insert(base_addr, "foo".to_string());
+
+        setup_base_token_mock(&mock_server).await;
+
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/onchain/simple/networks/eth/token_price/.+$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {
+                    "id": "x",
+                    "type": "simple_token_price",
+                    "attributes": { "token_prices": {} }
+                }
+            })))
             .mount(&mock_server)
             .await;
 
@@ -434,13 +592,13 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let (cg, dl, resolver) = build_resolvers(mock_server.uri(), base_tokens, false);
+        let (cg, dl, cv, resolver) = build_resolvers(mock_server.uri(), base_tokens, false);
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
-        let mut resolved = resolver.resolve(input, &cg, &dl).await.unwrap();
+        let mut resolved = resolver.resolve(input, &cg, &dl, &cv).await.unwrap();
         assert_eq!(resolved.remove(&base_addr).unwrap(), 1.0);
         assert_eq!(resolved.remove(&quote_addr).unwrap(), 3.25);
     }
@@ -457,8 +615,14 @@ mod test {
         setup_base_token_mock(&mock_server).await;
 
         Mock::given(method("GET"))
-            .and(path_regex(r"^/simple/token_price/ethereum$"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+            .and(path_regex(r"^/onchain/simple/networks/eth/token_price/.+$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {
+                    "id": "x",
+                    "type": "simple_token_price",
+                    "attributes": { "token_prices": {} }
+                }
+            })))
             .mount(&mock_server)
             .await;
 
@@ -473,17 +637,109 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let (cg, dl, resolver) = build_resolvers(mock_server.uri(), base_tokens, false);
+        let (cg, dl, cv, resolver) = build_resolvers(mock_server.uri(), base_tokens, false);
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
-        let err = resolver.resolve(input, &cg, &dl).await.unwrap_err();
+        let err = resolver.resolve(input, &cg, &dl, &cv).await.unwrap_err();
         assert!(
             err.message.contains("dex fallback disabled"),
             "unexpected error: {}",
             err.message
         );
     }
+
+    #[tokio::test]
+    async fn test_covalent_resolves_when_defillama_misses() {
+        let mock_server = wiremock::MockServer::start().await;
+
+        let base_addr = Address::random();
+        let quote_addr = Address::random();
+        let mut base_tokens = HashMap::new();
+        base_tokens.insert(base_addr, "foo".to_string());
+
+        setup_base_token_mock(&mock_server).await;
+
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/onchain/simple/networks/eth/token_price/.+$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {
+                    "id": "x",
+                    "type": "simple_token_price",
+                    "attributes": { "token_prices": {} }
+                }
+            })))
+            .mount(&mock_server)
+            .await;
+
+        let bogus_addr = Address::random();
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/prices/current/.+$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "coins": {
+                    format!("ethereum:{}", bogus_addr): { "price": 0.0 }
+                }
+            })))
+            .mount(&mock_server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path_regex(
+                r"^/v1/pricing/historical_by_addresses_v2/eth-mainnet/USD/.+/$",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [
+                    {
+                        "contract_address": quote_addr.to_string(),
+                        "items": [{ "price": 9.99 }]
+                    }
+                ],
+                "error": false,
+                "error_message": null
+            })))
+            .mount(&mock_server)
+            .await;
+
+        let coingecko_client =
+            CoingeckoClient::new_with_base_url(mock_server.uri(), "k".into()).unwrap();
+        let defillama_client = DefiLlamaClient::new_with_base_url(mock_server.uri()).unwrap();
+        let covalent_client =
+            CovalentPricesClient::new_with_base_url(mock_server.uri(), "k".into()).unwrap();
+        let cg = CoingeckoResolver::new(
+            Duration::from_secs(0),
+            base_tokens.values().cloned().collect(),
+            HashMap::new(),
+            platform_ids(ChainType::Evm, 1, "eth"),
+            coingecko_client,
+        );
+        let dl = DefiLlamaResolver::new(
+            Duration::from_secs(0),
+            defillama_client,
+            defillama_chain_ids(ChainType::Evm, 1, "ethereum"),
+        );
+        let cv = CovalentResolver::new(
+            Duration::from_secs(0),
+            covalent_client,
+            defillama_chain_ids(ChainType::Evm, 1, "eth-mainnet"),
+        );
+        let resolver = PricesResolver::new(
+            ChainType::Evm,
+            1,
+            Duration::from_secs(0),
+            base_tokens,
+            Arc::new(DataSourcesRegistry::builder().build()),
+            false,
+        );
+
+        let mut input = HashSet::new();
+        input.insert(base_addr);
+        input.insert(quote_addr);
+
+        let mut resolved = resolver.resolve(input, &cg, &dl, &cv).await.unwrap();
+        assert_eq!(resolved.remove(&base_addr).unwrap(), 1.0);
+        assert_eq!(resolved.remove(&quote_addr).unwrap(), 9.99);
+    }
+
 }

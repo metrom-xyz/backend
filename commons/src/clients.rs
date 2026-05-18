@@ -1,4 +1,5 @@
 pub mod coingecko;
+pub mod covalent;
 pub mod defillama;
 
 use std::time::Duration;
@@ -12,6 +13,15 @@ use crate::constants::{
 };
 
 pub type RetryableReqwestClient = reqwest_middleware::ClientWithMiddleware;
+
+pub(crate) fn truncate_for_log(s: &str, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars {
+        s.to_string()
+    } else {
+        let truncated: String = s.chars().take(max_chars).collect();
+        format!("{truncated}…(truncated)")
+    }
+}
 
 pub fn get_retryable_http_client(
     timeout: Duration,

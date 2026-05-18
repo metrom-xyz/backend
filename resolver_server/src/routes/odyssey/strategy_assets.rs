@@ -50,6 +50,7 @@ pub async fn resolve(
                         strategy_assets,
                         &call_context.coingecko_resolver,
                         &call_context.defillama_resolver,
+                        &call_context.covalent_resolver,
                         &chain_resolvers.prices,
                     )
                     .map_ok(move |strategy_assets| (chain_type, chain_id, strategy_assets)),

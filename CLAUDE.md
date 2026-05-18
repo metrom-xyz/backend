@@ -99,3 +99,32 @@ The integrity invariant for any healthy
 `(chain_type, chain_id, campaign_id, asset)` is
 `SUM(assignments.amount) ≤ distributables.amount`. Violations are the residue of
 past underflow bugs.
+
+### Price resolution pipeline (resolver_server)
+
+`PricesResolver::resolve` (`resolver_server/src/resolvers/prices.rs`) cascades
+stages in order; first hit wins, survivors flow to next stage. Each stage is
+per-chain optional via a slug field on `ChainConfig` (`resolver_server/src/types.rs`).
+Stage is a no-op if its slug is missing for the chain.
+
+1. **Coingecko by ID** (`/simple/price?ids=...`) — base tokens only, keyed by
+   per-token CG slug in `chain.base_tokens: Map<Address, String>`. Aggregated
+   CEX+DEX, authoritative for canonical assets.
+2. **Coingecko curated by contract** (`/simple/token_price/{platform}`) —
+   gated on `chain.coingecko_id` (asset-platform slug, e.g. `ethereum`).
+3. **Coingecko on-chain / GeckoTerminal** (`/onchain/simple/networks/{network}/token_price/{addrs}`) —
+   gated on `chain.geckoterminal_id` (e.g. `eth`). DEX-pool-derived spot.
+4. **DefiLlama** — gated on `chain.defillama_id`.
+5. **Covalent** (`/v1/pricing/historical_by_addresses_v2/{slug}/USD/{addrs}/`) —
+   gated on `chain.covalent_id`.
+6. **Dex priceable-pool fallback** — gated on `chain.pricing.enable_dex_fallback`
+   (absent → off). Hard error if still unresolved after all stages.
+
+### Fungible asset support gate
+
+HoldFungibleAsset campaign validation + the FE-facing
+`GET /fungible-assets/{chain_type}/{chain_id}/{address}` route both 404 unless
+`FungibleAssetsDataSource::is_asset_supported(asset)` returns `Ok(true)`.
+Covalent backs this via single-page `token_holders_v2?block-height=latest`
+probe; `FungibleAssetsResolver` caches probe results
+(`chain.caching.fungible_asset_support_cache_ttl`).

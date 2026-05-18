@@ -16,7 +16,7 @@ use axum::{
 };
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
-    clients::{coingecko::CoingeckoClient, defillama::DefiLlamaClient},
+    clients::{coingecko::CoingeckoClient, covalent::CovalentPricesClient, defillama::DefiLlamaClient},
     types::ByChainTypeAndId,
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
@@ -27,9 +27,10 @@ use crate::{
     db::Db,
     resolvers::{
         aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
-        apr_data::AprDataResolver, coingecko::CoingeckoResolver, defillama::DefiLlamaResolver,
-        erc4626::Erc4626Resolver, odyssey::OdysseyResolver, prices::PricesResolver,
-        tokens::TokensResolver,
+        apr_data::AprDataResolver, coingecko::CoingeckoResolver, covalent::CovalentResolver,
+        defillama::DefiLlamaResolver, erc4626::Erc4626Resolver,
+        fungible_assets::FungibleAssetsResolver, odyssey::OdysseyResolver,
+        prices::PricesResolver, tokens::TokensResolver,
     },
     types::{CallContext, ChainCallContext, Config, Resolvers},
 };
@@ -67,14 +68,20 @@ pub async fn start() {
     let odyssey_strategy_assets_cache_ttl =
         Duration::from_secs(config.caching.odyssey_strategy_assets_cache_ttl);
     let erc4626_vaults_cache_ttl = Duration::from_secs(config.caching.erc4626_vaults_cache_ttl);
+    let fungible_asset_support_cache_ttl =
+        Duration::from_secs(config.caching.fungible_asset_support_cache_ttl);
 
     let coingecko_client = CoingeckoClient::new(config.coingecko_api_key)
         .expect("Could not instantiate Coingecko client");
     let defillama_client = DefiLlamaClient::new().expect("Could not instantiate DefiLlama client");
+    let covalent_client = CovalentPricesClient::new(config.covalent_api_key)
+        .expect("Could not instantiate Covalent prices client");
 
     let mut base_token_coingecko_ids = HashSet::new();
     let mut defillama_chain_ids: ByChainTypeAndId<String> = HashMap::new();
     let mut coingecko_platform_ids: ByChainTypeAndId<String> = HashMap::new();
+    let mut geckoterminal_network_ids: ByChainTypeAndId<String> = HashMap::new();
+    let mut covalent_chain_slugs: ByChainTypeAndId<String> = HashMap::new();
     let mut call_context: ByChainTypeAndId<ChainCallContext> = HashMap::new();
     for (chain_type, chains) in config.chains {
         for (chain_id, chain_config) in chains.configs {
@@ -92,6 +99,20 @@ pub async fn start() {
                     .entry(chain_type)
                     .or_default()
                     .insert(chain_id, coingecko_id);
+            }
+
+            if let Some(geckoterminal_id) = chain_config.geckoterminal_id {
+                geckoterminal_network_ids
+                    .entry(chain_type)
+                    .or_default()
+                    .insert(chain_id, geckoterminal_id);
+            }
+
+            if let Some(covalent_id) = chain_config.covalent_id {
+                covalent_chain_slugs
+                    .entry(chain_type)
+                    .or_default()
+                    .insert(chain_id, covalent_id);
             }
 
             let mut data_sources_builder = DataSourcesRegistry::builder();
@@ -221,6 +242,13 @@ pub async fn start() {
             let apr_data_resolver =
                 AprDataResolver::new(chain_type, chain_id, odyssey_strategy_assets_cache_ttl);
 
+            let fungible_assets_resolver = data_sources
+                .fungible_assets
+                .get(&chain_type)
+                .and_then(|by_id| by_id.get(&chain_id))
+                .cloned()
+                .map(|ds| FungibleAssetsResolver::new(ds, fungible_asset_support_cache_ttl));
+
             call_context.entry(chain_type).or_default().insert(
                 chain_id,
                 ChainCallContext {
@@ -245,6 +273,7 @@ pub async fn start() {
                         odyssey: odyssey_resolver,
                         apr_data: apr_data_resolver,
                         erc4626: erc4626_resolver,
+                        fungible_assets: fungible_assets_resolver,
                     },
                 },
             );
@@ -255,14 +284,18 @@ pub async fn start() {
         prices_cache_ttl,
         base_token_coingecko_ids,
         coingecko_platform_ids,
+        geckoterminal_network_ids,
         coingecko_client,
     );
     let defillama_resolver =
         DefiLlamaResolver::new(prices_cache_ttl, defillama_client, defillama_chain_ids);
+    let covalent_resolver =
+        CovalentResolver::new(prices_cache_ttl, covalent_client, covalent_chain_slugs);
 
     let call_context = Arc::new(CallContext::new(
         coingecko_resolver,
         defillama_resolver,
+        covalent_resolver,
         call_context,
     ));
 
@@ -330,6 +363,10 @@ pub async fn start() {
         .route(
             "/odysseys/strategy-assets",
             post(routes::odyssey::strategy_assets::resolve),
+        )
+        .route(
+            "/fungible-assets/{chain_type}/{chain_id}/{address}",
+            get(routes::fungible_assets::resolve),
         )
         .route("/apr-datas", post(routes::apr_data::resolve));
 

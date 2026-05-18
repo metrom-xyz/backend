@@ -28,9 +28,9 @@ use moka::future::Cache;
 
 use crate::resolvers::{
     aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
-    coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, erc4626::Erc4626Resolver,
-    gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver, odyssey::OdysseyResolver,
-    prices::PricesResolver, tokens::TokensResolver,
+    coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
+    erc4626::Erc4626Resolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver,
+    odyssey::OdysseyResolver, prices::PricesResolver, tokens::TokensResolver,
 };
 
 const F64_SECONDS_IN_DAY: f64 = 86_400.0;
@@ -65,6 +65,7 @@ impl AprDataResolver {
         tokens_resolver: &TokensResolver,
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
+        covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
         amm_resolver: &AmmResolver,
         liquity_v2_resolver: &LiquityV2Resolver,
@@ -262,6 +263,7 @@ impl AprDataResolver {
                 chain_adapter_client,
                 coingecko_resolver,
                 defillama_resolver,
+                covalent_resolver,
                 prices_resolver
             ),
             tokens_resolver.resolve_priced_with_usd_total_supply(
@@ -269,6 +271,7 @@ impl AprDataResolver {
                 chain_adapter_client,
                 coingecko_resolver,
                 defillama_resolver,
+                covalent_resolver,
                 prices_resolver
             ),
             amm_resolver.resolve_pools(
@@ -285,12 +288,14 @@ impl AprDataResolver {
                 selectors.liquity_v2_collaterals,
                 coingecko_resolver,
                 defillama_resolver,
+                covalent_resolver,
                 prices_resolver
             ),
             gmx_v1_resolver.resolve_collaterals(
                 selectors.gmx_v1_collaterals,
                 coingecko_resolver,
                 defillama_resolver,
+                covalent_resolver,
                 prices_resolver
             ),
             amm_resolver
@@ -299,18 +304,21 @@ impl AprDataResolver {
                 selectors.aave_v3_collaterals,
                 coingecko_resolver,
                 defillama_resolver,
+                covalent_resolver,
                 prices_resolver
             ),
             aave_v3_resolver.resolve_usd_net_supplies(
                 selectors.aave_v3_usd_net_supplies,
                 coingecko_resolver,
                 defillama_resolver,
+                covalent_resolver,
                 prices_resolver
             ),
             odyssey_resolver.resolve_strategy_assets(
                 selectors.odyssey_strategy_assets,
                 coingecko_resolver,
                 defillama_resolver,
+                covalent_resolver,
                 prices_resolver
             ),
             erc4626_resolver.resolve_vaults(selectors.erc4626_vaults),

@@ -75,6 +75,13 @@ impl CovalentApiClient {
         )
     }
 
+    fn support_probe_url(&self, asset: Address) -> String {
+        format!(
+            "{}/v1/{}/tokens/{}/token_holders_v2/?block-height=latest&page-size=1&page-number=0",
+            self.url, self.chain_id, asset,
+        )
+    }
+
     async fn fetch_holders_page(
         &self,
         asset: Address,
@@ -158,16 +165,117 @@ impl FungibleAssetsDataSource for CovalentApiClient {
 
         Ok(positions)
     }
+
+    async fn is_asset_supported(&self, asset: Address) -> anyhow::Result<bool> {
+        self.rate_limiter.until_ready().await;
+
+        let response: CovalentResponse<CovalentHolderItem> = self
+            .client
+            .get(self.support_probe_url(asset))
+            .bearer_auth(&self.api_key)
+            .send()
+            .await
+            .with_context(|| format!("Could not probe Covalent support for token {asset}"))?
+            .json()
+            .await
+            .with_context(|| {
+                format!("Could not deserialize Covalent support probe response for token {asset}")
+            })?;
+
+        if response.error {
+            return Ok(false);
+        }
+
+        let envelope = match response.data {
+            Some(envelope) => envelope,
+            None => return Ok(false),
+        };
+
+        Ok(!envelope.items.is_empty())
+    }
 }
 
 #[cfg(test)]
 mod test {
+    use serde_json::json;
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
     use super::*;
+
+    fn client(server: &MockServer) -> CovalentApiClient {
+        CovalentApiClient::new(1, server.uri(), "key".into()).unwrap()
+    }
 
     #[test]
     fn test_strip_end_slash_from_url() {
-        let client =
+        let c =
             CovalentApiClient::new(1, "https://api.covalenthq.com/".into(), "key".into()).unwrap();
-        assert_eq!(client.url, "https://api.covalenthq.com");
+        assert_eq!(c.url, "https://api.covalenthq.com");
+    }
+
+    #[tokio::test]
+    async fn test_is_asset_supported_true() {
+        let server = MockServer::start().await;
+        let asset = Address::random();
+
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/v1/1/tokens/.+/token_holders_v2/$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {
+                    "items": [{
+                        "address": asset.to_string(),
+                        "balance": "100"
+                    }],
+                    "pagination": null
+                },
+                "error": false,
+                "error_message": null
+            })))
+            .mount(&server)
+            .await;
+
+        let c = client(&server);
+        assert!(c.is_asset_supported(asset).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn test_is_asset_supported_false_on_error() {
+        let server = MockServer::start().await;
+        let asset = Address::random();
+
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/v1/1/tokens/.+/token_holders_v2/$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": null,
+                "error": true,
+                "error_message": "Token not found"
+            })))
+            .mount(&server)
+            .await;
+
+        let c = client(&server);
+        assert!(!c.is_asset_supported(asset).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn test_is_asset_supported_false_on_empty_items() {
+        let server = MockServer::start().await;
+        let asset = Address::random();
+
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/v1/1/tokens/.+/token_holders_v2/$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "items": [], "pagination": null },
+                "error": false,
+                "error_message": null
+            })))
+            .mount(&server)
+            .await;
+
+        let c = client(&server);
+        assert!(!c.is_asset_supported(asset).await.unwrap());
     }
 }

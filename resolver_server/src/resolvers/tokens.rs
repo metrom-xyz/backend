@@ -15,7 +15,8 @@ use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
 
 use crate::resolvers::{
-    coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
+    coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
+    prices::PricesResolver,
 };
 
 #[derive(Clone)]
@@ -87,6 +88,7 @@ impl TokensResolver {
         chain_adapter_client: &ChainAdapterClient,
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
+        covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
     ) -> Result<HashMap<Address, PricedToken>, ApiError> {
         let mut resolved = HashMap::new();
@@ -100,7 +102,12 @@ impl TokensResolver {
             .await?;
 
         let resolved_prices = prices_resolver
-            .resolve(addresses, coingecko_resolver, defillama_resolver)
+            .resolve(
+                addresses,
+                coingecko_resolver,
+                defillama_resolver,
+                covalent_resolver,
+            )
             .await?;
 
         for (address, usd_price) in resolved_prices {
@@ -133,6 +140,7 @@ impl TokensResolver {
         chain_adapter_client: &ChainAdapterClient,
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
+        covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
     ) -> Result<HashMap<Address, PricedTokenWithTotalSupply>, ApiError> {
         let mut resolved = HashMap::new();
@@ -197,6 +205,7 @@ impl TokensResolver {
                 unresolved_addresses.clone(),
                 coingecko_resolver,
                 defillama_resolver,
+                covalent_resolver,
             )
             .await?;
 

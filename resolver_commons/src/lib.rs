@@ -258,7 +258,6 @@ pub struct ActiveTickAndLiquidityInRange {
 #[serde(rename_all = "camelCase")]
 pub struct ResolveTokensQuery {
     pub with_usd_prices: Option<bool>,
-    pub with_usd_total_supply: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

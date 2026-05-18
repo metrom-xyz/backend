@@ -65,7 +65,7 @@ pub async fn get_fungible_asset_data(
 ) -> Result<Json<GetFungibleAssetDataResponse>, ApiError> {
     let resolved_token = match call_context
         .resolver
-        .resolve_priced_token_with_total_supply(chain_type, chain_id, address)
+        .resolve_fungible_asset(chain_type, chain_id, address)
         .await
     {
         Ok(resolved) => resolved,
@@ -73,7 +73,7 @@ pub async fn get_fungible_asset_data(
             return Err(ApiError {
                 status: StatusCode::NOT_FOUND,
                 message: format!(
-                    "No fungible asset with address {address} found for chain with type {chain_type} and id {chain_id}"
+                    "Unsupported fungible asset {address} on chain with type {chain_type} and id {chain_id}"
                 ),
                 cause: None,
             });
@@ -82,7 +82,7 @@ pub async fn get_fungible_asset_data(
             return Err(ApiError {
                 status: StatusCode::INTERNAL_SERVER_ERROR,
                 message: format!(
-                    "Could not resolve unpriced token with TVL for chain with type {chain_type}, id {chain_id} and address {address}"
+                    "Could not resolve fungible asset for chain with type {chain_type}, id {chain_id} and address {address}"
                 ),
                 cause: None,
             });
