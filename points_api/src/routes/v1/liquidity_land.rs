@@ -1,6 +1,4 @@
-use std::sync::Arc;
-
-use axum::{Json, extract::State};
+use axum::Json;
 use chrono::Utc;
 use metrom_commons::{http::ApiError, types::address::Address};
 use metrom_points_commons::LiquidityLandPosition;
@@ -8,7 +6,7 @@ use reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::types::AppState;
+use crate::types::BrandCtx;
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -27,10 +25,8 @@ pub struct AccountsResponse {
         (status = 200, description = "The accounts that are boosted through Liquidity Land.", body = AccountsResponse)
     )
 )]
-pub async fn get_accounts(
-    State(state): State<Arc<AppState>>,
-) -> Result<Json<AccountsResponse>, ApiError> {
-    let Some(liquidity_land_endpoint) = state.liquidity_land_endpoint.clone() else {
+pub async fn get_accounts(brand: BrandCtx) -> Result<Json<AccountsResponse>, ApiError> {
+    let Some(liquidity_land_endpoint) = brand.config.liquidity_land_endpoint.clone() else {
         return Ok(Json(AccountsResponse { accounts: vec![] }));
     };
 

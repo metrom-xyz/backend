@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 
 use axum::{
     Router,
-    http::{Method, header},
+    http::{Method, StatusCode, header},
     routing::get,
 };
 use tower_http::{
@@ -38,13 +38,15 @@ pub async fn start() {
         .expect("Could not get database connection pool");
 
     let mut api_doc = ApiDoc::openapi();
-    api_doc.info.title = format!("Metrom {} points API", config.brand.name);
+    api_doc.info.title = "Metrom multi-tenant points API".to_string();
 
-    let state = Arc::new(AppState {
-        db,
-        brand: config.brand.slug,
-        liquidity_land_endpoint: config.brand.liquidity_land_endpoint,
-    });
+    let brands = config
+        .brands
+        .into_iter()
+        .map(|(slug, brand)| (slug, Arc::new(brand)))
+        .collect();
+
+    let state = Arc::new(AppState { db, brands });
 
     let v1_router = Router::new()
         .route(
@@ -75,6 +77,7 @@ pub async fn start() {
         .max_age(Duration::from_secs(600));
 
     let app = Router::new()
+        .route("/health", get(|| async { StatusCode::OK }))
         .nest("/api/v1", v1_router)
         .merge(SwaggerUi::new("/swagger-ui").url("/api-doc.json", api_doc))
         .layer(TraceLayer::new_for_http())

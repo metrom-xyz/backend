@@ -12,7 +12,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     db::{Leaderboard, PointsBreakdown},
-    types::AppState,
+    types::{AppState, BrandCtx},
 };
 
 #[derive(Serialize, ToSchema)]
@@ -38,17 +38,18 @@ pub struct UserPointsResponse {
 )]
 pub async fn get_user_points(
     State(state): State<Arc<AppState>>,
+    brand: BrandCtx,
     Path(user): Path<Address>,
 ) -> Result<Json<UserPointsResponse>, ApiError> {
     let breakdown = state
         .db
-        .get_user_distribution_breakdown(state.brand.clone(), user)
+        .get_user_distribution_breakdown(brand.slug.clone(), user)
         .await
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: format!(
                 "Could not get points breakdown for brand {} and user {user}",
-                state.brand
+                brand.slug
             ),
             cause: Some(cause),
         })?;
@@ -88,6 +89,7 @@ pub struct CampaignPointsResponse {
 )]
 pub async fn get_campaign_distributions(
     State(state): State<Arc<AppState>>,
+    brand: BrandCtx,
     Query(query): Query<GetCampaignPointsQuery>,
 ) -> Result<Json<CampaignPointsResponse>, ApiError> {
     let mut ids = vec![];
@@ -101,13 +103,13 @@ pub async fn get_campaign_distributions(
 
     let distributions = state
         .db
-        .get_campaign_distributions(state.brand.clone(), &ids)
+        .get_campaign_distributions(brand.slug.clone(), &ids)
         .await
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: format!(
                 "Could not get distributions list for campaign with ids {ids:?} on brand {}",
-                state.brand
+                brand.slug
             ),
             cause: Some(cause),
         })?;
@@ -141,17 +143,18 @@ pub struct GetLeaderboardQuery {
 )]
 pub async fn get_leaderboard(
     State(state): State<Arc<AppState>>,
+    brand: BrandCtx,
     Query(query): Query<GetLeaderboardQuery>,
 ) -> Result<Json<Leaderboard>, ApiError> {
     let response = state
         .db
-        .get_points_leaderboard(state.brand.clone(), query.page, query.page_size, query.account)
+        .get_points_leaderboard(brand.slug.clone(), query.page, query.page_size, query.account)
         .await
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: format!(
                 "Could not get points leaderboard for brand {} at page {} with size {} and with specific account {:?}",
-                state.brand, query.page, query.page_size, query.account
+                brand.slug, query.page, query.page_size, query.account
             ),
             cause: Some(cause),
         })?;
@@ -185,6 +188,7 @@ pub struct GetDistributionsInRangeQuery {
 )]
 pub async fn get_distributions_in_range(
     State(state): State<Arc<AppState>>,
+    brand: BrandCtx,
     Query(query): Query<GetDistributionsInRangeQuery>,
 ) -> Result<Json<HashMap<Address, f64>>, ApiError> {
     let from = DateTime::from_timestamp(query.from as i64, 0)
@@ -213,13 +217,13 @@ pub async fn get_distributions_in_range(
 
     let response = state
         .db
-        .get_distributions_in_range(state.brand.clone(), from, to, query.chain_id)
+        .get_distributions_in_range(brand.slug.clone(), from, to, query.chain_id)
         .await
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: format!(
                 "Could not get distributed points for brand {} in time range {from} to {to} for chain with id {:?}",
-                state.brand, query.chain_id
+                brand.slug, query.chain_id
             ),
             cause: Some(cause),
         })?;

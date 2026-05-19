@@ -3,3 +3,13 @@ db:
   # ca_certificate_path: /foo/bar
 host: 0.0.0.0
 port: 10000
+# Brand slug = leading subdomain of the incoming Host header
+# (e.g. quill.metrom.xyz → "quill"). Unknown hosts get 404.
+brands:
+  amped:
+  ebisu:
+  odyssey:
+  orki:
+  orki-bold:
+  quill:
+    liquidity_land_endpoint: https://example.com/liquidity-land
