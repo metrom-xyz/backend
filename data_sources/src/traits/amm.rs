@@ -49,12 +49,6 @@ pub trait PriceableAmmDataSource: DataSource {
         ids: Vec<AmmPoolId>,
     ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>>;
 
-    async fn fetch_priceable_pools_by_tokens(
-        &self,
-        base_token_addresses: Vec<Address>,
-        quote_token_addresses: Vec<Address>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>>;
-
     async fn fetch_priceable_pools_containing_tokens(
         &self,
         addresses: Vec<Address>,
@@ -117,12 +111,6 @@ mockall::mock! {
         async fn fetch_priceable_pools_by_ids(
             &self,
             ids: Vec<AmmPoolId>,
-        ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>>;
-
-        async fn fetch_priceable_pools_by_tokens(
-            &self,
-            base_token_addresses: Vec<Address>,
-            quote_token_addresses: Vec<Address>,
         ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>>;
 
         async fn fetch_priceable_pools_containing_tokens(

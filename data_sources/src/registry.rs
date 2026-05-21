@@ -2,10 +2,7 @@ use std::{collections::HashMap, fmt::Display, sync::Arc, sync::LazyLock};
 
 use metrom_commons::{
     db::DbConnectError,
-    types::{
-        ByChainTypeAndId, alm::Alm, amm_pool_id::AmmPoolId,
-        amm_pool_id_algorithm::AmmPoolIdAlgorithm, chain_type::ChainType,
-    },
+    types::{ByChainTypeAndId, alm::Alm, amm_pool_id::AmmPoolId, chain_type::ChainType},
 };
 use serde::Deserialize;
 use thiserror::Error;
@@ -92,7 +89,6 @@ pub enum DataSourceConfig {
 pub struct PriceableDexDataSourceConfig {
     pub supports_get_all_pools_with_tvl: bool,
     pub fee_unit: Option<u32>,
-    pub pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -310,7 +306,6 @@ impl DataSourcesRegistryBuilder {
                             dex,
                             url,
                             config.supports_get_all_pools_with_tvl,
-                            config.pool_id_algorithm,
                             config.fee_unit,
                         )?),
                     );
@@ -334,7 +329,6 @@ impl DataSourcesRegistryBuilder {
                             dex,
                             url,
                             config.supports_get_all_pools_with_tvl,
-                            config.pool_id_algorithm,
                             config.fee_unit,
                         )?),
                     );
@@ -353,7 +347,6 @@ impl DataSourcesRegistryBuilder {
                             dex,
                             url,
                             config.supports_get_all_pools_with_tvl,
-                            config.pool_id_algorithm,
                             config.fee_unit,
                         )?),
                     );
@@ -383,7 +376,6 @@ impl DataSourcesRegistryBuilder {
                             dex,
                             url,
                             config.supports_get_all_pools_with_tvl,
-                            config.pool_id_algorithm,
                             config.fee_unit,
                         )?),
                     );
@@ -402,7 +394,6 @@ impl DataSourcesRegistryBuilder {
                             dex,
                             url,
                             config.supports_get_all_pools_with_tvl,
-                            config.pool_id_algorithm,
                             config.fee_unit,
                         )?),
                     );
@@ -424,7 +415,6 @@ impl DataSourcesRegistryBuilder {
                             dex,
                             url,
                             config.supports_get_all_pools_with_tvl,
-                            config.pool_id_algorithm,
                             config.fee_unit,
                         )?),
                     );
@@ -446,7 +436,6 @@ impl DataSourcesRegistryBuilder {
                             dex,
                             url,
                             config.supports_get_all_pools_with_tvl,
-                            config.pool_id_algorithm,
                             config.fee_unit,
                         )?),
                     );
@@ -600,7 +589,6 @@ impl DataSourcesRegistryBuilder {
                             dex,
                             url,
                             config.supports_get_all_pools_with_tvl,
-                            config.pool_id_algorithm,
                             config.fee_unit,
                         )?),
                     );

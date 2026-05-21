@@ -68,45 +68,6 @@ struct PriceableAmmPairsByAddressesQuery {
     pairs: Vec<SubgraphPriceableAmmPair>,
 }
 
-// priceable pairs by tokens query
-
-#[derive(QueryVariables, Debug)]
-struct PriceableAmmPairsByTokensQueryVariables {
-    page_size: Option<i32>,
-    last_token0_pairs_id: Option<cynic::Id>,
-    last_token1_pairs_id: Option<cynic::Id>,
-    base_token_addresses: Option<Vec<String>>,
-    quote_token_addresses: Option<Vec<String>>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "lithos-amm-subgraph",
-    graphql_type = "Query",
-    variables = "PriceableAmmPairsByTokensQueryVariables"
-)]
-struct PriceableAmmPairsByTokensQuery {
-    #[arguments(
-        first: $page_size,
-        where: {
-            id_gt: $last_token0_pairs_id,
-            token0_in: $base_token_addresses,
-            token1_in: $quote_token_addresses
-        }
-    )]
-    #[cynic(rename = "pairs")]
-    token0_pairs: Vec<SubgraphPriceableAmmPair>,
-    #[arguments(
-        first: $page_size,
-        where: {
-            id_gt: $last_token1_pairs_id,
-            token0_in: $quote_token_addresses,
-            token1_in: $base_token_addresses
-        }
-    )]
-    #[cynic(rename = "pairs")]
-    token1_pairs: Vec<SubgraphPriceableAmmPair>,
-}
 
 // all priceable pairs query structs
 
@@ -234,72 +195,6 @@ impl PriceableAmmDataSource for LithosPriceableSubgraphClient {
 
         Ok(pools)
     }
-
-    async fn fetch_priceable_pools_by_tokens(
-        &self,
-        base_token_addresses: Vec<Address>,
-        quote_token_addresses: Vec<Address>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
-        if base_token_addresses.is_empty() || quote_token_addresses.is_empty() {
-            return Ok(HashMap::new());
-        }
-
-        let mut priceable_pools = HashMap::new();
-        let mut last_token0_pairs_id: cynic::Id = "".into();
-        let mut last_token1_pairs_id: cynic::Id = "".into();
-
-        let base_token_addresses: Vec<String> = base_token_addresses
-            .into_iter()
-            .map(|address| address.encode_hex_with_prefix())
-            .collect();
-        let quote_token_addresses: Vec<String> = quote_token_addresses
-            .iter()
-            .map(|address| address.encode_hex_with_prefix())
-            .collect();
-        loop {
-            let response = self
-                .client
-                .query(PriceableAmmPairsByTokensQuery::build(
-                    PriceableAmmPairsByTokensQueryVariables {
-                        page_size: Some(PAGE_SIZE as i32),
-                        last_token0_pairs_id: Some(last_token0_pairs_id.clone()),
-                        last_token1_pairs_id: Some(last_token1_pairs_id.clone()),
-                        base_token_addresses: Some(base_token_addresses.clone()),
-                        quote_token_addresses: Some(quote_token_addresses.clone()),
-                    },
-                ))
-                .await?;
-
-            if let Some(last) = response.token0_pairs.last() {
-                last_token0_pairs_id = last.id.clone();
-            }
-            if let Some(last) = response.token1_pairs.last() {
-                last_token1_pairs_id = last.id.clone();
-            }
-
-            let should_break =
-                response.token0_pairs.len() < PAGE_SIZE && response.token1_pairs.len() < PAGE_SIZE;
-
-            let mut pools = response.token0_pairs;
-            pools.extend(response.token1_pairs);
-
-            for pool in pools.into_iter() {
-                let address: AmmPoolId =
-                    pool.id.inner().parse().with_context(|| {
-                        format!("Could not parse pool address {}", pool.id.inner())
-                    })?;
-                priceable_pools
-                    .insert(address, convert_priceable_amm_pair(pool, self.dex.clone())?);
-            }
-
-            if should_break {
-                break;
-            }
-        }
-
-        Ok(priceable_pools)
-    }
-
     async fn fetch_priceable_pools_containing_tokens(
         &self,
         addresses: Vec<Address>,

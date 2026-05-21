@@ -74,45 +74,6 @@ struct PriceableAmmPoolsByAddressesQuery {
     pools: Vec<SubgraphPriceableAmmPool>,
 }
 
-// priceable pools by tokens query
-
-#[derive(QueryVariables, Debug)]
-struct PriceableAmmPoolsByTokensQueryVariables {
-    page_size: Option<i32>,
-    last_token0_pools_id: Option<cynic::Id>,
-    last_token1_pools_id: Option<cynic::Id>,
-    base_token_addresses: Option<Vec<String>>,
-    quote_token_addresses: Option<Vec<String>>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "algebra-integral-amm-official-subgraph",
-    graphql_type = "Query",
-    variables = "PriceableAmmPoolsByTokensQueryVariables"
-)]
-struct PriceableAmmPoolsByTokensQuery {
-    #[arguments(
-        first: $page_size,
-        where: {
-            id_gt: $last_token0_pools_id,
-            token0_in: $base_token_addresses,
-            token1_in: $quote_token_addresses
-        }
-    )]
-    #[cynic(rename = "pools")]
-    token0_pools: Vec<SubgraphPriceableAmmPool>,
-    #[arguments(
-        first: $page_size,
-        where: {
-            id_gt: $last_token1_pools_id,
-            token0_in: $quote_token_addresses,
-            token1_in: $base_token_addresses
-        }
-    )]
-    #[cynic(rename = "pools")]
-    token1_pools: Vec<SubgraphPriceableAmmPool>,
-}
 
 // all priceable pools query structs
 
@@ -273,83 +234,6 @@ impl PriceableAmmDataSource for AlgebraIntegralOfficialPriceableSubgraphClient {
 
         Ok(pools)
     }
-
-    async fn fetch_priceable_pools_by_tokens(
-        &self,
-        base_token_addresses: Vec<Address>,
-        quote_token_addresses: Vec<Address>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
-        if base_token_addresses.is_empty() || quote_token_addresses.is_empty() {
-            return Ok(HashMap::new());
-        }
-
-        if let Some(ref pool_id_algorithm) = self.pool_id_algorithm {
-            return self
-                .fetch_priceable_pools_by_ids(
-                    pool_id_algorithm
-                        .amm_pool_ids_by_tokens(base_token_addresses, quote_token_addresses)?,
-                )
-                .await;
-        }
-
-        let mut priceable_pools = HashMap::new();
-        let mut last_token0_pools_id: cynic::Id = "".into();
-        let mut last_token1_pools_id: cynic::Id = "".into();
-
-        let base_token_addresses: Vec<String> = base_token_addresses
-            .into_iter()
-            .map(|address| address.encode_hex_with_prefix())
-            .collect();
-        let quote_token_addresses: Vec<String> = quote_token_addresses
-            .iter()
-            .map(|address| address.encode_hex_with_prefix())
-            .collect();
-        loop {
-            let response = self
-                .client
-                .query(PriceableAmmPoolsByTokensQuery::build(
-                    PriceableAmmPoolsByTokensQueryVariables {
-                        page_size: Some(PAGE_SIZE as i32),
-                        last_token0_pools_id: Some(last_token0_pools_id.clone()),
-                        last_token1_pools_id: Some(last_token1_pools_id.clone()),
-                        base_token_addresses: Some(base_token_addresses.clone()),
-                        quote_token_addresses: Some(quote_token_addresses.clone()),
-                    },
-                ))
-                .await?;
-
-            if let Some(last) = response.token0_pools.last() {
-                last_token0_pools_id = last.id.clone();
-            }
-            if let Some(last) = response.token1_pools.last() {
-                last_token1_pools_id = last.id.clone();
-            }
-
-            let should_break =
-                response.token0_pools.len() < PAGE_SIZE && response.token1_pools.len() < PAGE_SIZE;
-
-            let mut pools = response.token0_pools;
-            pools.extend(response.token1_pools);
-
-            for pool in pools.into_iter() {
-                let address: AmmPoolId =
-                    pool.id.inner().parse().with_context(|| {
-                        format!("Could not parse pool address {}", pool.id.inner())
-                    })?;
-                priceable_pools.insert(
-                    address,
-                    convert_priceable_amm_pool(pool, self.dex.clone(), self.fee_unit)?,
-                );
-            }
-
-            if should_break {
-                break;
-            }
-        }
-
-        Ok(priceable_pools)
-    }
-
     async fn fetch_priceable_pools_containing_tokens(
         &self,
         addresses: Vec<Address>,

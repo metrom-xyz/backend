@@ -189,8 +189,6 @@ pub async fn start() {
                 chain_id,
                 prices_cache_ttl,
                 chain_config.base_tokens,
-                data_sources.clone(),
-                chain_config.pricing.enable_dex_fallback.unwrap_or(false),
             );
 
             let liquity_v2_resolver = LiquityV2Resolver::new(

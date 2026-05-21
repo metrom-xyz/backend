@@ -3,7 +3,6 @@ pub mod processable;
 pub mod ticks;
 
 use chrono::NaiveDateTime;
-use metrom_commons::types::amm_pool_id_algorithm::AmmPoolIdAlgorithm;
 
 use crate::{
     clients::gql::{GqlClient, GqlClientError},
@@ -33,7 +32,6 @@ impl DataSource for UniswapV3OfficialSubgraphClient {
 pub struct UniswapV3OfficialPriceableSubgraphClient {
     dex: String,
     supports_get_all_pools_with_tvl: bool,
-    pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
     fee_unit: Option<u32>,
     client: GqlClient,
 }
@@ -44,13 +42,11 @@ impl UniswapV3OfficialPriceableSubgraphClient {
         dex: String,
         url: String,
         supports_get_all_pools_with_tvl: bool,
-        pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
         fee_unit: Option<u32>,
     ) -> Result<Self, GqlClientError> {
         Ok(Self {
             dex,
             supports_get_all_pools_with_tvl,
-            pool_id_algorithm,
             fee_unit,
             client: GqlClient::new(url)?,
         })

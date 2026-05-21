@@ -23,17 +23,23 @@ pub struct ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        if let Some(cause) = &self.cause {
+        let log_line = if let Some(cause) = &self.cause {
             let mut chained = vec![self.message.clone()];
             for error in cause.chain() {
                 chained.push(format!("{error:?}"));
             }
-            tracing::error!(
-                "Request processing failed: {}",
-                chained.join(" -> ")
-            );
+            chained.join(" -> ")
         } else {
-            tracing::error!("Request processing failed: {}", self.message);
+            self.message.clone()
+        };
+
+        // Server errors are real failures; client errors (404 etc.) are
+        // expected outcomes — distinguish via log level so 404s don't look
+        // like incidents.
+        if self.status.is_server_error() {
+            tracing::error!(status = %self.status, "Request processing failed: {log_line}");
+        } else {
+            tracing::warn!(status = %self.status, "Request rejected: {log_line}");
         }
 
         let message = if self.status.is_server_error() {

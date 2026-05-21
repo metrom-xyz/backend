@@ -30,7 +30,6 @@ pub struct ApiConfig {
 #[derive(Deserialize)]
 pub struct PricingConfig {
     pub minimum_base_token_usd_liquidity: f64,
-    pub enable_dex_fallback: Option<bool>,
 }
 
 #[derive(Deserialize)]

@@ -6,8 +6,7 @@ use std::collections::HashMap;
 use alloy::primitives::U256;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    address::Address, amm_pool_id::AmmPoolId, amm_pool_id_algorithm::AmmPoolIdAlgorithm,
-    positions::ConcentratedAmmPoolLiquidityPositions,
+    address::Address, amm_pool_id::AmmPoolId, positions::ConcentratedAmmPoolLiquidityPositions,
 };
 
 use crate::{
@@ -218,7 +217,6 @@ impl AlgebraIntegralPriceableSubgraphClient {
         dex: String,
         url: String,
         supports_get_all_pools_with_tvl: bool,
-        pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
         fee_unit: Option<u32>,
     ) -> Result<Self, GqlClientError> {
         Ok(match variant {
@@ -227,7 +225,6 @@ impl AlgebraIntegralPriceableSubgraphClient {
                     dex,
                     url,
                     supports_get_all_pools_with_tvl,
-                    pool_id_algorithm,
                     fee_unit,
                 )?)
             }
@@ -236,7 +233,6 @@ impl AlgebraIntegralPriceableSubgraphClient {
                     dex,
                     url,
                     supports_get_all_pools_with_tvl,
-                    pool_id_algorithm,
                     fee_unit,
                 )?)
             }
@@ -272,26 +268,6 @@ impl PriceableAmmDataSource for AlgebraIntegralPriceableSubgraphClient {
             Self::Official(client) => client.fetch_priceable_pools_by_ids(ids).await,
         }
     }
-
-    async fn fetch_priceable_pools_by_tokens(
-        &self,
-        base_token_addresses: Vec<Address>,
-        quote_token_addresses: Vec<Address>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
-        match self {
-            Self::Metrom(client) => {
-                client
-                    .fetch_priceable_pools_by_tokens(base_token_addresses, quote_token_addresses)
-                    .await
-            }
-            Self::Official(client) => {
-                client
-                    .fetch_priceable_pools_by_tokens(base_token_addresses, quote_token_addresses)
-                    .await
-            }
-        }
-    }
-
     async fn fetch_priceable_pools_containing_tokens(
         &self,
         addresses: Vec<Address>,
