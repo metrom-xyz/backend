@@ -21,7 +21,6 @@ use metrom_commons::{
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
 use resolvers::{gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver};
-use tower_http::trace::TraceLayer;
 
 use crate::{
     db::Db,
@@ -373,7 +372,7 @@ pub async fn start() {
     let app = Router::new()
         .nest("/v1/resolvers", v1_resolvers_router)
         .layer(DefaultBodyLimit::max(MAX_BODY_SIZE_BYTES))
-        .layer(TraceLayer::new_for_http())
+        .layer(metrom_commons::http::trace_layer())
         .with_state(call_context);
 
     tracing::info!("Running server");

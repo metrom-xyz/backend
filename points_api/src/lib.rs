@@ -9,10 +9,7 @@ use axum::{
     http::{Method, StatusCode, header},
     routing::get,
 };
-use tower_http::{
-    cors::{Any, CorsLayer},
-    trace::TraceLayer,
-};
+use tower_http::cors::{Any, CorsLayer};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
@@ -80,7 +77,7 @@ pub async fn start() {
         .route("/health", get(|| async { StatusCode::OK }))
         .nest("/api/v1", v1_router)
         .merge(SwaggerUi::new("/swagger-ui").url("/api-doc.json", api_doc))
-        .layer(TraceLayer::new_for_http())
+        .layer(metrom_commons::http::trace_layer())
         .layer(cors)
         .with_state(state);
 

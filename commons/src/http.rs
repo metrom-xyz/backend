@@ -4,6 +4,15 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
+use tower_http::{
+    LatencyUnit,
+    classify::{ServerErrorsAsFailures, SharedClassifier},
+    trace::{
+        DefaultMakeSpan, DefaultOnBodyChunk, DefaultOnEos, DefaultOnFailure, DefaultOnRequest,
+        DefaultOnResponse, TraceLayer,
+    },
+};
+use tracing::Level;
 
 #[derive(Debug)]
 pub struct ApiError {
@@ -40,4 +49,28 @@ impl IntoResponse for ApiError {
 
         (self.status, Json(Body { message })).into_response()
     }
+}
+
+pub type RequestTraceLayer = TraceLayer<
+    SharedClassifier<ServerErrorsAsFailures>,
+    DefaultMakeSpan,
+    DefaultOnRequest,
+    DefaultOnResponse,
+    DefaultOnBodyChunk,
+    DefaultOnEos,
+    DefaultOnFailure,
+>;
+
+/// HTTP trace layer that emits an INFO log per request (method + path) and per
+/// response (status + latency), instead of the tower-http default which only
+/// surfaces failures at ERROR.
+pub fn trace_layer() -> RequestTraceLayer {
+    TraceLayer::new_for_http()
+        .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
+        .on_request(DefaultOnRequest::new().level(Level::INFO))
+        .on_response(
+            DefaultOnResponse::new()
+                .level(Level::INFO)
+                .latency_unit(LatencyUnit::Millis),
+        )
 }

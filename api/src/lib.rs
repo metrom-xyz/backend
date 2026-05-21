@@ -18,7 +18,6 @@ use tokio::task::JoinSet;
 use tower_http::{
     compression::CompressionLayer,
     cors::{Any, CorsLayer},
-    trace::TraceLayer,
 };
 use tracing::{Instrument, error_span};
 use utoipa::OpenApi;
@@ -126,7 +125,7 @@ pub async fn start() {
         .nest("/v2", routes::v2::router())
         .merge(SwaggerUi::new("/swagger-ui").url("/api-doc.json", ApiDoc::openapi()))
         .layer(CompressionLayer::new())
-        .layer(TraceLayer::new_for_http())
+        .layer(metrom_commons::http::trace_layer())
         .layer(cors)
         .with_state(call_context);
 
