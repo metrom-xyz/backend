@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use metrom_commons::types::{address::Address, amm_pool_id::AmmPoolId};
 use metrom_data_sources::traits::amm::{PriceableAmmPool, PriceableToken, TokenWithTvl};
 
-pub fn resolve_priceable_pool_token_prices(
+fn resolve_priceable_pool_token_prices(
     priceable_pools: &HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>,
     minimum_base_token_usd_liquidity: Option<f64>,
     base_token_usd_prices: &HashMap<Address, f64>,

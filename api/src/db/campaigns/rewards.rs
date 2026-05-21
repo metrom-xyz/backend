@@ -101,9 +101,9 @@ impl Db {
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
                         AND c.chain_id = t.chain_id
                         AND c.id = t.campaign_id
-                    LEFT JOIN latest_usd_tvl_per_group lutpg ON lutpg.chain_type = t.chain_type
-                        AND lutpg.chain_id = t.chain_id
-                        AND lutpg.group_key = t.group_key
+                    LEFT JOIN target_usd_tvls lutpg ON lutpg.chain_type = t.chain_type
+                    AND lutpg.chain_id = t.chain_id
+                    AND lutpg.group_key = t.group_key
                 WHERE {where_clause}
                 GROUP BY
                     c.chain_type,
@@ -178,12 +178,12 @@ impl Db {
                     LEFT JOIN specifications s ON c.chain_type = s.chain_type
                         AND c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
-                    LEFT JOIN latest_api_datas lad ON lad.chain_type = c.chain_type
+                    LEFT JOIN api_data lad ON lad.chain_type = c.chain_type
                         AND lad.chain_id = c.chain_id
                         AND lad.campaign_id = c.id
-                    LEFT JOIN latest_usd_tvl_per_group lutpg ON lutpg.chain_type = t.chain_type
-                        AND lutpg.chain_id = t.chain_id
-                        AND lutpg.group_key = t.group_key
+                    LEFT JOIN target_usd_tvls lutpg ON lutpg.chain_type = t.chain_type
+                    AND lutpg.chain_id = t.chain_id
+                    AND lutpg.group_key = t.group_key
                 WHERE {where_clause}
                 GROUP BY
                     c.chain_type,
@@ -254,7 +254,6 @@ impl Db {
                         AND ct.chain_id = c.chain_id
                         AND ct.group_key = c.group_key
                         AND dup.asset = d.asset
-                    ORDER BY dup.inserted_at DESC
                     LIMIT 1
                 ) ldup ON TRUE"
         );
@@ -395,7 +394,7 @@ impl Db {
                     kpi.percentage AS kpi_measurement,
                     dawc.count AS distinct_accounts_with_claims
                 FROM campaigns_group c
-                    LEFT JOIN latest_api_datas lad ON lad.chain_type = c.chain_type
+                    LEFT JOIN api_data lad ON lad.chain_type = c.chain_type
                         AND lad.chain_id = c.chain_id
                         AND lad.campaign_id = c.id
                     LEFT JOIN specifications s ON s.chain_type = c.chain_type
@@ -448,16 +447,10 @@ impl Db {
                 JOIN distributables d ON c.chain_type = d.chain_type
                     AND c.chain_id = d.chain_id
                     AND c.id = d.campaign_id
-                LEFT JOIN LATERAL (
-                    SELECT usd_price
-                    FROM distributable_usd_prices dup
-                    WHERE dup.chain_type = d.chain_type
-                        AND dup.chain_id = d.chain_id
-                        AND dup.campaign_id = d.campaign_id
-                        AND dup.asset = d.asset
-                    ORDER BY inserted_at DESC
-                    LIMIT 1
-                ) ldup ON TRUE"
+                LEFT JOIN distributable_usd_prices ldup ON ldup.chain_type = d.chain_type
+                    AND ldup.chain_id = d.chain_id
+                    AND ldup.campaign_id = d.campaign_id
+                    AND ldup.asset = d.asset"
         );
 
         let connection = self.metronome.get().await?;

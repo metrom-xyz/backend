@@ -113,7 +113,7 @@ impl Db {
         if let Some(ref tvl_range) = filters.tvl_range {
             write!(
                 where_clause,
-                " AND lad.usd_tvl BETWEEN ${} AND ${}",
+                " AND tut.usd_tvl BETWEEN ${} AND ${}",
                 count_params.len() + 1,
                 count_params.len() + 2
             )
@@ -129,9 +129,12 @@ impl Db {
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id
                     AND c.id = t.campaign_id
-                LEFT JOIN latest_api_datas lad ON lad.chain_type = c.chain_type
+                LEFT JOIN api_data lad ON lad.chain_type = c.chain_type
                     AND lad.chain_id = c.chain_id
                     AND lad.campaign_id = c.id
+                LEFT JOIN target_usd_tvls tut ON tut.chain_type = t.chain_type
+                    AND tut.chain_id = t.chain_id
+                    AND tut.group_key = t.group_key
             WHERE {where_clause}"
         );
 
@@ -146,7 +149,7 @@ impl Db {
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.usd_tvl END {order_direction} NULLS LAST,
+                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN tut.usd_tvl END {order_direction} NULLS LAST,
                 CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
                 CASE WHEN c.\"to\" < NOW() THEN c.\"to\" END DESC NULLS LAST,
                 c.id DESC"
@@ -180,7 +183,7 @@ impl Db {
                 t.body AS \"target\",
                 d.amount AS distributable_amount,
                 d.remaining AS distributable_remaining,
-                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
+                CASE WHEN c.\"to\" < NOW() THEN NULL ELSE tut.usd_tvl END AS usd_tvl,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_points_per_1k END AS daily_points_per_1k,
                 s.body AS specification,
                 '\\x0000000000000000000000000000000000000000'::BYTEA AS distributable_asset,
@@ -196,9 +199,12 @@ impl Db {
                 JOIN distributables d ON c.chain_type = d.chain_type
                     AND c.chain_id = d.chain_id
                     AND c.id = d.campaign_id
-                LEFT JOIN latest_api_datas lad ON lad.chain_type = c.chain_type
+                LEFT JOIN api_data lad ON lad.chain_type = c.chain_type
                     AND lad.chain_id = c.chain_id
                     AND lad.campaign_id = c.id
+                LEFT JOIN target_usd_tvls tut ON tut.chain_type = t.chain_type
+                    AND tut.chain_id = t.chain_id
+                    AND tut.group_key = t.group_key
                 LEFT JOIN specifications s ON c.chain_type = s.chain_type
                     AND c.chain_id = s.chain_id
                     AND c.id = s.campaign_id

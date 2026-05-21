@@ -195,26 +195,53 @@ impl Db {
 
         transaction
             .execute(
-                "INSERT INTO api_data(chain_type, chain_id, campaign_id, apr, usd_tvl, daily_usd_rewards, daily_points_per_1k)
-                SELECT chain_type, chain_id, campaign_id, apr, usd_tvl, daily_usd_rewards, daily_points_per_1k
+                "INSERT INTO api_data(chain_type, chain_id, campaign_id, apr, daily_usd_rewards, daily_points_per_1k)
+                SELECT chain_type, chain_id, campaign_id, apr, daily_usd_rewards, daily_points_per_1k
                 FROM UNNEST (
                     $1::VARCHAR[],
                     $2::INTEGER[],
                     $3::BYTEA[],
                     $4::DOUBLE PRECISION[],
                     $5::DOUBLE PRECISION[],
-                    $6::DOUBLE PRECISION[],
-                    $7::DOUBLE PRECISION[]
+                    $6::DOUBLE PRECISION[]
                 )
-                AS t(chain_type, chain_id, campaign_id, apr, usd_tvl, daily_usd_rewards, daily_points_per_1k)",
+                AS t(chain_type, chain_id, campaign_id, apr, daily_usd_rewards, daily_points_per_1k)
+                ON CONFLICT (chain_type, chain_id, campaign_id)
+                DO UPDATE SET
+                    apr = EXCLUDED.apr,
+                    daily_usd_rewards = EXCLUDED.daily_usd_rewards,
+                    daily_points_per_1k = EXCLUDED.daily_points_per_1k",
                 &[
                     &api_data_params.chain_types,
                     &api_data_params.chain_ids,
                     &api_data_params.ids,
                     &api_data_params.aprs,
-                    &api_data_params.usd_tvls,
                     &api_data_params.daily_usd_rewards,
                     &api_data_params.daily_points_per_1ks
+                ],
+            )
+            .await?;
+
+        // Dedupe usd_tvl to one row per (chain_type, chain_id, group_key) by
+        // joining through campaign_targets and aggregating with MAX (rows in
+        // the same group share the same usd_tvl by definition of group_key).
+        transaction
+            .execute(
+                "INSERT INTO target_usd_tvls(chain_type, chain_id, group_key, usd_tvl)
+                SELECT t.chain_type, t.chain_id, t.group_key, MAX(ad.usd_tvl)
+                FROM UNNEST ($1::VARCHAR[], $2::INTEGER[], $3::BYTEA[], $4::DOUBLE PRECISION[])
+                AS ad(chain_type, chain_id, campaign_id, usd_tvl)
+                JOIN campaign_targets t ON t.chain_type = ad.chain_type
+                    AND t.chain_id = ad.chain_id
+                    AND t.campaign_id = ad.campaign_id
+                GROUP BY t.chain_type, t.chain_id, t.group_key
+                ON CONFLICT (chain_type, chain_id, group_key)
+                DO UPDATE SET usd_tvl = EXCLUDED.usd_tvl",
+                &[
+                    &api_data_params.chain_types,
+                    &api_data_params.chain_ids,
+                    &api_data_params.ids,
+                    &api_data_params.usd_tvls,
                 ],
             )
             .await?;
@@ -224,7 +251,10 @@ impl Db {
                 "INSERT INTO distributable_usd_prices(chain_type, chain_id, campaign_id, asset, usd_price)
                 SELECT chain_type, chain_id, campaign_id, asset, usd_price
                 FROM UNNEST ($1::VARCHAR[], $2::INTEGER[], $3::BYTEA[], $4::BYTEA[], $5::DOUBLE PRECISION[])
-                AS t(chain_type, chain_id, campaign_id, asset, usd_price)",
+                AS t(chain_type, chain_id, campaign_id, asset, usd_price)
+                ON CONFLICT (chain_type, chain_id, campaign_id, asset)
+                DO UPDATE SET
+                    usd_price = EXCLUDED.usd_price",
                 &[
                     &distributable_usd_prices_params.chain_types,
                     &distributable_usd_prices_params.chain_ids,
@@ -236,25 +266,6 @@ impl Db {
             .await?;
 
         transaction.commit().await?;
-
-        // REFRESH MATERIALIZED VIEW CONCURRENTLY cannot run inside a
-        // transaction; it also requires a unique index on the matview, which
-        // migration 2026-05-21-104500_index_latest_api_data_materialized_views
-        // provides. Concurrent refresh takes only SHARE UPDATE EXCLUSIVE,
-        // so readers of the matview are not blocked while it rebuilds.
-        connection
-            .execute(
-                "REFRESH MATERIALIZED VIEW CONCURRENTLY latest_api_datas",
-                &[],
-            )
-            .await?;
-
-        connection
-            .execute(
-                "REFRESH MATERIALIZED VIEW CONCURRENTLY latest_usd_tvl_per_group",
-                &[],
-            )
-            .await?;
 
         Ok(())
     }

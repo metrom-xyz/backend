@@ -167,16 +167,10 @@ impl Db {
                         rc.rank,
                         ldup.usd_price
                     FROM ranked_claims rc
-                    LEFT JOIN LATERAL (
-                        SELECT usd_price
-                        FROM distributable_usd_prices dup
-                        WHERE dup.chain_type = rc.chain_type
-                            AND dup.chain_id = rc.chain_id
-                            AND dup.campaign_id = rc.campaign_id
-                            AND dup.asset = rc.asset
-                        ORDER BY dup.inserted_at DESC
-                        LIMIT 1
-                    ) ldup ON TRUE
+                    LEFT JOIN distributable_usd_prices ldup ON ldup.chain_type = rc.chain_type
+                        AND ldup.chain_id = rc.chain_id
+                        AND ldup.campaign_id = rc.campaign_id
+                        AND ldup.asset = rc.asset
                     WHERE rank <= 5
                         OR (account = $4 AND $4 IS NOT NULL)",
                     &[

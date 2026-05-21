@@ -442,12 +442,12 @@ impl Db {
                     LEFT JOIN specifications s ON s.chain_type = c.chain_type
                         AND s.chain_id = c.chain_id
                         AND s.campaign_id = c.id
-                    LEFT JOIN latest_api_datas lad ON lad.chain_type = c.chain_type
+                    LEFT JOIN api_data lad ON lad.chain_type = c.chain_type
                         AND lad.chain_id = c.chain_id
                         AND lad.campaign_id = c.id
-                    LEFT JOIN latest_usd_tvl_per_group lutpg ON lutpg.chain_type = t.chain_type
-                        AND lutpg.chain_id = t.chain_id
-                        AND lutpg.group_key = t.group_key
+                    LEFT JOIN target_usd_tvls lutpg ON lutpg.chain_type = t.chain_type
+                    AND lutpg.chain_id = t.chain_id
+                    AND lutpg.group_key = t.group_key
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
                     AND c.valid = TRUE
@@ -518,7 +518,6 @@ impl Db {
                         AND ct.chain_id = c.chain_id
                         AND ct.group_key = c.group_key
                         AND dup.asset = d.asset
-                    ORDER BY dup.inserted_at DESC
                     LIMIT 1
                 ) ldup ON TRUE"
         } else {
@@ -564,22 +563,16 @@ impl Db {
                         AND km.campaign_id = $3
                     GROUP BY km.campaign_id
                 ) kpi ON TRUE
-                LEFT JOIN latest_api_datas lad ON lad.chain_type = c.chain_type
+                LEFT JOIN api_data lad ON lad.chain_type = c.chain_type
                     AND lad.chain_id = c.chain_id
                     AND lad.campaign_id = c.id
-                LEFT JOIN latest_usd_tvl_per_group lutpg ON lutpg.chain_type = t.chain_type
+                LEFT JOIN target_usd_tvls lutpg ON lutpg.chain_type = t.chain_type
                     AND lutpg.chain_id = t.chain_id
                     AND lutpg.group_key = t.group_key
-                LEFT JOIN LATERAL (
-                    SELECT usd_price
-                    FROM distributable_usd_prices dup
-                    WHERE d.chain_type = dup.chain_type
-                        AND d.chain_id = dup.chain_id
-                        AND d.campaign_id = dup.campaign_id
-                        AND d.asset = dup.asset
-                    ORDER BY inserted_at DESC
-                    LIMIT 1
-                ) ldup ON TRUE
+                LEFT JOIN distributable_usd_prices ldup ON ldup.chain_type = d.chain_type
+                    AND ldup.chain_id = d.chain_id
+                    AND ldup.campaign_id = d.campaign_id
+                    AND ldup.asset = d.asset
                 LEFT JOIN (
                     SELECT COUNT(DISTINCT c.account)::INT AS count
                     FROM claims c
