@@ -4,7 +4,7 @@
 CREATE TABLE target_usd_tvls (
     chain_type VARCHAR(32) NOT NULL,
     chain_id INTEGER NOT NULL,
-    group_key BYTEA NOT NULL,
+    group_key JSONB NOT NULL,
     usd_tvl DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (chain_type, chain_id, group_key)
 );
