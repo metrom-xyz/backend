@@ -76,6 +76,7 @@ struct TurtleOrganization {
 struct TurtleProduct {
     id: String,
     name: String,
+    slug: String,
     organization: TurtleOrganization,
     opportunities: Vec<TurtleOpportunity>,
 }
@@ -137,8 +138,7 @@ impl TurtleApiClient {
 
         let mut opportunities = vec![];
         for product in response.products {
-            let product_name = product.name;
-            if !self.supported_products.contains(&product_name) {
+            if !self.supported_products.contains(&product.slug) {
                 continue;
             }
 
@@ -161,7 +161,7 @@ impl TurtleApiClient {
                 opportunities.push(OpportunityBundle {
                     chain_id,
                     product_id: product.id.clone(),
-                    product_name: product_name.clone(),
+                    product_name: product.name.clone(),
                     product_icon_url: product.organization.icon_url.clone(),
                     opportunity,
                 });
@@ -278,7 +278,7 @@ impl TurtleApiClient {
             if product.id != filtered_product_id {
                 continue;
             }
-            if !self.supported_products.contains(&product.name) {
+            if !self.supported_products.contains(&product.slug) {
                 return Ok(None);
             }
 
