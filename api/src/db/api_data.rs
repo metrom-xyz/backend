@@ -235,15 +235,26 @@ impl Db {
             )
             .await?;
 
-        transaction
-            .execute("REFRESH MATERIALIZED VIEW latest_api_datas", &[])
-            .await?;
-
-        transaction
-            .execute("REFRESH MATERIALIZED VIEW latest_usd_tvl_per_group", &[])
-            .await?;
-
         transaction.commit().await?;
+
+        // REFRESH MATERIALIZED VIEW CONCURRENTLY cannot run inside a
+        // transaction; it also requires a unique index on the matview, which
+        // migration 2026-05-21-104500_index_latest_api_data_materialized_views
+        // provides. Concurrent refresh takes only SHARE UPDATE EXCLUSIVE,
+        // so readers of the matview are not blocked while it rebuilds.
+        connection
+            .execute(
+                "REFRESH MATERIALIZED VIEW CONCURRENTLY latest_api_datas",
+                &[],
+            )
+            .await?;
+
+        connection
+            .execute(
+                "REFRESH MATERIALIZED VIEW CONCURRENTLY latest_usd_tvl_per_group",
+                &[],
+            )
+            .await?;
 
         Ok(())
     }
