@@ -14,6 +14,13 @@ use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 
 use crate::types::contracts::RpcProvider;
 
+/// EIP-7702 delegation indicator: `0xef0100 || <20-byte delegate>`. An account
+/// with this code is still an EOA — `eth_getCode` only exposes the authorized
+/// delegate target. Treat it as a non-contract so callers don't filter it out
+/// alongside actual smart contracts.
+const EIP_7702_DELEGATION_LEN: usize = 23;
+const EIP_7702_DELEGATION_PREFIX: [u8; 3] = [0xef, 0x01, 0x00];
+
 pub struct AddressesResolver {
     chain_id: i32,
     rate_limiter: DefaultDirectRateLimiter,
@@ -77,7 +84,9 @@ impl AddressesResolver {
                         self.chain_id
                     )
                 })?;
-                out.insert(address, !code.is_empty());
+                let is_7702_delegation = code.len() == EIP_7702_DELEGATION_LEN
+                    && code.starts_with(&EIP_7702_DELEGATION_PREFIX);
+                out.insert(address, !code.is_empty() && !is_7702_delegation);
             }
         }
 
