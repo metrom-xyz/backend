@@ -4,4 +4,6 @@ mod snapshot;
 mod update;
 
 pub use snapshot::{SnapshotCampaignsParams, snapshot_campaigns};
-pub use update::{UpdateCampaignsParams, update_campaigns};
+pub use update::{
+    IndexCampaignsParams, ProcessCampaignsParams, index_campaigns, process_campaigns,
+};

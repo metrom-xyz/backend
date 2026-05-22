@@ -6,6 +6,7 @@ use chrono::NaiveDateTime;
 use deadpool_postgres::Transaction;
 use metrom_commons::types::{
     address::Address,
+    campaign_kind::CampaignKind,
     chain_type::ChainType,
     distributable::Distributable,
     positions::{
@@ -21,19 +22,36 @@ use crate::{
     types::campaigns::{Campaign, ProcessableBundle, ProcessedBundle, UpdatedPositions},
 };
 
+/// Lets `get_processable_bundles` restrict the returned bundles to a subset
+/// of campaign kinds. Used by the per-kind cron override mechanism: the base
+/// processing task excludes the overridden kinds, and each override task
+/// includes only its own kind.
+#[derive(Debug, Clone)]
+pub enum KindFilter {
+    IncludeOnly(CampaignKind),
+    Exclude(Vec<CampaignKind>),
+}
+
 impl Db {
     pub async fn get_processable_bundles(
         &self,
         chain_type: ChainType,
         chain_id: i32,
         update_time: &NaiveDateTime,
+        kind_filter: Option<KindFilter>,
     ) -> anyhow::Result<Vec<ProcessableBundle>> {
+        let (include_only, exclude) = match kind_filter {
+            Some(KindFilter::IncludeOnly(kinds)) => (Some(kinds), None),
+            Some(KindFilter::Exclude(kinds)) => (None, Some(kinds)),
+            None => (None, None),
+        };
+
         let rows = self
             .0
             .get()
             .await?
             .query_typed(
-                "SELECT 
+                "SELECT
                     c.id,
                     c.from,
                     c.to,
@@ -57,11 +75,15 @@ impl Db {
                     AND c.chain_id = $2
                     AND c.valid = TRUE
                     AND c.from <= $3
-                    AND (c.updated_at IS NULL OR c.updated_at < c.to)",
+                    AND (c.updated_at IS NULL OR c.updated_at < c.to)
+                    AND ($4::INTEGER IS NULL OR c.kind = $4)
+                    AND ($5::INTEGER[] IS NULL OR c.kind <> ALL($5))",
                 &[
                     (&chain_type, Type::VARCHAR),
                     (&chain_id, Type::INT4),
                     (&update_time, Type::TIMESTAMP),
+                    (&include_only, Type::INT4),
+                    (&exclude, Type::INT4_ARRAY),
                 ],
             )
             .await?;
@@ -691,4 +713,3 @@ async fn update_additional_whitelists_and_blacklists(
 
     Ok(())
 }
-

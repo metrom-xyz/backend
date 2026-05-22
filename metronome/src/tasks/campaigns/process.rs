@@ -31,6 +31,7 @@ use tokio::task::JoinSet;
 use tracing::Instrument;
 
 use crate::{
+    db::campaigns::process::KindFilter,
     types::campaigns::{
         CampaignProcessor, DistributionPeriod, FixedAprData, ProcessCampaignContext,
         ProcessableBundle,
@@ -48,9 +49,10 @@ pub async fn process_campaigns(
     to_timestamp: NaiveDateTime,
     resolver: Arc<ResolverClient>,
     data_sources: Arc<DataSourcesRegistry>,
+    kind_filter: Option<KindFilter>,
 ) -> anyhow::Result<()> {
     let processable_bundles = db
-        .get_processable_bundles(chain_type, chain_id, &to_timestamp)
+        .get_processable_bundles(chain_type, chain_id, &to_timestamp, kind_filter)
         .await?;
 
     if !processable_bundles.is_empty() {

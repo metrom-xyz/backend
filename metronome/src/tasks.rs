@@ -3,7 +3,8 @@ mod measurements;
 mod token_rates;
 
 use campaigns::{
-    SnapshotCampaignsParams, UpdateCampaignsParams, snapshot_campaigns, update_campaigns,
+    IndexCampaignsParams, ProcessCampaignsParams, SnapshotCampaignsParams, index_campaigns,
+    process_campaigns, snapshot_campaigns,
 };
 use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
 use measurements::{MeasureParams, measure};
@@ -18,6 +19,7 @@ use tracing::Instrument;
 
 use crate::{
     constants::CHAIN_ADAPTER_TIMEOUT,
+    db::campaigns::process::KindFilter,
     types::config::{ChainConfig, DataSourcesConfig},
 };
 
@@ -128,9 +130,17 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
     .map(Arc::new)
     .expect("Could not setup cron-scheduled campaigns snapshotting task");
 
-    let update_campaigns_task = CronScheduler::new(
-        params.config.schedules.campaigns_update,
-        Arc::new(UpdateCampaignsParams {
+    let overrides = params
+        .config
+        .schedules
+        .campaigns_update
+        .overrides
+        .unwrap_or_default();
+    let overridden_kinds: Vec<_> = overrides.keys().copied().collect();
+
+    let index_campaigns_task = CronScheduler::new(
+        params.config.schedules.campaigns_update.base.clone(),
+        Arc::new(IndexCampaignsParams {
             chain_type: params.chain_type,
             chain_id: params.chain_id,
             db: params.db.clone(),
@@ -139,23 +149,71 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
             data_sources: data_sources.clone(),
             resolver: params.resolver.clone(),
         }),
-        move |_, params| {
-            let snapshot_campaigns_task = snapshot_campaigns_task.clone();
+        |_, params| {
             async move {
-                update_campaigns(params).await;
-                if let Err(err) = snapshot_campaigns_task.lock().await.run_if_allowed().await {
-                    tracing::error!(
-                        "An error occurred while running the campaigns snapshotting task if allowed by the cron expression: {err:?}"
-                    )
-                }
+                index_campaigns(params).await;
             }
             .in_current_span()
             .boxed()
-        }
+        },
     )
     .map(Mutex::new)
     .map(Arc::new)
-    .expect("Could not setup cron-scheduled campaigns update task");
+    .expect("Could not setup cron-scheduled campaigns indexing task");
+
+    let base_process_task = CronScheduler::new(
+        params.config.schedules.campaigns_update.base,
+        Arc::new(ProcessCampaignsParams {
+            chain_type: params.chain_type,
+            chain_id: params.chain_id,
+            db: params.db.clone(),
+            data_sources: data_sources.clone(),
+            resolver: params.resolver.clone(),
+            kind_filter: (!overridden_kinds.is_empty())
+                .then_some(KindFilter::Exclude(overridden_kinds)),
+        }),
+        |_, params| {
+            async move {
+                process_campaigns(params).await;
+            }
+            .in_current_span()
+            .boxed()
+        },
+    )
+    .map(Mutex::new)
+    .map(Arc::new)
+    .expect("Could not setup cron-scheduled base campaigns processing task");
+
+    let override_process_tasks: Vec<_> = overrides
+        .into_iter()
+        .map(|(kind, cron)| {
+            CronScheduler::new(
+                cron,
+                Arc::new(ProcessCampaignsParams {
+                    chain_type: params.chain_type,
+                    chain_id: params.chain_id,
+                    db: params.db.clone(),
+                    data_sources: data_sources.clone(),
+                    resolver: params.resolver.clone(),
+                    kind_filter: Some(KindFilter::IncludeOnly(kind)),
+                }),
+                |_, params| {
+                    async move {
+                        process_campaigns(params).await;
+                    }
+                    .in_current_span()
+                    .boxed()
+                },
+            )
+            .map(Mutex::new)
+            .map(Arc::new)
+            .unwrap_or_else(|err| {
+                panic!(
+                    "Could not setup cron-scheduled overridden processing task for kind {kind}: {err:?}"
+                )
+            })
+        })
+        .collect();
 
     let mut tasks = FuturesUnordered::new();
 
@@ -169,7 +227,10 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
                 resolver: params.resolver.clone(),
             },
             move |time, params| {
-                let update_campaigns_task = update_campaigns_task.clone();
+                let index_campaigns_task = index_campaigns_task.clone();
+                let base_process_task = base_process_task.clone();
+                let override_process_tasks = override_process_tasks.clone();
+                let snapshot_campaigns_task = snapshot_campaigns_task.clone();
                 async move {
                     if let Err(err) = measure(time, params).await {
                         tracing::error!(
@@ -177,9 +238,41 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
                         )
                     }
 
-                    if let Err(err) = update_campaigns_task.lock().await.run_if_allowed().await {
+                    let indexing = async {
+                        if let Err(err) =
+                            index_campaigns_task.lock().await.run_if_allowed().await
+                        {
+                            tracing::error!(
+                                "An error occurred while running a campaigns indexing task: {err:?}"
+                            )
+                        }
+                    };
+
+                    let base_processing = async {
+                        if let Err(err) = base_process_task.lock().await.run_if_allowed().await {
+                            tracing::error!(
+                                "An error occurred while running the base campaigns processing task: {err:?}"
+                            )
+                        }
+                    };
+
+                    let override_processing = futures::future::join_all(
+                        override_process_tasks.iter().map(|task| async move {
+                            if let Err(err) = task.lock().await.run_if_allowed().await {
+                                tracing::error!(
+                                    "An error occurred while running an overridden kind processing task: {err:?}"
+                                )
+                            }
+                        }),
+                    );
+
+                    tokio::join!(indexing, base_processing, override_processing);
+
+                    if let Err(err) =
+                        snapshot_campaigns_task.lock().await.run_if_allowed().await
+                    {
                         tracing::error!(
-                            "An error occurred while running a campaigns update task: {err:?}"
+                            "An error occurred while running the campaigns snapshotting task: {err:?}"
                         )
                     }
                 }

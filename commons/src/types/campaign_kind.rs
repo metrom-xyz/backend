@@ -1,9 +1,13 @@
 use derive_more::Display;
 use num_enum::TryFromPrimitive;
 use postgres_types::{FromSql, ToSql};
+use serde::Deserialize;
 
-#[derive(Debug, Display, Clone, Copy, Hash, PartialEq, Eq, TryFromPrimitive)]
+#[derive(
+    Debug, Display, Clone, Copy, Hash, PartialEq, Eq, TryFromPrimitive, Deserialize,
+)]
 #[repr(i32)]
+#[serde(rename_all = "kebab-case")]
 pub enum CampaignKind {
     AmmPoolLiquidity = 1,
     LiquityV2Debt = 2,

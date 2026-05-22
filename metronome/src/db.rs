@@ -15,6 +15,7 @@ use crate::{
             InsertableAaveV3UsdNetSupplyMeasurement, InsertableOdysseyStrategyAssetMeasurement,
             OdysseyStrategyAssetMeasurement,
         },
+        campaigns::process::KindFilter,
         liquity_v2_measurements::InsertableLiquityV2CollateralMeasurement,
     },
     types::campaigns::{
@@ -221,6 +222,7 @@ mockall::mock! {
             chain_type: ChainType,
             chain_id: i32,
             update_time: &NaiveDateTime,
+            kind_filter: Option<KindFilter>,
         ) -> anyhow::Result<Vec<ProcessableBundle>>;
 
         pub async fn save_processed_bundle(

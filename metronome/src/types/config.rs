@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_commons::types::{address::Address, campaign_kind::CampaignKind, chain_type::ChainType};
 use metrom_data_sources::registry::{DataSourceConfig, DexDataSourceConfig};
 use serde::Deserialize;
 
@@ -48,9 +48,15 @@ pub struct MetromContractConfig {
 }
 
 #[derive(Deserialize)]
+pub struct CampaignsUpdateSchedulesConfig {
+    pub base: String,
+    pub overrides: Option<HashMap<CampaignKind, String>>,
+}
+
+#[derive(Deserialize)]
 pub struct SchedulesConfig {
     pub measurements: String,
-    pub campaigns_update: String,
+    pub campaigns_update: CampaignsUpdateSchedulesConfig,
     pub campaign_snapshot: String,
     pub rates_update: String,
 }
