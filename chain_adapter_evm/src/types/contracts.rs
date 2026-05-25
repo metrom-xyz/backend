@@ -1,18 +1,31 @@
-use std::sync::Arc;
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    task::{Context as TaskContext, Poll},
+};
 
 use alloy::{
     providers::{
         Identity, ProviderBuilder, RootProvider,
         fillers::{ChainIdFiller, FillProvider, JoinFill},
     },
-    rpc::client::RpcClient,
+    rpc::{
+        client::RpcClient,
+        json_rpc::{RequestPacket, ResponsePacket},
+    },
     sol,
     transports::{
         TransportError,
+        http::Http,
         layers::{RateLimitRetryPolicy, RetryBackoffLayer, RetryPolicy},
     },
 };
-use anyhow::Context;
+use anyhow::{Context, anyhow};
+use tower::Service;
 
 sol! {
     #[sol(rpc)]
@@ -112,10 +125,59 @@ impl RetryPolicy for ExtendedRetryPolicy {
     }
 }
 
-pub fn get_chain_http_provider(chain_id: i32, rpc_url: String) -> anyhow::Result<RpcProvider> {
-    let rpc_url = rpc_url
-        .parse::<reqwest::Url>()
-        .with_context(|| format!("Could not parse RPC URL {rpc_url}"))?;
+/// `tower::Service` that round-robins JSON-RPC calls across multiple HTTP
+/// transports. Combined with `RetryBackoffLayer`, a 429 (or other retriable
+/// error) on one URL triggers a retry that lands on the next URL in the
+/// rotation.
+#[derive(Clone, Debug)]
+pub struct RotatingHttp {
+    transports: Arc<Vec<Http<reqwest::Client>>>,
+    counter: Arc<AtomicUsize>,
+}
+
+impl RotatingHttp {
+    pub fn new(urls: Vec<reqwest::Url>) -> anyhow::Result<Self> {
+        if urls.is_empty() {
+            return Err(anyhow!("At least one RPC URL is required"));
+        }
+        let client = reqwest::Client::new();
+        let transports = urls
+            .into_iter()
+            .map(|url| Http::with_client(client.clone(), url))
+            .collect();
+        Ok(Self {
+            transports: Arc::new(transports),
+            counter: Arc::new(AtomicUsize::new(0)),
+        })
+    }
+}
+
+impl Service<RequestPacket> for RotatingHttp {
+    type Response = ResponsePacket;
+    type Error = TransportError;
+    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+
+    fn poll_ready(&mut self, _: &mut TaskContext<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, req: RequestPacket) -> Self::Future {
+        let i = self.counter.fetch_add(1, Ordering::Relaxed) % self.transports.len();
+        let mut transport = self.transports[i].clone();
+        Box::pin(async move { transport.call(req).await })
+    }
+}
+
+pub fn get_chain_http_provider(chain_id: i32, rpc_urls: Vec<String>) -> anyhow::Result<RpcProvider> {
+    let urls: Vec<reqwest::Url> = rpc_urls
+        .into_iter()
+        .map(|url| {
+            url.parse::<reqwest::Url>()
+                .with_context(|| format!("Could not parse RPC URL {url}"))
+        })
+        .collect::<anyhow::Result<_>>()?;
+
+    let rotating = RotatingHttp::new(urls)?;
 
     let client = RpcClient::builder()
         .layer(RetryBackoffLayer::new_with_policy(
@@ -124,7 +186,7 @@ pub fn get_chain_http_provider(chain_id: i32, rpc_url: String) -> anyhow::Result
             u64::MAX,
             ExtendedRetryPolicy::default(),
         ))
-        .http(rpc_url);
+        .transport(rotating, false);
 
     Ok(ProviderBuilder::new()
         .disable_recommended_fillers()

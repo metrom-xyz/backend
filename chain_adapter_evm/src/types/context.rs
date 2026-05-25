@@ -17,7 +17,7 @@ pub struct ChainContext {
     pub resolvers: Resolvers,
     pub multicall3: Arc<Multicall3Client>,
     pub metrom: Arc<MetromClient>,
-    pub tx_manager: Arc<TransactionsManager>,
+    pub tx_manager: Option<Arc<TransactionsManager>>,
 }
 
 pub struct CallContext {

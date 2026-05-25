@@ -12,7 +12,7 @@ pub struct DbConfig {
 
 #[derive(Debug, Deserialize)]
 pub struct RpcConfig {
-    pub url: String,
+    pub urls: Vec<String>,
     pub max_rps: u32,
     pub max_batch_call_size: u64,
 }
@@ -39,7 +39,7 @@ pub struct TransactionsManagerConfig {
 pub struct ChainConfig {
     pub rpc: RpcConfig,
     pub safe_block_offset: u64,
-    pub transactions_manager: TransactionsManagerConfig,
+    pub transactions_manager: Option<TransactionsManagerConfig>,
     pub multicall3_address: Address,
     pub metrom_address: Address,
 }

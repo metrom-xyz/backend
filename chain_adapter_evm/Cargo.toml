@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-alloy = { workspace = true, features = ["default", "postgres", "contract"] }
+alloy = { workspace = true, features = ["default", "postgres", "contract", "json-rpc"] }
 anyhow.workspace = true
 axum.workspace = true
 chrono.workspace = true
@@ -20,6 +20,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
 tokio-postgres = { workspace = true, features = ["with-chrono-0_4"] }
+tower = { workspace = true }
 tower-http = { workspace = true, features = ["cors", "trace"] }
 tracing.workspace = true
 url.workspace = true

@@ -57,7 +57,7 @@ pub async fn start() {
     let mut chain_context = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
         let rpc_provider = Arc::new(
-            get_chain_http_provider(chain_id, chain_config.rpc.url).unwrap_or_else(|err| {
+            get_chain_http_provider(chain_id, chain_config.rpc.urls).unwrap_or_else(|err| {
                 panic!("Could not get chain HTTP provider for chain with id {chain_id}: {err:?})")
             }),
         );
@@ -67,38 +67,49 @@ pub async fn start() {
             rpc_provider.clone(),
         ));
 
-        let updater_wallet = chain_config
-            .transactions_manager
-            .updater_private_key
-            .parse::<PrivateKeySigner>()
-            .map(EthereumWallet::new)
-            .expect("Could not build updater signer");
-        tracing::info!(
-            "Submitting update transactions from address {}",
-            NetworkWallet::<Ethereum>::default_signer_address(&updater_wallet)
-        );
+        let tx_manager = if let Some(tx_manager_config) = chain_config.transactions_manager {
+            let updater_wallet = tx_manager_config
+                .updater_private_key
+                .parse::<PrivateKeySigner>()
+                .map(EthereumWallet::new)
+                .expect("Could not build updater signer");
+            tracing::info!(
+                "Submitting update transactions from address {} on chain with id {chain_id}",
+                NetworkWallet::<Ethereum>::default_signer_address(&updater_wallet)
+            );
 
-        let tx_manager = Arc::new(TransactionsManager::new(
-            chain_id,
-            db.clone(),
-            updater_wallet,
-            metrom.clone(),
-            chain_config.transactions_manager.transaction_type,
-            chain_config
-                .transactions_manager
-                .max_campaign_updates_per_transaction,
-            chain_config
-                .transactions_manager
-                .min_resubmission_time_seconds,
-            chain_config.transactions_manager.min_confirmations,
-        ));
+            let tx_manager = Arc::new(TransactionsManager::new(
+                chain_id,
+                db.clone(),
+                updater_wallet,
+                metrom.clone(),
+                tx_manager_config.transaction_type,
+                tx_manager_config.max_campaign_updates_per_transaction,
+                tx_manager_config.min_resubmission_time_seconds,
+                tx_manager_config.min_confirmations,
+            ));
 
-        join_set.spawn(
-            tx_manager
-                .clone()
-                .start_background_checker(chain_config.transactions_manager.refresh_schedule)
-                .instrument(error_span!("background-checker", chain = chain_id)),
-        );
+            join_set.spawn(
+                tx_manager
+                    .clone()
+                    .start_background_checker(tx_manager_config.refresh_schedule)
+                    .instrument(error_span!("background-checker", chain = chain_id)),
+            );
+
+            Some(tx_manager)
+        } else {
+            tracing::info!(
+                "Chain with id {chain_id} configured as read-only — background transactions \
+                checker will not be spawned and write routes will return 403"
+            );
+            if chain_config.transactions_manager.is_some() {
+                tracing::warn!(
+                    "Chain with id {chain_id} is read-only but has a `transactions_manager` \
+                    config block — it will be ignored"
+                );
+            }
+            None
+        };
 
         let multicall3 = Arc::new(Multicall3::new(
             chain_config.multicall3_address,
@@ -135,7 +146,10 @@ pub async fn start() {
     let call_context = Arc::new(CallContext { chain_context });
 
     let v1_router = Router::new()
-        .route("/blocks/latest-safe", get(routes::blocks::fetch_latest_safe))
+        .route(
+            "/blocks/latest-safe",
+            get(routes::blocks::fetch_latest_safe),
+        )
         .route(
             "/blocks/{timestamp}",
             get(routes::blocks::fetch_at_timestamp),
@@ -178,9 +192,7 @@ pub async fn start() {
         let listener = tokio::net::TcpListener::bind((host, port))
             .await
             .expect("Could not bind to address");
-        axum::serve(listener, app)
-            .await
-            .expect("Server crashed");
+        axum::serve(listener, app).await.expect("Server crashed");
     });
 
     if let Some(res) = join_set.join_next().await {
