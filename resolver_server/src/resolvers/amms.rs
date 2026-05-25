@@ -5,7 +5,7 @@ use std::{
 };
 
 use alloy::primitives::U256;
-use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
+use futures::{StreamExt, TryFutureExt, future::BoxFuture, stream::FuturesUnordered};
 use metrom_commons::types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType};
 use metrom_data_sources::{
     registry::DataSourcesRegistry,
@@ -139,68 +139,95 @@ impl AmmResolver {
             }
         }
 
-        let mut priceable_futures: FuturesUnordered<_> = FuturesUnordered::new();
-        let mut base_token_futures: FuturesUnordered<_> = FuturesUnordered::new();
+        let mut priceable_futures: FuturesUnordered<BoxFuture<'_, _>> = FuturesUnordered::new();
+        let mut base_token_futures: FuturesUnordered<BoxFuture<'_, _>> = FuturesUnordered::new();
 
         for (dex, ids) in &dex_known_ids {
             if let Ok(data_source) =
                 self.data_sources
                     .try_get_priceable_dex(self.chain_type, self.chain_id, dex)
             {
-                priceable_futures.push(data_source.fetch_priceable_pools_by_ids(ids.clone()));
+                let dex = dex.clone();
+                let ids = ids.clone();
+                priceable_futures.push(Box::pin(async move {
+                    (dex, data_source.fetch_priceable_pools_by_ids(ids).await)
+                }));
             }
             if let Ok(data_source) =
                 self.data_sources
                     .try_get_base_token_dex(self.chain_type, self.chain_id, dex)
             {
-                base_token_futures.push(data_source.fetch_priceable_pools_by_ids(
-                    &self.base_token_addresses,
-                    ids.clone(),
-                ));
+                let dex = dex.clone();
+                let ids = ids.clone();
+                base_token_futures.push(Box::pin(async move {
+                    (
+                        dex,
+                        data_source
+                            .fetch_priceable_pools_by_ids(&self.base_token_addresses, ids)
+                            .await,
+                    )
+                }));
             }
         }
 
         if !dex_unknown_ids.is_empty() {
-            for (_, data_source) in self
+            for (dex, data_source) in self
                 .data_sources
                 .priceable_dexes(self.chain_type, self.chain_id)
             {
-                priceable_futures
-                    .push(data_source.fetch_priceable_pools_by_ids(dex_unknown_ids.clone()));
+                let dex = dex.clone();
+                let ids = dex_unknown_ids.clone();
+                priceable_futures.push(Box::pin(async move {
+                    (dex, data_source.fetch_priceable_pools_by_ids(ids).await)
+                }));
             }
-            for (_, data_source) in self
+            for (dex, data_source) in self
                 .data_sources
                 .base_token_dexes(self.chain_type, self.chain_id)
             {
-                base_token_futures.push(data_source.fetch_priceable_pools_by_ids(
-                    &self.base_token_addresses,
-                    dex_unknown_ids.clone(),
-                ));
+                let dex = dex.clone();
+                let ids = dex_unknown_ids.clone();
+                base_token_futures.push(Box::pin(async move {
+                    (
+                        dex,
+                        data_source
+                            .fetch_priceable_pools_by_ids(&self.base_token_addresses, ids)
+                            .await,
+                    )
+                }));
             }
         }
 
         let mut priceable_pools = HashMap::new();
-        while let Some(result) = priceable_futures.next().await {
-            priceable_pools.extend(result.map_err(|cause| ApiError {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                message: format!(
-                    "Could not fetch priceable pools from data source on chain with type {} and id {}",
-                    self.chain_type, self.chain_id,
-                ),
-                cause: Some(cause),
-            })?);
+        while let Some((dex, result)) = priceable_futures.next().await {
+            match result {
+                Ok(pools) => priceable_pools.extend(pools),
+                Err(err) => {
+                    tracing::warn!(
+                        chain_type = %self.chain_type,
+                        chain_id = self.chain_id,
+                        dex = %dex,
+                        error = ?err,
+                        "Skipping priceable pool source after failure"
+                    );
+                }
+            }
         }
 
         let mut base_token_pools = HashMap::new();
-        while let Some(result) = base_token_futures.next().await {
-            base_token_pools.extend(result.map_err(|cause| ApiError {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                message: format!(
-                    "Could not fetch base token pools from data source on chain with type {} and id {}",
-                    self.chain_type, self.chain_id,
-                ),
-                cause: Some(cause),
-            })?);
+        while let Some((dex, result)) = base_token_futures.next().await {
+            match result {
+                Ok(pools) => base_token_pools.extend(pools),
+                Err(err) => {
+                    tracing::warn!(
+                        chain_type = %self.chain_type,
+                        chain_id = self.chain_id,
+                        dex = %dex,
+                        error = ?err,
+                        "Skipping base token pool source after failure"
+                    );
+                }
+            }
         }
 
         let mut resolved_usd_tvls = if with_tvl {
