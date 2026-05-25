@@ -69,6 +69,8 @@ pub async fn start() {
     let erc4626_vaults_cache_ttl = Duration::from_secs(config.caching.erc4626_vaults_cache_ttl);
     let fungible_asset_support_cache_ttl =
         Duration::from_secs(config.caching.fungible_asset_support_cache_ttl);
+    let eoa_classification_cache_ttl =
+        Duration::from_secs(config.caching.eoa_classification_cache_ttl);
 
     let coingecko_client = CoingeckoClient::new(config.coingecko_api_key)
         .expect("Could not instantiate Coingecko client");
@@ -219,8 +221,13 @@ pub async fn start() {
                 token_usd_price_and_total_supply_cache_ttl,
             );
 
-            let addresses_resolver =
-                AddressesResolver::new(chain_type, chain_id, db.clone(), data_sources.clone());
+            let addresses_resolver = AddressesResolver::new(
+                chain_type,
+                chain_id,
+                db.clone(),
+                data_sources.clone(),
+                eoa_classification_cache_ttl,
+            );
 
             let erc4626_resolver = Erc4626Resolver::new(
                 chain_type,

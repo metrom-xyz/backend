@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
+    time::Duration,
 };
 
 use anyhow::Context;
@@ -9,6 +10,7 @@ use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::{address::Address, chain_type::ChainType};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_commons::AddressClassification;
+use moka::future::Cache;
 
 use crate::db::Db;
 
@@ -17,6 +19,7 @@ pub struct AddressesResolver {
     chain_id: i32,
     db: Arc<Db>,
     data_sources: Arc<DataSourcesRegistry>,
+    eoa_cache: Cache<Address, ()>,
 }
 
 impl AddressesResolver {
@@ -25,12 +28,14 @@ impl AddressesResolver {
         chain_id: i32,
         db: Arc<Db>,
         data_sources: Arc<DataSourcesRegistry>,
+        eoa_cache_ttl: Duration,
     ) -> Self {
         Self {
             chain_type,
             chain_id,
             db,
             data_sources,
+            eoa_cache: Cache::builder().time_to_live(eoa_cache_ttl).build(),
         }
     }
 
@@ -67,21 +72,28 @@ impl AddressesResolver {
             );
         }
 
-        let missing: HashSet<Address> = addresses
-            .into_iter()
-            .filter(|address| !known_contracts.contains_key(address))
-            .collect();
+        let mut missing: HashSet<Address> = HashSet::with_capacity(addresses.len());
+        for address in addresses {
+            if known_contracts.contains_key(&address) {
+                continue;
+            }
+            if self.eoa_cache.contains_key(&address) {
+                resolved.insert(
+                    address,
+                    AddressClassification {
+                        is_contract: false,
+                        is_multisig: false,
+                    },
+                );
+            } else {
+                missing.insert(address);
+            }
+        }
 
         if missing.is_empty() {
             return Ok(resolved);
         }
 
-        // 2. For each miss, ask the chain adapter (is there code at this
-        //    address?) and the multisig data sources (is this a registered
-        //    Safe?) in parallel. Both are needed: a counterfactual Safe has
-        //    no on-chain code yet but is already known to the Safe
-        //    Transaction Service, and we want to classify it as a contract
-        //    multisig so it's persisted and treated correctly downstream.
         let (is_contract_flags, multisig_flags) = futures::future::try_join(
             chain_adapter_client
                 .fetch_is_contract_batch(missing.clone())
@@ -96,10 +108,8 @@ impl AddressesResolver {
         )
         .await?;
 
-        // 3. Classify each miss. `is_contract` is OR-coerced with the
-        //    multisig signal so counterfactual Safes get treated as
-        //    contracts even before deployment.
         let mut to_persist: HashMap<Address, bool> = HashMap::new();
+        let mut to_cache_as_eoa: Vec<Address> = Vec::new();
         for address in missing {
             let on_chain_contract = is_contract_flags.get(&address).copied().unwrap_or(false);
             let is_multisig = multisig_flags.get(&address).copied().unwrap_or(false);
@@ -113,10 +123,10 @@ impl AddressesResolver {
                 },
             );
 
-            // EOAs are intentionally not persisted — they can flip to
-            // contracts via CREATE2 and we don't want stale `false` rows.
             if is_contract {
                 to_persist.insert(address, is_multisig);
+            } else {
+                to_cache_as_eoa.push(address);
             }
         }
 
@@ -124,6 +134,10 @@ impl AddressesResolver {
             .write_contract_addresses(self.chain_type, self.chain_id, to_persist)
             .await
             .context("Could not persist newly-classified contract addresses")?;
+
+        for address in to_cache_as_eoa {
+            self.eoa_cache.insert(address, ()).await;
+        }
 
         Ok(resolved)
     }
@@ -134,10 +148,7 @@ impl AddressesResolver {
     ) -> anyhow::Result<HashMap<Address, bool>> {
         let mut futures = FuturesUnordered::new();
         for address in addresses {
-            for data_source in self
-                .data_sources
-                .multisigs(self.chain_type, self.chain_id)
-            {
+            for data_source in self.data_sources.multisigs(self.chain_type, self.chain_id) {
                 let address = *address;
                 futures.push(
                     data_source

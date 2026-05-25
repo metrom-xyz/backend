@@ -45,6 +45,7 @@ pub struct CachingConfig {
     pub odyssey_strategy_assets_cache_ttl: u64,
     pub erc4626_vaults_cache_ttl: u64,
     pub fungible_asset_support_cache_ttl: u64,
+    pub eoa_classification_cache_ttl: u64,
 }
 
 #[derive(Deserialize)]
