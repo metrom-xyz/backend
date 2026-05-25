@@ -336,7 +336,7 @@ fn process_whitelist_and_blacklist(
     }
 }
 
-const ADDRESS_CLASSIFICATION_CHUNK_SIZE: usize = 200;
+const ADDRESS_CLASSIFICATION_CHUNK_SIZE: usize = 100;
 
 /// Drop holders that are smart contracts but not multisigs. EOAs and multisigs
 /// stay. The resolver caches classifications, so the warm-path cost is a single
