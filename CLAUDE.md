@@ -39,6 +39,17 @@ Each service crate ships its own `.config.example.yaml`. Never commit a
 `.config.yaml`; the gitignore excludes everything named `.config*` except the
 example.
 
+## Commit conventions
+
+Use Conventional Commits with a service-scoped prefix
+(e.g. `feat(data-sources):`, `fix(resolver):`, `chore(metronome):`). Keep
+subject lines short — ideally ≤ 60 characters and never beyond ~70. Skip the
+body unless the change really needs context.
+
+Never mention Claude, AI, or any tool name in commit messages, commit bodies,
+PR descriptions, or co-authored-by trailers. Commits go in under the
+maintainer's name only.
+
 ## Big-picture architecture
 
 Three runnable services plus a constellation of supporting crates:
