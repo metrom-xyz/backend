@@ -3,7 +3,9 @@ use std::{collections::HashMap, net::IpAddr};
 use anyhow::Context;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::{ByChainTypeAndId, address::Address, chain_type::ChainType};
-use metrom_data_sources::registry::{DataSourceConfig, DexDataSourceConfig};
+use metrom_data_sources::registry::{
+    DataSourceConfig, DexDataSourceConfig, FungibleAssetsDataSourceConfig,
+};
 use serde::Deserialize;
 
 use crate::resolvers::{
@@ -54,7 +56,7 @@ pub struct DataSourcesConfig {
     pub liquity_v2s: HashMap<String, DataSourceConfig>,
     pub gmx_v1s: HashMap<String, DataSourceConfig>,
     pub aave_v3s: HashMap<String, DataSourceConfig>,
-    pub fungible_assets: Option<DataSourceConfig>,
+    pub fungible_assets: Option<FungibleAssetsDataSourceConfig>,
     pub multisigs: Option<Vec<DataSourceConfig>>,
     pub odysseys: HashMap<String, DataSourceConfig>,
     pub erc4626s: HashMap<String, DataSourceConfig>,

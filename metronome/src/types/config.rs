@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use metrom_commons::types::{address::Address, campaign_kind::CampaignKind, chain_type::ChainType};
-use metrom_data_sources::registry::{DataSourceConfig, DexDataSourceConfig};
+use metrom_data_sources::registry::{
+    DataSourceConfig, DexDataSourceConfig, FungibleAssetsDataSourceConfig,
+};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -69,7 +71,7 @@ pub struct DataSourcesConfig {
     pub gmx_v1s: HashMap<String, DataSourceConfig>,
     pub aave_v3s: HashMap<String, DataSourceConfig>,
     pub bridges: HashMap<String, DataSourceConfig>,
-    pub fungible_assets: Option<DataSourceConfig>,
+    pub fungible_assets: Option<FungibleAssetsDataSourceConfig>,
     pub erc4626s: HashMap<String, DataSourceConfig>,
 }
 

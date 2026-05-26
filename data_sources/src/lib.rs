@@ -5,6 +5,7 @@ mod gql;
 pub mod registry;
 mod safe_api;
 mod svm_indexer;
+mod the_graph_token_api;
 pub mod traits;
 mod utils;
 

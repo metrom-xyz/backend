@@ -50,6 +50,7 @@ use crate::{
     },
     safe_api::SafeApiClient,
     svm_indexer::metrom::MetromSvmIndexerClient,
+    the_graph_token_api::TheGraphTokenApiClient,
     traits::{
         aave_v3::AaveV3DataSource,
         amm::{
@@ -82,6 +83,20 @@ pub enum DataSourceConfig {
     Db {
         db_connection_string: String,
         db_ca_certificate_path: Option<String>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "provider", rename_all = "kebab-case")]
+pub enum FungibleAssetsDataSourceConfig {
+    Covalent {
+        url: String,
+        api_key: String,
+    },
+    TheGraphTokenApi {
+        url: String,
+        api_key: String,
+        network: String,
     },
 }
 
@@ -752,16 +767,20 @@ impl DataSourcesRegistryBuilder {
         &mut self,
         chain_type: ChainType,
         chain_id: i32,
-        source: DataSourceConfig,
+        source: FungibleAssetsDataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let data_source: Arc<dyn FungibleAssetsDataSource> = match (chain_type, source) {
-            (ChainType::Evm, DataSourceConfig::Api { url, api_key }) => {
-                Arc::new(CovalentApiClient::new(
-                    chain_id,
-                    url,
-                    api_key.ok_or(DataSourcesRegistryBuilderError::MissingApiKey)?,
-                )?)
+            (ChainType::Evm, FungibleAssetsDataSourceConfig::Covalent { url, api_key }) => {
+                Arc::new(CovalentApiClient::new(chain_id, url, api_key)?)
             }
+            (
+                ChainType::Evm,
+                FungibleAssetsDataSourceConfig::TheGraphTokenApi {
+                    url,
+                    api_key,
+                    network,
+                },
+            ) => Arc::new(TheGraphTokenApiClient::new(url, api_key, network)?),
             _ => return Err(DataSourcesRegistryBuilderError::Unsupported),
         };
 
