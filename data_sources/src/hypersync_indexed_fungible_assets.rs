@@ -1,6 +1,6 @@
 use std::{collections::HashMap, time::Duration};
 
-use alloy::primitives::{B256, U256};
+use alloy::primitives::{B256, Bytes, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use deadpool_postgres::Pool;
@@ -12,8 +12,8 @@ use serde::Serialize;
 use tokio_postgres::types::Type;
 
 use crate::traits::{
-    DataSource,
-    fungible_assets::{FungibleAssetTransferEvent, FungibleAssetsDataSource},
+    DataSource, Update,
+    fungible_assets::{FungibleAssetUpdateEvent, FungibleAssetsDataSource},
 };
 
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(10);
@@ -131,7 +131,7 @@ impl FungibleAssetsDataSource for HypersyncIndexedFungibleAssetsClient {
         asset: Address,
         from_block: i64,
         to_block: i64,
-    ) -> anyhow::Result<Vec<FungibleAssetTransferEvent>> {
+    ) -> anyhow::Result<Vec<Update<FungibleAssetUpdateEvent>>> {
         let rows = self
             .pool
             .get()
@@ -160,13 +160,21 @@ impl FungibleAssetsDataSource for HypersyncIndexedFungibleAssetsClient {
 
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            out.push(FungibleAssetTransferEvent {
-                block_number: row.try_get("block_number")?,
-                block_time: row.try_get("block_time")?,
-                log_index: row.try_get("log_index")?,
-                from: row.try_get("from_address")?,
-                to: row.try_get("to_address")?,
-                value: row.try_get("value")?,
+            let block_number: i64 = row.try_get("block_number")?;
+            let block_time: NaiveDateTime = row.try_get("block_time")?;
+            let log_index: i32 = row.try_get("log_index")?;
+            let from: Address = row.try_get("from_address")?;
+            let to: Address = row.try_get("to_address")?;
+            let value: U256 = row.try_get("value")?;
+
+            let mut id = Vec::with_capacity(12);
+            id.extend_from_slice(&block_number.to_be_bytes());
+            id.extend_from_slice(&log_index.to_be_bytes());
+
+            out.push(Update {
+                id: Bytes::from(id),
+                timestamp: block_time,
+                event: FungibleAssetUpdateEvent::Transfer { from, to, value },
             });
         }
         Ok(out)
@@ -256,18 +264,24 @@ impl HypersyncIndexedFungibleAssetsClient {
             .get()
             .await?
             .query_typed(
-                "SELECT account, SUM(delta) AS balance
-                FROM (
+                "WITH deltas_after AS (
                     SELECT to_address   AS account,  value AS delta
                     FROM transfers
-                    WHERE chain_id = $1 AND token = $2 AND block_number <= $3
+                    WHERE chain_id = $1 AND token = $2 AND block_number > $3
                     UNION ALL
                     SELECT from_address AS account, -value AS delta
                     FROM transfers
-                    WHERE chain_id = $1 AND token = $2 AND block_number <= $3
-                ) t
-                GROUP BY account
-                HAVING SUM(delta) > 0",
+                    WHERE chain_id = $1 AND token = $2 AND block_number > $3
+                ),
+                net AS (
+                    SELECT account, SUM(delta) AS d FROM deltas_after GROUP BY account
+                )
+                SELECT b.account,
+                       (b.balance - COALESCE(net.d, 0))::NUMERIC AS balance
+                FROM balances b
+                LEFT JOIN net ON net.account = b.account
+                WHERE b.chain_id = $1 AND b.token = $2
+                  AND (b.balance - COALESCE(net.d, 0)) > 0",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&asset, Type::BYTEA),

@@ -5,33 +5,31 @@
 //! `hold_fungible_asset` — vault shares are ERC-20s, so the existing
 //! `FungibleAssetsDataSource` is the holder-snapshot oracle. The
 //! `Erc4626VaultDataSource` only adds vault validation and metadata.
-//!
-//! Rewards attribute to whoever holds at the snapshot block, so a deposit
-//! made just before the snapshot collects the period's reward. Acceptable
-//! as long as the cron cadence is tight (recommended: ≤5 min). Same
-//! limitation already applies to `hold_fungible_asset`.
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use alloy::{hex::ToHexExt, primitives::U256};
 use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
+        address::Address,
         campaign_target::{CampaignTarget, Erc4626VaultTarget},
         chain_type::ChainType,
         positions::{BaseWeightedPosition, BaseWeightedPositions},
     },
 };
+use metrom_data_sources::traits::fungible_assets::FungibleAssetUpdateEvent;
 
 use crate::{
     tasks::campaigns::process::{
-        ProcessedWhitelistAndBlacklist, enforce_data_source_ready, process_whitelist_and_blacklist,
-        retain_eoas_and_multisigs,
+        ProcessedWhitelistAndBlacklist, classify_eoas_and_multisigs, enforce_data_source_ready,
+        fungible_asset_updates_processor::FungibleAssetUpdatesProcessor,
+        process_whitelist_and_blacklist,
     },
     types::campaigns::{
         Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod,
-        ProcessCampaignContext, ProcessableCampaignTarget, ProcessedBundle,
+        ProcessCampaignContext, ProcessableCampaignTarget, ProcessedBundle, UpdatesProcessor,
     },
 };
 
@@ -64,9 +62,6 @@ impl ProcessableCampaignTarget for Erc4626VaultTarget {
         _: Arc<Db>,
         _: &DistributionPeriod,
     ) -> anyhow::Result<Option<f64>> {
-        // KPI plumbing is left to whoever first ships a KPI campaign on a
-        // vault — at that point the vault data source's `fetch_vault_usd_value`
-        // gets composed with the existing pricing pipeline.
         Ok(None)
     }
 }
@@ -122,31 +117,62 @@ impl CampaignProcessor for Erc4626VaultTarget {
             campaign.updated_at = Some(campaign.from);
         };
 
-        let block_number = resolver_client
-            .resolve_block_at(chain_type, chain_id, distribution_period.to)
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not resolve block at {} for chain with type {chain_type} and id {chain_id}",
-                    distribution_period.to
-                )
-            })?
-            .number;
+        let event_driven = fungible_assets_data_source.supports_fungible_asset_updates();
 
-        let mut holders = fungible_assets_data_source
-            .fetch_positions(self.vault, block_number)
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not fetch share holders for ERC-4626 vault {} at block {block_number}",
-                    self.vault
-                )
-            })?;
+        let (mut initial_holders, period_transfers) = if event_driven {
+            let from_block = resolver_client
+                .resolve_block_at(chain_type, chain_id, distribution_period.from)
+                .await
+                .with_context(|| {
+                    format!("Could not resolve block at {}", distribution_period.from)
+                })?
+                .number;
+            let to_block = resolver_client
+                .resolve_block_at(chain_type, chain_id, distribution_period.to)
+                .await
+                .with_context(|| format!("Could not resolve block at {}", distribution_period.to))?
+                .number;
+            let initial = fungible_assets_data_source
+                .fetch_positions(self.vault, from_block)
+                .await?;
+            let transfers = fungible_assets_data_source
+                .fetch_transfers(self.vault, from_block + 1, to_block)
+                .await?;
+            (initial, Some(transfers))
+        } else {
+            let block_number = resolver_client
+                .resolve_block_at(chain_type, chain_id, distribution_period.to)
+                .await
+                .with_context(|| format!("Could not resolve block at {}", distribution_period.to))?
+                .number;
+            (
+                fungible_assets_data_source
+                    .fetch_positions(self.vault, block_number)
+                    .await
+                    .with_context(|| {
+                        format!(
+                            "Could not fetch share holders for ERC-4626 vault {} at block {block_number}",
+                            self.vault
+                        )
+                    })?,
+                None,
+            )
+        };
 
-        retain_eoas_and_multisigs(&mut holders, resolver_client.as_ref(), chain_type, chain_id)
-            .await?;
+        let mut union: HashSet<Address> = initial_holders.keys().copied().collect();
+        if let Some(transfers) = period_transfers.as_ref() {
+            for update in transfers {
+                let FungibleAssetUpdateEvent::Transfer { from, to, .. } = &update.event;
+                union.insert(*from);
+                union.insert(*to);
+            }
+        }
+        let tracked =
+            classify_eoas_and_multisigs(union, resolver_client.as_ref(), chain_type, chain_id)
+                .await?;
+        initial_holders.retain(|address, _| tracked.contains(address));
 
-        let positions: BaseWeightedPositions = holders
+        let positions: BaseWeightedPositions = initial_holders
             .into_iter()
             .map(|(account, balance)| {
                 BaseWeightedPosition::new_non_negative(account.into(), account, balance, None)
@@ -159,7 +185,7 @@ impl CampaignProcessor for Erc4626VaultTarget {
             blacklist,
         } = process_whitelist_and_blacklist(campaign.specification.as_ref(), None, None);
 
-        Distributor::new(
+        let distributor = Distributor::new(
             chain_type,
             chain_id,
             db.clone(),
@@ -172,7 +198,16 @@ impl CampaignProcessor for Erc4626VaultTarget {
             whitelist,
             blacklist,
         )
-        .await?
-        .finalize()
+        .await?;
+
+        let mut processor = FungibleAssetUpdatesProcessor::new(distributor, tracked);
+
+        if let Some(transfers) = period_transfers {
+            for update in transfers {
+                processor.process(update)?;
+            }
+        }
+
+        processor.finalize()
     }
 }

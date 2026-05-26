@@ -3,6 +3,7 @@ mod amm_pool_liquidity;
 mod distributor;
 mod empty;
 mod erc4626_vault;
+mod fungible_asset_updates_processor;
 mod gmx_v1_liquidity;
 mod hold_fungible_asset;
 mod liquity_v2;
@@ -13,7 +14,7 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::{B256, U256};
+use alloy::primitives::B256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
@@ -338,20 +339,22 @@ fn process_whitelist_and_blacklist(
 
 const ADDRESS_CLASSIFICATION_CHUNK_SIZE: usize = 100;
 
-/// Drop holders that are smart contracts but not multisigs. EOAs and multisigs
-/// stay. The resolver caches classifications, so the warm-path cost is a single
+/// Classify the given addresses and return the subset that is allowed to earn
+/// rewards: EOAs and multisigs. Contracts that aren't multisigs are filtered
+/// out. The resolver caches classifications, so the warm-path cost is a single
 /// DB read per call.
-pub async fn retain_eoas_and_multisigs(
-    holders: &mut HashMap<Address, U256>,
+pub async fn classify_eoas_and_multisigs(
+    addresses: HashSet<Address>,
     resolver_client: &ResolverClient,
     chain_type: ChainType,
     chain_id: i32,
-) -> anyhow::Result<()> {
-    if holders.is_empty() {
-        return Ok(());
+) -> anyhow::Result<HashSet<Address>> {
+    if addresses.is_empty() {
+        return Ok(HashSet::new());
     }
 
-    let addresses: Vec<Address> = holders.keys().copied().collect();
+    let mut allowed: HashSet<Address> = addresses.clone();
+    let addresses: Vec<Address> = addresses.into_iter().collect();
     for chunk in addresses.chunks(ADDRESS_CLASSIFICATION_CHUNK_SIZE) {
         let chunk: HashSet<Address> = chunk.iter().copied().collect();
         let classifications = resolver_client
@@ -365,10 +368,10 @@ pub async fn retain_eoas_and_multisigs(
 
         for (address, classification) in classifications {
             if classification.is_contract && !classification.is_multisig {
-                holders.remove(&address);
+                allowed.remove(&address);
             }
         }
     }
 
-    Ok(())
+    Ok(allowed)
 }

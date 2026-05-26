@@ -4,16 +4,15 @@ use alloy::primitives::{B256, U256, address, b256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::address::{Address, B256Address};
 
-use crate::traits::DataSource;
+use crate::traits::{DataSource, Update};
 
 #[derive(Debug, Clone)]
-pub struct FungibleAssetTransferEvent {
-    pub block_number: i64,
-    pub block_time: NaiveDateTime,
-    pub log_index: i32,
-    pub from: Address,
-    pub to: Address,
-    pub value: U256,
+pub enum FungibleAssetUpdateEvent {
+    Transfer {
+        from: Address,
+        to: Address,
+        value: U256,
+    },
 }
 
 pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 4] = [
@@ -46,7 +45,7 @@ pub trait FungibleAssetsDataSource: DataSource {
         _asset: Address,
         _from_block: i64,
         _to_block: i64,
-    ) -> anyhow::Result<Vec<FungibleAssetTransferEvent>> {
+    ) -> anyhow::Result<Vec<Update<FungibleAssetUpdateEvent>>> {
         anyhow::bail!("This data source does not support fungible asset transfer updates")
     }
 
@@ -81,7 +80,7 @@ mockall::mock! {
             asset: Address,
             from_block: i64,
             to_block: i64,
-        ) -> anyhow::Result<Vec<FungibleAssetTransferEvent>>;
+        ) -> anyhow::Result<Vec<Update<FungibleAssetUpdateEvent>>>;
 
         async fn register_indexing_task(
             &self,
