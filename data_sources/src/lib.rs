@@ -2,6 +2,7 @@ mod aptos_indexer;
 mod clients;
 mod covalent;
 mod gql;
+mod hypersync_indexed_fungible_assets;
 pub mod registry;
 mod safe_api;
 mod svm_indexer;

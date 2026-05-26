@@ -48,6 +48,7 @@ use crate::{
         metrom::MetromSubgraphClient,
         odyssey::OdysseySubgraphClient,
     },
+    hypersync_indexed_fungible_assets::HypersyncIndexedFungibleAssetsClient,
     safe_api::SafeApiClient,
     svm_indexer::metrom::MetromSvmIndexerClient,
     the_graph_token_api::TheGraphTokenApiClient,
@@ -97,6 +98,11 @@ pub enum FungibleAssetsDataSourceConfig {
         url: String,
         api_key: String,
         network: String,
+    },
+    HypersyncIndexed {
+        db_connection_string: String,
+        db_ca_certificate_path: Option<String>,
+        indexer_endpoint: Option<String>,
     },
 }
 
@@ -781,6 +787,21 @@ impl DataSourcesRegistryBuilder {
                     network,
                 },
             ) => Arc::new(TheGraphTokenApiClient::new(url, api_key, network)?),
+            (
+                ChainType::Evm,
+                FungibleAssetsDataSourceConfig::HypersyncIndexed {
+                    db_connection_string,
+                    db_ca_certificate_path,
+                    indexer_endpoint: _,
+                },
+            ) => Arc::new(
+                HypersyncIndexedFungibleAssetsClient::new(
+                    chain_id,
+                    db_connection_string,
+                    db_ca_certificate_path,
+                )
+                .await?,
+            ),
             _ => return Err(DataSourcesRegistryBuilderError::Unsupported),
         };
 
