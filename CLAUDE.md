@@ -50,6 +50,24 @@ Never mention Claude, AI, or any tool name in commit messages, commit bodies,
 PR descriptions, or co-authored-by trailers. Commits go in under the
 maintainer's name only.
 
+## Planning documents
+
+Design plans, RFCs, milestone breakdowns, scratch notes and similar
+working documents must NOT be committed to the repo. Keep them outside
+the working tree (e.g. `/tmp`, a sibling directory, or your personal
+notes) while iterating. Only durable, project-level documentation
+(`CLAUDE.md`, top-level `README.md`, per-service config examples) belongs
+in-tree.
+
+## Code comments
+
+Keep comments to the bare minimum. Code should be clear enough not to require
+narration. Only add a comment when it carries information the code itself
+cannot (hidden invariants, surprising trade-offs, references to issues or
+specs, intentional `unimplemented!()` / `unsafe` reasoning). Never explain
+what the code does — the code says that already. No banner comments, no
+restating signatures, no "this function does X" headers.
+
 ## Big-picture architecture
 
 Three runnable services plus a constellation of supporting crates:
