@@ -185,6 +185,8 @@ pub enum DataSourcesRegistryBuilderError {
     ReqwestClient(#[from] reqwest_middleware::reqwest::Error),
     #[error("Could not build DB client")]
     Db(#[from] DbConnectError),
+    #[error("Could not build data source")]
+    Other(#[from] anyhow::Error),
 }
 
 #[derive(Default)]
@@ -792,13 +794,14 @@ impl DataSourcesRegistryBuilder {
                 FungibleAssetsDataSourceConfig::HypersyncIndexed {
                     db_connection_string,
                     db_ca_certificate_path,
-                    indexer_endpoint: _,
+                    indexer_endpoint,
                 },
             ) => Arc::new(
                 HypersyncIndexedFungibleAssetsClient::new(
                     chain_id,
                     db_connection_string,
                     db_ca_certificate_path,
+                    indexer_endpoint,
                 )
                 .await?,
             ),

@@ -1,7 +1,10 @@
 mod validate;
 
 use anyhow::Context;
-use metrom_commons::types::{BlockNumberAndTimestamp, chain_type::ChainType};
+use metrom_commons::types::{
+    BlockNumberAndTimestamp, address::Address, campaign_target::CampaignTarget,
+    chain_type::ChainType,
+};
 use metrom_data_sources::{registry::DataSourcesRegistry, traits::metrom::MetromDataSource};
 use metrom_resolver_client::ResolverClient;
 use std::sync::Arc;
@@ -80,10 +83,40 @@ pub async fn index_campaigns(
         };
     }
 
+    let registrations: Vec<(Address, alloy::primitives::B256, chrono::NaiveDateTime, chrono::NaiveDateTime)> =
+        indexed_campaigns
+            .iter()
+            .filter(|b| b.campaign.valid)
+            .filter_map(|b| {
+                let asset = match b.target.as_ref()? {
+                    CampaignTarget::HoldFungibleAsset(t) => t.asset,
+                    CampaignTarget::Erc4626Vault(t) => t.vault,
+                    _ => return None,
+                };
+                Some((asset, b.campaign.id, b.campaign.from, b.campaign.to))
+            })
+            .collect();
+
     let (valid, invalid) = db
         .advance_indexing(chain_type, chain_id, to_block.number, indexed_campaigns)
         .await
         .context("Could not advance indexing in the database")?;
+
+    if let Ok(fungible_assets) = data_sources_registry.try_get_fungible_asset(chain_type, chain_id) {
+        for (asset, campaign_id, from, to) in registrations {
+            if let Err(err) = fungible_assets
+                .register_indexing_task(asset, campaign_id, from, to)
+                .await
+            {
+                tracing::error!(
+                    %asset,
+                    %campaign_id,
+                    ?err,
+                    "Could not register fungible asset indexing task; manual recovery may be required"
+                );
+            }
+        }
+    }
 
     if valid + invalid == 0 {
         tracing::info!(

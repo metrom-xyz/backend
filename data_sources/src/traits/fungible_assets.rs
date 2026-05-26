@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use alloy::primitives::{U256, address, b256};
+use alloy::primitives::{B256, U256, address, b256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::address::{Address, B256Address};
 
@@ -49,6 +49,16 @@ pub trait FungibleAssetsDataSource: DataSource {
     ) -> anyhow::Result<Vec<FungibleAssetTransferEvent>> {
         anyhow::bail!("This data source does not support fungible asset transfer updates")
     }
+
+    async fn register_indexing_task(
+        &self,
+        _asset: Address,
+        _campaign_id: B256,
+        _from_time: NaiveDateTime,
+        _to_time: NaiveDateTime,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 mockall::mock! {
@@ -72,6 +82,14 @@ mockall::mock! {
             from_block: i64,
             to_block: i64,
         ) -> anyhow::Result<Vec<FungibleAssetTransferEvent>>;
+
+        async fn register_indexing_task(
+            &self,
+            asset: Address,
+            campaign_id: B256,
+            from_time: NaiveDateTime,
+            to_time: NaiveDateTime,
+        ) -> anyhow::Result<()>;
     }
 
     #[async_trait::async_trait]

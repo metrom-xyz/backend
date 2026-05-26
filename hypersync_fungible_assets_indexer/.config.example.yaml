@@ -1,0 +1,13 @@
+host: 0.0.0.0
+port: 31000
+db:
+  connection_string: "postgresql://user:password@127.0.0.1:5432/hypersync-fungible-assets-indexer"
+  pool_size: 5
+hypersync_api_token: ""
+pool_poll_interval_seconds: 5
+compactor_run_interval_seconds: 86400
+chains:
+  8453:
+    blocks_interval: 10000
+    poll_interval_seconds: 5
+    campaign_cooldown_seconds: 900

@@ -1,10 +1,14 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
-use alloy::primitives::U256;
+use alloy::primitives::{B256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use deadpool_postgres::Pool;
-use metrom_commons::{db::DbConnectError, types::address::Address};
+use metrom_commons::{
+    clients::{RetryableReqwestClient, get_retryable_http_client},
+    types::address::Address,
+};
+use serde::Serialize;
 use tokio_postgres::types::Type;
 
 use crate::traits::{
@@ -12,9 +16,22 @@ use crate::traits::{
     fungible_assets::{FungibleAssetTransferEvent, FungibleAssetsDataSource},
 };
 
+const REGISTER_TIMEOUT: Duration = Duration::from_secs(10);
+
 pub struct HypersyncIndexedFungibleAssetsClient {
     chain_id: i32,
     pool: Pool,
+    indexer_endpoint: Option<String>,
+    http: RetryableReqwestClient,
+}
+
+#[derive(Serialize)]
+struct RegisterPayload {
+    chain_id: i32,
+    token: Address,
+    campaign_id: B256,
+    from_time: NaiveDateTime,
+    to_time: NaiveDateTime,
 }
 
 impl HypersyncIndexedFungibleAssetsClient {
@@ -22,10 +39,15 @@ impl HypersyncIndexedFungibleAssetsClient {
         chain_id: i32,
         connection_string: String,
         ca_certificate_path: Option<String>,
-    ) -> Result<Self, DbConnectError> {
+        indexer_endpoint: Option<String>,
+    ) -> anyhow::Result<Self> {
+        let pool = metrom_commons::db::connect(connection_string, ca_certificate_path, 1).await?;
+        let http = get_retryable_http_client(REGISTER_TIMEOUT)?;
         Ok(Self {
             chain_id,
-            pool: metrom_commons::db::connect(connection_string, ca_certificate_path, 1).await?,
+            pool,
+            indexer_endpoint: indexer_endpoint.map(|s| s.trim_end_matches('/').into()),
+            http,
         })
     }
 
@@ -35,7 +57,7 @@ impl HypersyncIndexedFungibleAssetsClient {
             .get()
             .await?
             .query_opt(
-                "SELECT last_indexed_block, status
+                "SELECT last_indexed_block
                 FROM indexing_checkpoints
                 WHERE chain_id = $1 AND token = $2",
                 &[&self.chain_id, &asset],
@@ -47,20 +69,10 @@ impl HypersyncIndexedFungibleAssetsClient {
                     self.chain_id
                 )
             })?;
-
-        let Some(row) = row else {
-            return Ok(None);
-        };
-
-        let status: String = row.try_get("status")?;
-        if status == "stuck" {
-            anyhow::bail!(
-                "Indexer marked token {asset} on chain {} as stuck; cannot serve holders",
-                self.chain_id
-            );
+        match row {
+            Some(row) => Ok(Some(row.try_get("last_indexed_block")?)),
+            None => Ok(None),
         }
-
-        Ok(Some(row.try_get("last_indexed_block")?))
     }
 }
 
@@ -158,6 +170,47 @@ impl FungibleAssetsDataSource for HypersyncIndexedFungibleAssetsClient {
             });
         }
         Ok(out)
+    }
+
+    async fn register_indexing_task(
+        &self,
+        asset: Address,
+        campaign_id: B256,
+        from_time: NaiveDateTime,
+        to_time: NaiveDateTime,
+    ) -> anyhow::Result<()> {
+        let Some(endpoint) = self.indexer_endpoint.as_deref() else {
+            tracing::warn!(
+                chain_id = self.chain_id,
+                %asset,
+                %campaign_id,
+                "indexer_endpoint not configured; skipping push registration. \
+                 The indexer will not learn about this task until manual registration."
+            );
+            return Ok(());
+        };
+
+        let url = format!("{endpoint}/v1/register");
+        let payload = RegisterPayload {
+            chain_id: self.chain_id,
+            token: asset,
+            campaign_id,
+            from_time,
+            to_time,
+        };
+        let response = self
+            .http
+            .post(&url)
+            .json(&payload)
+            .send()
+            .await
+            .with_context(|| format!("Could not POST {url}"))?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            anyhow::bail!("Indexer register call failed: status={status}, body={body}");
+        }
+        Ok(())
     }
 }
 
