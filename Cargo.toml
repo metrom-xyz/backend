@@ -16,6 +16,7 @@ members = [
     "chain_adapter_svm",
     "commons",
     "data_sources",
+    "hypersync_fungible_assets_indexer",
     "hypersync_indexer_sdk",
     "hypersync_uni_v3_indexer",
     "metrics_api",

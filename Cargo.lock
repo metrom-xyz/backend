@@ -6692,6 +6692,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "metrom-hypersync-fungible-assets-indexer"
+version = "0.1.0"
+dependencies = [
+ "alloy",
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "deadpool-postgres",
+ "futures",
+ "hypersync-client",
+ "metrom-commons",
+ "metrom-hypersync-indexer-sdk",
+ "serde",
+ "tokio",
+ "tokio-postgres",
+ "tracing",
+]
+
+[[package]]
 name = "metrom-hypersync-indexer-sdk"
 version = "0.1.0"
 dependencies = [
