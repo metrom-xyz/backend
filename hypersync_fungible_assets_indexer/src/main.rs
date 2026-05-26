@@ -64,7 +64,10 @@ async fn main() -> anyhow::Result<()> {
         }
     });
 
-    let api_state = Arc::new(ApiState { db });
+    let api_state = Arc::new(ApiState {
+        db,
+        chain_ids: chains.keys().copied().collect(),
+    });
     let listener = TcpListener::bind((config.host, config.port))
         .await
         .expect("Could not bind HTTP listener");

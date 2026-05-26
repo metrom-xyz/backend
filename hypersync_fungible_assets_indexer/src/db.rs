@@ -202,4 +202,36 @@ impl Db {
             .with_context(|| format!("Could not delete stale tasks for chain {chain_id}"))?;
         Ok(deleted)
     }
+
+    pub async fn chain_stats(&self, chain_id: i32) -> anyhow::Result<ChainStats> {
+        let row = self
+            .pool
+            .get()
+            .await?
+            .query_one(
+                "SELECT
+                    COUNT(*) FILTER (WHERE active)        AS active_tokens,
+                    COUNT(*) FILTER (WHERE NOT active)    AS paused_tokens,
+                    COALESCE(MIN(last_indexed_block) FILTER (WHERE active), 0) AS min_indexed,
+                    COALESCE(MAX(last_indexed_block) FILTER (WHERE active), 0) AS max_indexed
+                FROM indexing_checkpoints
+                WHERE chain_id = $1",
+                &[&chain_id],
+            )
+            .await
+            .with_context(|| format!("Could not fetch stats for chain {chain_id}"))?;
+        Ok(ChainStats {
+            active_tokens: row.try_get::<_, i64>("active_tokens")? as u64,
+            paused_tokens: row.try_get::<_, i64>("paused_tokens")? as u64,
+            min_indexed_block: row.try_get::<_, i64>("min_indexed")?,
+            max_indexed_block: row.try_get::<_, i64>("max_indexed")?,
+        })
+    }
+}
+
+pub struct ChainStats {
+    pub active_tokens: u64,
+    pub paused_tokens: u64,
+    pub min_indexed_block: i64,
+    pub max_indexed_block: i64,
 }

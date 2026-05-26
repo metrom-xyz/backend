@@ -7,7 +7,10 @@ use deadpool_postgres::Pool;
 use metrom_commons::{db::DbConnectError, types::address::Address};
 use tokio_postgres::types::Type;
 
-use crate::traits::{DataSource, fungible_assets::FungibleAssetsDataSource};
+use crate::traits::{
+    DataSource,
+    fungible_assets::{FungibleAssetTransferEvent, FungibleAssetsDataSource},
+};
 
 pub struct HypersyncIndexedFungibleAssetsClient {
     chain_id: i32,
@@ -105,6 +108,56 @@ impl FungibleAssetsDataSource for HypersyncIndexedFungibleAssetsClient {
 
     async fn is_asset_supported(&self, _asset: Address) -> anyhow::Result<bool> {
         Ok(true)
+    }
+
+    fn supports_fungible_asset_updates(&self) -> bool {
+        true
+    }
+
+    async fn fetch_transfers(
+        &self,
+        asset: Address,
+        from_block: i64,
+        to_block: i64,
+    ) -> anyhow::Result<Vec<FungibleAssetTransferEvent>> {
+        let rows = self
+            .pool
+            .get()
+            .await?
+            .query_typed(
+                "SELECT block_number, block_time, log_index,
+                        from_address, to_address, value
+                FROM transfers
+                WHERE chain_id = $1 AND token = $2
+                  AND block_number BETWEEN $3 AND $4
+                ORDER BY block_number ASC, log_index ASC",
+                &[
+                    (&self.chain_id, Type::INT4),
+                    (&asset, Type::BYTEA),
+                    (&from_block, Type::INT8),
+                    (&to_block, Type::INT8),
+                ],
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not fetch transfers for token {asset} in [{from_block}, {to_block}] on chain {}",
+                    self.chain_id
+                )
+            })?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            out.push(FungibleAssetTransferEvent {
+                block_number: row.try_get("block_number")?,
+                block_time: row.try_get("block_time")?,
+                log_index: row.try_get("log_index")?,
+                from: row.try_get("from_address")?,
+                to: row.try_get("to_address")?,
+                value: row.try_get("value")?,
+            });
+        }
+        Ok(out)
     }
 }
 
