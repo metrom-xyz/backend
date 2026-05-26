@@ -1,0 +1,205 @@
+use anyhow::Context;
+use chrono::{Duration, NaiveDateTime};
+use metrom_commons::{db, types::address::Address};
+
+use crate::batch_db::BatchDb;
+
+#[derive(Clone)]
+pub struct Db {
+    pool: deadpool_postgres::Pool,
+}
+
+#[derive(Debug, Clone)]
+pub struct TokenState {
+    pub token: Address,
+    pub last_indexed_block: i64,
+}
+
+impl Db {
+    pub async fn connect(
+        connection_string: String,
+        ca_certificate_path: Option<String>,
+        pool_size: usize,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            pool: db::connect(connection_string, ca_certificate_path, pool_size)
+                .await
+                .context("Could not connect to the database")?,
+        })
+    }
+
+    pub async fn active_tokens(&self, chain_id: i32) -> anyhow::Result<Vec<TokenState>> {
+        let rows = self
+            .pool
+            .get()
+            .await?
+            .query(
+                "SELECT token, last_indexed_block
+                FROM indexing_checkpoints
+                WHERE chain_id = $1 AND active = TRUE",
+                &[&chain_id],
+            )
+            .await
+            .with_context(|| format!("Could not load active tokens for chain {chain_id}"))?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            out.push(TokenState {
+                token: row.try_get("token")?,
+                last_indexed_block: row.try_get("last_indexed_block")?,
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn token_has_relevant_campaign(
+        &self,
+        chain_id: i32,
+        token: Address,
+        cooldown: Duration,
+    ) -> anyhow::Result<bool> {
+        let cutoff = chrono::Utc::now().naive_utc() - cooldown;
+        let row = self
+            .pool
+            .get()
+            .await?
+            .query_one(
+                "SELECT EXISTS (
+                    SELECT 1 FROM indexing_tasks
+                    WHERE chain_id = $1 AND token = $2 AND to_time > $3
+                ) AS has_active",
+                &[&chain_id, &token, &cutoff],
+            )
+            .await
+            .with_context(|| {
+                format!("Could not check relevant campaigns for token {token} on chain {chain_id}")
+            })?;
+        Ok(row.try_get("has_active")?)
+    }
+
+    pub async fn token_indexing_windows(
+        &self,
+        chain_id: i32,
+        token: Address,
+    ) -> anyhow::Result<Vec<(NaiveDateTime, NaiveDateTime)>> {
+        let rows = self
+            .pool
+            .get()
+            .await?
+            .query(
+                "SELECT from_time, to_time FROM indexing_tasks
+                WHERE chain_id = $1 AND token = $2",
+                &[&chain_id, &token],
+            )
+            .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            out.push((row.try_get("from_time")?, row.try_get("to_time")?));
+        }
+        Ok(out)
+    }
+
+    pub async fn upsert_checkpoint(&self, chain_id: i32, token: Address) -> anyhow::Result<()> {
+        self.pool
+            .get()
+            .await?
+            .execute(
+                "INSERT INTO indexing_checkpoints (chain_id, token)
+                VALUES ($1, $2)
+                ON CONFLICT (chain_id, token) DO UPDATE SET active = TRUE",
+                &[&chain_id, &token],
+            )
+            .await
+            .with_context(|| {
+                format!("Could not upsert checkpoint for token {token} on chain {chain_id}")
+            })?;
+        Ok(())
+    }
+
+    pub async fn upsert_indexing_task(
+        &self,
+        chain_id: i32,
+        token: Address,
+        campaign_id: alloy::primitives::B256,
+        from_time: NaiveDateTime,
+        to_time: NaiveDateTime,
+    ) -> anyhow::Result<()> {
+        self.pool
+            .get()
+            .await?
+            .execute(
+                "INSERT INTO indexing_tasks (chain_id, token, campaign_id, from_time, to_time)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT (chain_id, token, campaign_id) DO UPDATE
+                SET from_time = EXCLUDED.from_time,
+                    to_time   = EXCLUDED.to_time",
+                &[&chain_id, &token, &campaign_id.as_slice(), &from_time, &to_time],
+            )
+            .await
+            .with_context(|| {
+                format!("Could not upsert indexing task for token {token} on chain {chain_id}")
+            })?;
+        Ok(())
+    }
+
+    pub async fn mark_paused(&self, chain_id: i32, token: Address) -> anyhow::Result<()> {
+        self.pool
+            .get()
+            .await?
+            .execute(
+                "UPDATE indexing_checkpoints SET active = FALSE
+                WHERE chain_id = $1 AND token = $2",
+                &[&chain_id, &token],
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn begin_batch(&self, chain_id: i32) -> anyhow::Result<BatchDb> {
+        BatchDb::new(chain_id, self.pool.get().await?).await
+    }
+
+    pub async fn compact_transfers(
+        &self,
+        chain_id: i32,
+        relevance_cutoff: NaiveDateTime,
+    ) -> anyhow::Result<u64> {
+        let deleted = self
+            .pool
+            .get()
+            .await?
+            .execute(
+                "DELETE FROM transfers t
+                WHERE t.chain_id = $1
+                  AND NOT EXISTS (
+                    SELECT 1 FROM indexing_tasks i
+                    WHERE i.chain_id = t.chain_id
+                      AND i.token = t.token
+                      AND t.block_time BETWEEN i.from_time AND i.to_time
+                      AND i.to_time > $2
+                  )",
+                &[&chain_id, &relevance_cutoff],
+            )
+            .await
+            .with_context(|| format!("Could not compact transfers for chain {chain_id}"))?;
+        Ok(deleted)
+    }
+
+    pub async fn delete_stale_tasks(
+        &self,
+        chain_id: i32,
+        relevance_cutoff: NaiveDateTime,
+    ) -> anyhow::Result<u64> {
+        let deleted = self
+            .pool
+            .get()
+            .await?
+            .execute(
+                "DELETE FROM indexing_tasks
+                WHERE chain_id = $1 AND to_time <= $2",
+                &[&chain_id, &relevance_cutoff],
+            )
+            .await
+            .with_context(|| format!("Could not delete stale tasks for chain {chain_id}"))?;
+        Ok(deleted)
+    }
+}

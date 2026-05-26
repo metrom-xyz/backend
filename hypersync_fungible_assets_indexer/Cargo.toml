@@ -8,13 +8,14 @@ rust-version.workspace = true
 alloy = { workspace = true, features = ["rpc", "rpc-types", "postgres"] }
 anyhow.workspace = true
 async-trait.workspace = true
+axum.workspace = true
 chrono.workspace = true
 deadpool-postgres.workspace = true
 futures.workspace = true
 hypersync-client = "0.23.0"
-metrom-commons = { path = "../commons" }
+metrom-commons = { path = "../commons", features = ["http"] }
 metrom-hypersync-indexer-sdk = { path = "../hypersync_indexer_sdk" }
 serde = { workspace = true, features = ["derive"] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
 tokio-postgres = { workspace = true, features = ["with-chrono-0_4"] }
 tracing.workspace = true

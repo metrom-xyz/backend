@@ -6698,6 +6698,7 @@ dependencies = [
  "alloy",
  "anyhow",
  "async-trait",
+ "axum 0.8.9",
  "chrono",
  "deadpool-postgres",
  "futures",
