@@ -49,6 +49,10 @@ pub struct CachingConfig {
     pub fungible_asset_support_cache_ttl: u64,
     pub eoa_classification_cache_ttl: u64,
     pub campaign_ids_by_owner_cache_ttl: u64,
+    pub whitelisted_tokens_cache_ttl: u64,
+    pub claim_accounts_cache_ttl: u64,
+    pub activities_cache_ttl: u64,
+    pub data_hashes_cache_ttl: u64,
 }
 
 #[derive(Deserialize)]

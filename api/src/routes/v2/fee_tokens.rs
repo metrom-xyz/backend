@@ -64,7 +64,7 @@ pub async fn get_fee_tokens(
     State(call_context): State<Arc<CallContext>>,
     Path((chain_type, chain_id)): Path<(ChainType, i32)>,
 ) -> Result<Json<Response>, ApiError> {
-    let chain_context = call_context
+    call_context
         .chain_context_by_type_and_id(chain_type, chain_id)
         .map_err(|cause| ApiError {
             status: StatusCode::BAD_REQUEST,
@@ -72,22 +72,14 @@ pub async fn get_fee_tokens(
             cause: Some(cause),
         })?;
 
-    let metrom_data_source = chain_context
-        .data_sources
-        .try_get_metrom(chain_type, chain_id)
-        .map_err(|cause| ApiError {
-            status: StatusCode::BAD_REQUEST,
-            message: "No Metrom data source".into(),
-            cause: Some(cause.into()),
-        })?;
-
-    let fee_token_minimum_rates = metrom_data_source
-        .fetch_whitelisted_fee_tokens()
+    let fee_token_minimum_rates = call_context
+        .resolver
+        .resolve_whitelisted_fee_tokens_in_chain(chain_type, chain_id)
         .await
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
-            message: format!("Could not fetch fee tokens in chain with id {chain_id}"),
-            cause: Some(cause),
+            message: format!("Could not resolve fee tokens in chain with id {chain_id}"),
+            cause: Some(cause.into()),
         })?;
 
     if fee_token_minimum_rates.is_empty() {

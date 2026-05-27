@@ -13,7 +13,6 @@ cynic.workspace = true
 deadpool-postgres.workspace = true
 futures.workspace = true
 metrom-commons = { path = "../commons", features = ["utoipa", "http"] }
-metrom-data-sources = { path = "../data_sources" }
 metrom-resolver-client = { path = "../resolver_client", features = ["utoipa"] }
 mimalloc = "0.1.50"
 moka = { workspace = true, features = ["future"] }

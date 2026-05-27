@@ -1,7 +1,6 @@
 use std::net::IpAddr;
 
 use metrom_commons::types::ByChainTypeAndId;
-use metrom_data_sources::registry::DataSourceConfig;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -29,14 +28,8 @@ pub struct SchedulesConfig {
 }
 
 #[derive(Deserialize)]
-pub struct DataSourcesConfig {
-    pub metrom: DataSourceConfig,
-}
-
-#[derive(Deserialize)]
 pub struct ChainConfig {
     pub pools_minimum_usd_tvl: f64,
-    pub data_sources: DataSourcesConfig,
 }
 
 #[derive(Deserialize)]

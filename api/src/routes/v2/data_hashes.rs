@@ -90,12 +90,12 @@ pub async fn get_data_hashes(
         });
     }
 
-    let chain_context = call_context
+    call_context
         .chain_context_by_type_and_id(chain_type, chain_id)
         .map_err(|cause| ApiError {
-            status: StatusCode::INTERNAL_SERVER_ERROR,
+            status: StatusCode::BAD_REQUEST,
             message: format!(
-                "No Metrom data source for chain with type {chain_type} and id {chain_id}"
+                "Unsupported chain with type {chain_type} and id {chain_id}"
             ),
             cause: Some(cause),
         })?;
@@ -115,24 +115,16 @@ pub async fn get_data_hashes(
         })?
         .naive_utc();
 
-    let metrom_data_source = chain_context
-        .data_sources
-        .try_get_metrom(chain_type, chain_id)
-        .map_err(|cause| ApiError {
-            status: StatusCode::BAD_REQUEST,
-            message: "No Metrom data source".into(),
-            cause: Some(cause.into()),
-        })?;
-
-    let raw_data_hashes = metrom_data_source
-        .fetch_data_hashes_in_range(campaign_id, from, to)
+    let raw_data_hashes = call_context
+        .resolver
+        .resolve_data_hashes_in_chain(chain_type, chain_id, campaign_id, from, to)
         .await
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: format!(
-                "Could not fetch data hashes from the data source in chain with type {chain_type} and id {chain_id} for campaign with id {campaign_id} between {from} to {to}"
+                "Could not resolve data hashes in chain with type {chain_type} and id {chain_id} for campaign with id {campaign_id} between {from} to {to}"
             ),
-            cause: Some(cause),
+            cause: Some(cause.into()),
         })?;
 
     if raw_data_hashes.is_empty() {

@@ -9,10 +9,7 @@ use axum::{
     Json,
     extract::{Path, Query as AxumQuery, State},
 };
-use futures::{
-    TryFutureExt,
-    stream::{FuturesUnordered, StreamExt},
-};
+use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_commons::{
     http::ApiError,
     types::{
@@ -157,20 +154,17 @@ pub async fn get_claim_accounts(
 ) -> Result<Json<ClaimAccountsResponse>, ApiError> {
     let mut futures = FuturesUnordered::<_>::new();
     for (chain_type, chains) in call_context.chain_context.iter() {
-        for (chain_id, chain_context) in chains.iter() {
-            let metrom = chain_context
-                .data_sources
-                .try_get_metrom(*chain_type, *chain_id)
-                .map_err(|cause| ApiError {
-                    status: StatusCode::INTERNAL_SERVER_ERROR,
-                    message: "No Metrom data source".into(),
-                    cause: Some(cause.into()),
-                })?;
-            futures.push(
-                metrom
-                    .fetch_claim_accounts()
-                    .map_ok(|accounts| (*chain_type, *chain_id, accounts)),
-            );
+        for chain_id in chains.keys() {
+            let chain_type = *chain_type;
+            let chain_id = *chain_id;
+            let resolver = call_context.resolver.clone();
+            futures.push(async move {
+                resolver
+                    .resolve_claim_accounts_in_chain(chain_type, chain_id)
+                    .await
+                    .map(|accounts| (chain_type, chain_id, accounts))
+                    .map_err(anyhow::Error::from)
+            });
         }
     }
 
@@ -178,7 +172,7 @@ pub async fn get_claim_accounts(
     while let Some(result) = futures.next().await {
         let (chain_type, chain_id, accounts_in_chain) = result.map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
-            message: "Could not fetch claim accounts".into(),
+            message: "Could not resolve claim accounts".into(),
             cause: Some(cause),
         })?;
         accounts

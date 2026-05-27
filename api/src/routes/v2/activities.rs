@@ -14,10 +14,9 @@ use metrom_commons::{
     remove_nested,
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
 };
-use metrom_data_sources::traits::metrom::{
-    ActivitiesPayload as DataSourceActivitiesPayload, ActivityTransactionId,
+use metrom_resolver_client::{
+    ActivitiesPayload as ResolvedActivitiesPayload, ActivityTransactionId, Token,
 };
-use metrom_resolver_client::Token;
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -144,20 +143,12 @@ pub async fn get_activities(
         });
     }
 
-    let chain_context = call_context
+    call_context
         .chain_context_by_type_and_id(chain_type, chain_id)
         .map_err(|cause| ApiError {
             status: StatusCode::BAD_REQUEST,
             message: format!("No chain context for chain with type {chain_type} and id {chain_id}"),
             cause: Some(cause),
-        })?;
-    let metrom_data_source = chain_context
-        .data_sources
-        .try_get_metrom(chain_type, chain_id)
-        .map_err(|cause| ApiError {
-            status: StatusCode::BAD_REQUEST,
-            message: "No Metrom data source".into(),
-            cause: Some(cause.into()),
         })?;
 
     let from = DateTime::from_timestamp(query.from as i64, 0)
@@ -175,15 +166,16 @@ pub async fn get_activities(
         })?
         .naive_utc();
 
-    let mut raw_activities = metrom_data_source
-        .fetch_activities(user, from, to)
+    let mut raw_activities = call_context
+        .resolver
+        .resolve_activities_in_chain(chain_type, chain_id, user, from, to)
         .await
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: format!(
-                "Could not fetch activities from the data source in chain with id {chain_id} for user {user}"
+                "Could not resolve activities in chain with id {chain_id} for user {user}"
             ),
-            cause: Some(cause),
+            cause: Some(cause.into()),
         })?;
 
     if raw_activities.is_empty() {
@@ -196,7 +188,7 @@ pub async fn get_activities(
     let selector = raw_activities.iter().fold(
         HashMap::new(),
         |mut acc: ByChainTypeAndId<HashSet<Address>>, raw_activities| {
-            if let DataSourceActivitiesPayload::ClaimReward(claim_reward) = &raw_activities.payload
+            if let ResolvedActivitiesPayload::ClaimReward(claim_reward) = &raw_activities.payload
             {
                 acc.entry(chain_type)
                     .or_default()
@@ -234,7 +226,7 @@ pub async fn get_activities(
                 timestamp: raw_activity.transaction.timestamp.and_utc().timestamp() as i32,
             },
             payload: match raw_activity.payload {
-                DataSourceActivitiesPayload::ClaimReward(claim_reward) => {
+                ResolvedActivitiesPayload::ClaimReward(claim_reward) => {
                     if !tokens.contains_key(&claim_reward.token_address) {
                         return Err(ApiError {
                             status: StatusCode::INTERNAL_SERVER_ERROR,
@@ -252,7 +244,7 @@ pub async fn get_activities(
                         receiver: claim_reward.receiver,
                     })
                 }
-                DataSourceActivitiesPayload::CreateCampaign(campaign_id) => {
+                ResolvedActivitiesPayload::CreateCampaign(campaign_id) => {
                     ActivitiesPayload::CreateCampaign { id: campaign_id }
                 }
             },

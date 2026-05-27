@@ -23,9 +23,10 @@ use thiserror::Error;
 // reexport this stuff
 pub use metrom_resolver_commons::{
     AaveV3Collateral, AaveV3UsdNetSupplySelector, ActiveTick, ActiveTickAndLiquidityInRange,
-    AddressClassification, AmmPool, AprData, CampaignAprDataSelector, Erc4626Vault,
+    ActivitiesPayload, Activity, ActivityClaimReward, ActivityTransaction, ActivityTransactionId,
+    AddressClassification, AmmPool, AprData, CampaignAprDataSelector, DataHash, Erc4626Vault,
     GmxV1Collateral, LiquityV2Collateral, PricedToken, PricedTokenWithTotalSupply, Tick, TickRange,
-    Token, TokenWithAddress,
+    Token, TokenWithAddress, WhitelistedToken,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1167,6 +1168,112 @@ impl ResolverClient {
             .await
             .map_err(ResolveError::Network)?
             .json::<BlockNumberAndTimestamp>()
+            .await
+            .map_err(ResolveError::Deserialize)
+    }
+
+    pub async fn resolve_whitelisted_fee_tokens_in_chain(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> Result<Vec<WhitelistedToken>, ResolveError> {
+        self.client
+            .get(format!(
+                "{}/metrom/{}/{}/whitelisted-fee-tokens",
+                self.base_url, chain_type, chain_id
+            ))
+            .send()
+            .await
+            .map_err(ResolveError::Network)?
+            .json::<Vec<WhitelistedToken>>()
+            .await
+            .map_err(ResolveError::Deserialize)
+    }
+
+    pub async fn resolve_whitelisted_reward_tokens_in_chain(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> Result<Vec<WhitelistedToken>, ResolveError> {
+        self.client
+            .get(format!(
+                "{}/metrom/{}/{}/whitelisted-reward-tokens",
+                self.base_url, chain_type, chain_id
+            ))
+            .send()
+            .await
+            .map_err(ResolveError::Network)?
+            .json::<Vec<WhitelistedToken>>()
+            .await
+            .map_err(ResolveError::Deserialize)
+    }
+
+    pub async fn resolve_claim_accounts_in_chain(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> Result<HashSet<Address>, ResolveError> {
+        self.client
+            .get(format!(
+                "{}/metrom/{}/{}/claim-accounts",
+                self.base_url, chain_type, chain_id
+            ))
+            .send()
+            .await
+            .map_err(ResolveError::Network)?
+            .json::<HashSet<Address>>()
+            .await
+            .map_err(ResolveError::Deserialize)
+    }
+
+    pub async fn resolve_activities_in_chain(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        user: Address,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> Result<Vec<Activity>, ResolveError> {
+        self.client
+            .get(format!(
+                "{}/metrom/{}/{}/activities/{}?from={}&to={}",
+                self.base_url,
+                chain_type,
+                chain_id,
+                user,
+                from.and_utc().timestamp(),
+                to.and_utc().timestamp(),
+            ))
+            .send()
+            .await
+            .map_err(ResolveError::Network)?
+            .json::<Vec<Activity>>()
+            .await
+            .map_err(ResolveError::Deserialize)
+    }
+
+    pub async fn resolve_data_hashes_in_chain(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        campaign_id: B256,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> Result<Vec<DataHash>, ResolveError> {
+        self.client
+            .get(format!(
+                "{}/metrom/{}/{}/data-hashes/{}?from={}&to={}",
+                self.base_url,
+                chain_type,
+                chain_id,
+                campaign_id,
+                from.and_utc().timestamp(),
+                to.and_utc().timestamp(),
+            ))
+            .send()
+            .await
+            .map_err(ResolveError::Network)?
+            .json::<Vec<DataHash>>()
             .await
             .map_err(ResolveError::Deserialize)
     }

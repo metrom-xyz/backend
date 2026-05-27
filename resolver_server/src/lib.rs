@@ -73,6 +73,12 @@ pub async fn start() {
         Duration::from_secs(config.caching.eoa_classification_cache_ttl);
     let campaign_ids_by_owner_cache_ttl =
         Duration::from_secs(config.caching.campaign_ids_by_owner_cache_ttl);
+    let whitelisted_tokens_cache_ttl =
+        Duration::from_secs(config.caching.whitelisted_tokens_cache_ttl);
+    let claim_accounts_cache_ttl =
+        Duration::from_secs(config.caching.claim_accounts_cache_ttl);
+    let activities_cache_ttl = Duration::from_secs(config.caching.activities_cache_ttl);
+    let data_hashes_cache_ttl = Duration::from_secs(config.caching.data_hashes_cache_ttl);
 
     let coingecko_client = CoingeckoClient::new(config.coingecko_api_key)
         .expect("Could not instantiate Coingecko client");
@@ -273,6 +279,10 @@ pub async fn start() {
                         chain_id,
                         data_sources.clone(),
                         campaign_ids_by_owner_cache_ttl,
+                        whitelisted_tokens_cache_ttl,
+                        claim_accounts_cache_ttl,
+                        activities_cache_ttl,
+                        data_hashes_cache_ttl,
                     )
                 });
 
@@ -400,6 +410,26 @@ pub async fn start() {
         .route(
             "/metrom/campaign-ids-by-owners",
             post(routes::metrom::resolve_campaign_ids_by_owners),
+        )
+        .route(
+            "/metrom/{chain_type}/{chain_id}/whitelisted-fee-tokens",
+            get(routes::metrom::resolve_whitelisted_fee_tokens),
+        )
+        .route(
+            "/metrom/{chain_type}/{chain_id}/whitelisted-reward-tokens",
+            get(routes::metrom::resolve_whitelisted_reward_tokens),
+        )
+        .route(
+            "/metrom/{chain_type}/{chain_id}/claim-accounts",
+            get(routes::metrom::resolve_claim_accounts),
+        )
+        .route(
+            "/metrom/{chain_type}/{chain_id}/activities/{user}",
+            get(routes::metrom::resolve_activities),
+        )
+        .route(
+            "/metrom/{chain_type}/{chain_id}/data-hashes/{campaign_id}",
+            get(routes::metrom::resolve_data_hashes_in_range),
         );
 
     let app = Router::new()

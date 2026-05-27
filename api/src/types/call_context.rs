@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use metrom_commons::types::{ByChainTypeAndId, chain_type::ChainType};
-use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 
 use crate::{
@@ -12,7 +11,6 @@ use crate::{
 
 pub struct ChainContext {
     pub pools_minimum_usd_tvl: f64,
-    pub data_sources: Arc<DataSourcesRegistry>,
 }
 
 pub struct CallContext {

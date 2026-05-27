@@ -12,7 +12,6 @@ use axum::{
     http::{Method, header},
 };
 use metrom_commons::types::{ByChainTypeAndId, chain_type::ChainType};
-use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use tokio::task::JoinSet;
 use tower_http::{
@@ -66,20 +65,10 @@ pub async fn start() {
                 turtle_supported_chains.push(chain_id);
             }
 
-            let mut data_sources_builder = DataSourcesRegistry::builder();
-
-            data_sources_builder
-                .with_metrom(chain_type, chain_id, chain_config.data_sources.metrom)
-                .await
-                .expect("Could not initialize Metrom data source");
-
-            let data_sources = Arc::new(data_sources_builder.build());
-
             chain_context.entry(chain_type).or_default().insert(
                 chain_id,
                 ChainContext {
                     pools_minimum_usd_tvl: chain_config.pools_minimum_usd_tvl,
-                    data_sources,
                 },
             );
         }

@@ -333,3 +333,47 @@ pub struct AprData {
     pub distributable_datas: HashMap<Address, DistributableData>,
     pub by_campaign: HashMap<B256, CampaignAprData>,
 }
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct WhitelistedToken {
+    pub address: Address,
+    pub minimum_rate: U256,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub enum ActivityTransactionId {
+    Hash(B256),
+    Numeric(U256),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ActivityTransaction {
+    pub id: ActivityTransactionId,
+    pub timestamp: NaiveDateTime,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ActivityClaimReward {
+    pub token_address: Address,
+    pub amount: U256,
+    pub receiver: Address,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub enum ActivitiesPayload {
+    ClaimReward(ActivityClaimReward),
+    CreateCampaign(B256),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Activity {
+    pub id: alloy::primitives::Bytes,
+    pub transaction: ActivityTransaction,
+    pub payload: ActivitiesPayload,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct DataHash {
+    pub timestamp: NaiveDateTime,
+    pub data_hash: B256,
+}

@@ -6415,7 +6415,6 @@ dependencies = [
  "deadpool-postgres",
  "futures",
  "metrom-commons",
- "metrom-data-sources",
  "metrom-resolver-client",
  "mimalloc",
  "moka",
