@@ -24,7 +24,6 @@ pub struct ChainConfig {
     pub max_rps: u32,
     pub safe_block_offset: u64,
     pub transactions_manager: TransactionsManagerConfig,
-    pub metrom_address: String,
 }
 
 #[derive(Debug, Deserialize)]
