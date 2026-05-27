@@ -65,18 +65,12 @@ struct PoolInformationAtBlockQuery {
 // initial campaign positions query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-official-subgraph", graphql_type = "Tick")]
-pub struct WrappedTickIdx {
-    pub tick_idx: SerdeI256,
-}
-
-#[derive(QueryFragment, Debug)]
 #[cynic(schema = "uniswap-v3-amm-official-subgraph", graphql_type = "Position")]
 struct PositionAtBlock {
     id: cynic::Id,
     owner: SerdeAddress,
-    tick_lower: WrappedTickIdx,
-    tick_upper: WrappedTickIdx,
+    tick_lower: i32,
+    tick_upper: i32,
     liquidity: SerdeU256,
 }
 
@@ -181,8 +175,8 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3OfficialSubgraph
                     id,
                     owner: subgraph_position.owner.0,
                     liquidity: subgraph_position.liquidity.0,
-                    lower_tick: serde_i256_to_i32(subgraph_position.tick_lower.tick_idx)?,
-                    upper_tick: serde_i256_to_i32(subgraph_position.tick_upper.tick_idx)?,
+                    lower_tick: subgraph_position.tick_lower,
+                    upper_tick: subgraph_position.tick_upper,
                     tokenized_vault_id: None,
                 });
             }

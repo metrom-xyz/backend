@@ -2119,8 +2119,8 @@ type Position {
   pool: Pool!
   token0: Token!
   token1: Token!
-  tickLower: Tick!
-  tickUpper: Tick!
+  tickLower: Int!
+  tickUpper: Int!
   liquidity: BigInt!
   depositedToken0: BigDecimal!
   depositedToken1: BigDecimal!
@@ -2478,48 +2478,22 @@ input Position_filter {
   token1_not_ends_with: String
   token1_not_ends_with_nocase: String
   token1_: Token_filter
-  tickLower: String
-  tickLower_not: String
-  tickLower_gt: String
-  tickLower_lt: String
-  tickLower_gte: String
-  tickLower_lte: String
-  tickLower_in: [String!]
-  tickLower_not_in: [String!]
-  tickLower_contains: String
-  tickLower_contains_nocase: String
-  tickLower_not_contains: String
-  tickLower_not_contains_nocase: String
-  tickLower_starts_with: String
-  tickLower_starts_with_nocase: String
-  tickLower_not_starts_with: String
-  tickLower_not_starts_with_nocase: String
-  tickLower_ends_with: String
-  tickLower_ends_with_nocase: String
-  tickLower_not_ends_with: String
-  tickLower_not_ends_with_nocase: String
-  tickLower_: Tick_filter
-  tickUpper: String
-  tickUpper_not: String
-  tickUpper_gt: String
-  tickUpper_lt: String
-  tickUpper_gte: String
-  tickUpper_lte: String
-  tickUpper_in: [String!]
-  tickUpper_not_in: [String!]
-  tickUpper_contains: String
-  tickUpper_contains_nocase: String
-  tickUpper_not_contains: String
-  tickUpper_not_contains_nocase: String
-  tickUpper_starts_with: String
-  tickUpper_starts_with_nocase: String
-  tickUpper_not_starts_with: String
-  tickUpper_not_starts_with_nocase: String
-  tickUpper_ends_with: String
-  tickUpper_ends_with_nocase: String
-  tickUpper_not_ends_with: String
-  tickUpper_not_ends_with_nocase: String
-  tickUpper_: Tick_filter
+  tickLower: Int
+  tickLower_not: Int
+  tickLower_gt: Int
+  tickLower_lt: Int
+  tickLower_gte: Int
+  tickLower_lte: Int
+  tickLower_in: [Int!]
+  tickLower_not_in: [Int!]
+  tickUpper: Int
+  tickUpper_not: Int
+  tickUpper_gt: Int
+  tickUpper_lt: Int
+  tickUpper_gte: Int
+  tickUpper_lte: Int
+  tickUpper_in: [Int!]
+  tickUpper_not_in: [Int!]
   liquidity: BigInt
   liquidity_not: BigInt
   liquidity_gt: BigInt

@@ -16,7 +16,8 @@ use metrom_commons::types::{
 
 use crate::{
     gql::{
-        PAGE_SIZE, uniswap_v3_amm_official_subgraph_schema as schema, utils::subgraph_fee_to_f64,
+        PAGE_SIZE, uniswap_v3_amm_official_subgraph_schema as schema,
+        utils::{serde_i256_to_i32, subgraph_fee_to_f64},
     },
     traits::amm::{PriceableAmmDataSource, PriceableAmmPool, PriceableToken},
 };
@@ -69,7 +70,6 @@ struct PriceableAmmPoolsByAddressesQuery {
     )]
     pools: Vec<SubgraphPriceableAmmPool>,
 }
-
 
 // all priceable pools query structs
 
@@ -142,7 +142,7 @@ struct LiquidityByOwnersQueryVariables {
     last_id: Option<cynic::Id>,
     liquidity_gt: Option<SerdeU256>,
     addresses: Option<Vec<SerdeAddress>>,
-    tick: Option<SerdeI256>,
+    tick: Option<i32>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -159,8 +159,8 @@ struct LiquidityByOwnersQuery {
             pool: $pool,
             liquidity_gt: $liquidity_gt,
             owner_in: $addresses,
-            tickLower_: { tickIdx_lte: $tick },
-            tickUpper_: { tickIdx_gte: $tick }
+            tickLower_lte: $tick,
+            tickUpper_gte: $tick
         }
     )]
     positions: Vec<SubgraphLiquidityPosition>,
@@ -308,18 +308,17 @@ impl PriceableAmmDataSource for UniswapV3OfficialPriceableSubgraphClient {
 
         let mut last_id: cynic::Id = "".into();
 
-        let tick: SerdeI256 = self
-            .client
-            .query(PoolTickQuery::build(PoolTickQueryVariables {
-                pool: pool_id.encode_hex_with_prefix().into(),
-            }))
-            .await?
-            .pool
-            .with_context(|| format!("No pool with id {pool_id}"))?
-            .tick
-            .unwrap_or(SerdeI256(I256::ZERO))
-            .0
-            .into();
+        let tick = serde_i256_to_i32(
+            self.client
+                .query(PoolTickQuery::build(PoolTickQueryVariables {
+                    pool: pool_id.encode_hex_with_prefix().into(),
+                }))
+                .await?
+                .pool
+                .with_context(|| format!("No pool with id {pool_id}"))?
+                .tick
+                .unwrap_or(SerdeI256(I256::ZERO)),
+        )?;
 
         loop {
             let positions = self
