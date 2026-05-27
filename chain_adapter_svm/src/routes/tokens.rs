@@ -1,13 +1,14 @@
 use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::U256;
+use anchor_client::ClientError as AnchorClientError;
 use anchor_lang::prelude::Pubkey;
 use axum::{
     Json,
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use futures::{FutureExt, StreamExt, TryFutureExt, stream::FuturesUnordered};
+use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
 use metrom_chain_adapter_commons::{
     Token, UpdateWhitelistedTokenRatesRequestBody, WhitelistedTokenRates,
 };
@@ -89,13 +90,17 @@ pub async fn fetch_whitelisted_token_rates(
             &[b"minimum_reward_token_rate", pubkey.as_ref()],
             &metrom::ID,
         );
-
+        let pubkey = *pubkey;
+        let metrom = chain_context.metrom.clone();
         current_rate_futures.push(
-            chain_context
-                .metrom
-                .account::<accounts::MinimumTokenRate>(pda)
-                .map_ok(|rate| (true, *pubkey, rate))
-                .boxed(),
+            async move {
+                match metrom.account::<accounts::MinimumTokenRate>(pda).await {
+                    Ok(rate) => Ok((true, pubkey, Some(rate))),
+                    Err(AnchorClientError::AccountNotFound) => Ok((true, pubkey, None)),
+                    Err(err) => Err(err),
+                }
+            }
+            .boxed(),
         );
     }
 
@@ -104,13 +109,17 @@ pub async fn fetch_whitelisted_token_rates(
             &[b"minimum_fee_token_rate", pubkey.as_ref()],
             &metrom::ID,
         );
-
+        let pubkey = *pubkey;
+        let metrom = chain_context.metrom.clone();
         current_rate_futures.push(
-            chain_context
-                .metrom
-                .account::<accounts::MinimumTokenRate>(pda)
-                .map_ok(|rate| (false, *pubkey, rate))
-                .boxed(),
+            async move {
+                match metrom.account::<accounts::MinimumTokenRate>(pda).await {
+                    Ok(rate) => Ok((false, pubkey, Some(rate))),
+                    Err(AnchorClientError::AccountNotFound) => Ok((false, pubkey, None)),
+                    Err(err) => Err(err),
+                }
+            }
+            .boxed(),
         );
     }
 
@@ -123,11 +132,12 @@ pub async fn fetch_whitelisted_token_rates(
             cause: Some(cause.into()),
         })?;
         let address = Address::B256(pubkey.as_array().into());
+        let rate_value = rate.map_or(U256::ZERO, |r| r.minimum_rate.try_into().unwrap());
 
         if rewards {
-            reward_token_rates.insert(address, rate.minimum_rate.try_into().unwrap());
+            reward_token_rates.insert(address, rate_value);
         } else {
-            fee_token_rates.insert(address, rate.minimum_rate.try_into().unwrap());
+            fee_token_rates.insert(address, rate_value);
         }
     }
 
