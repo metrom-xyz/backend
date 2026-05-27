@@ -1010,6 +1010,22 @@ impl ResolverClient {
         .await
     }
 
+    pub async fn resolve_campaign_ids_by_owners_in_chain(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        owners: HashSet<Address>,
+    ) -> Result<HashMap<Address, Vec<B256>>, ResolveError> {
+        self.resolve_single::<_, HashMap<Address, Vec<B256>>, ()>(
+            "metrom/campaign-ids-by-owners",
+            chain_type,
+            chain_id,
+            owners,
+            None::<()>,
+        )
+        .await
+    }
+
     pub async fn resolve_all_odyssey_strategy_assets(
         &self,
         selector: ByChainTypeAndId<HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>>>,

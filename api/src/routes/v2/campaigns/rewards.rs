@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use alloy::primitives::B256;
 use axum::{
@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, Query as AxumQuery, State},
 };
 use chrono::Utc;
-use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
+use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_commons::{
     constants::MAX_APR,
     http::ApiError,
@@ -124,28 +124,25 @@ pub async fn get_reward_campaigns(
     let owners: Option<Vec<Address>> =
         parse_vector_query!(Address, query.owners, "Invalid owners filter");
     let campaign_ids = if let Some(owners) = owners {
+        let owners: HashSet<Address> = owners.into_iter().collect();
         let mut futures = FuturesUnordered::<_>::new();
         for (context_chain_type, chains) in call_context.chain_context.iter() {
-            for (chain_id, chain_context) in chains.iter() {
-                let metrom = chain_context
-                    .data_sources
-                    .try_get_metrom(*context_chain_type, *chain_id)
-                    .map_err(|cause| ApiError {
-                        status: StatusCode::INTERNAL_SERVER_ERROR,
-                        message: "No Metrom data source".into(),
-                        cause: Some(cause.into()),
-                    })?;
+            for chain_id in chains.keys() {
                 let context_chain_type = *context_chain_type;
                 let chain_id = *chain_id;
-                futures.push(
-                    metrom
-                        .fetch_campaign_ids_by_owners(owners.clone())
+                let resolver = call_context.resolver.clone();
+                let owners = owners.clone();
+                futures.push(async move {
+                    resolver
+                        .resolve_campaign_ids_by_owners_in_chain(context_chain_type, chain_id, owners)
+                        .await
+                        .map(|entries| entries.into_values().flatten().collect::<Vec<_>>())
                         .map_err(move |err| {
                             anyhow::anyhow!(
-                                "Could not fetch campaign ids by owners in chain with type {context_chain_type} and id {chain_id}: {err:?}"
+                                "Could not resolve campaign ids by owners in chain with type {context_chain_type} and id {chain_id}: {err:?}"
                             )
-                        }),
-                );
+                        })
+                });
             }
         }
 

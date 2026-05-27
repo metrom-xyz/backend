@@ -13,8 +13,8 @@ use crate::resolvers::{
     apr_data::AprDataResolver, coingecko::CoingeckoResolver, covalent::CovalentResolver,
     defillama::DefiLlamaResolver, erc4626::Erc4626Resolver,
     fungible_assets::FungibleAssetsResolver, gmx_v1::GmxV1Resolver,
-    liquity_v2::LiquityV2Resolver, odyssey::OdysseyResolver, prices::PricesResolver,
-    tokens::TokensResolver,
+    liquity_v2::LiquityV2Resolver, metrom::MetromResolver, odyssey::OdysseyResolver,
+    prices::PricesResolver, tokens::TokensResolver,
 };
 
 #[derive(Deserialize)]
@@ -48,10 +48,12 @@ pub struct CachingConfig {
     pub erc4626_vaults_cache_ttl: u64,
     pub fungible_asset_support_cache_ttl: u64,
     pub eoa_classification_cache_ttl: u64,
+    pub campaign_ids_by_owner_cache_ttl: u64,
 }
 
 #[derive(Deserialize)]
 pub struct DataSourcesConfig {
+    pub metrom: Option<DataSourceConfig>,
     pub dexes: HashMap<String, DexDataSourceConfig>,
     pub liquity_v2s: HashMap<String, DataSourceConfig>,
     pub gmx_v1s: HashMap<String, DataSourceConfig>,
@@ -101,6 +103,7 @@ pub struct Resolvers {
     pub apr_data: AprDataResolver,
     pub erc4626: Erc4626Resolver,
     pub fungible_assets: Option<FungibleAssetsResolver>,
+    pub metrom: Option<MetromResolver>,
 }
 
 pub struct ChainCallContext {

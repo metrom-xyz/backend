@@ -28,7 +28,7 @@ use crate::{
         aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
         apr_data::AprDataResolver, coingecko::CoingeckoResolver, covalent::CovalentResolver,
         defillama::DefiLlamaResolver, erc4626::Erc4626Resolver,
-        fungible_assets::FungibleAssetsResolver, odyssey::OdysseyResolver,
+        fungible_assets::FungibleAssetsResolver, metrom::MetromResolver, odyssey::OdysseyResolver,
         prices::PricesResolver, tokens::TokensResolver,
     },
     types::{CallContext, ChainCallContext, Config, Resolvers},
@@ -71,6 +71,8 @@ pub async fn start() {
         Duration::from_secs(config.caching.fungible_asset_support_cache_ttl);
     let eoa_classification_cache_ttl =
         Duration::from_secs(config.caching.eoa_classification_cache_ttl);
+    let campaign_ids_by_owner_cache_ttl =
+        Duration::from_secs(config.caching.campaign_ids_by_owner_cache_ttl);
 
     let coingecko_client = CoingeckoClient::new(config.coingecko_api_key)
         .expect("Could not instantiate Coingecko client");
@@ -149,6 +151,13 @@ pub async fn start() {
                     .with_fungible_assets(chain_type, chain_id, source)
                     .await
                     .expect("Could not add fungible assets data source");
+            }
+
+            if let Some(source) = chain_config.data_sources.metrom {
+                data_sources_builder
+                    .with_metrom(chain_type, chain_id, source)
+                    .await
+                    .expect("Could not add metrom data source");
             }
 
             if let Some(sources) = chain_config.data_sources.multisigs {
@@ -253,6 +262,20 @@ pub async fn start() {
                 .cloned()
                 .map(|ds| FungibleAssetsResolver::new(ds, fungible_asset_support_cache_ttl));
 
+            let metrom_resolver = data_sources
+                .metrom
+                .get(&chain_type)
+                .and_then(|by_id| by_id.get(&chain_id))
+                .and_then(|opt| opt.as_ref())
+                .map(|_| {
+                    MetromResolver::new(
+                        chain_type,
+                        chain_id,
+                        data_sources.clone(),
+                        campaign_ids_by_owner_cache_ttl,
+                    )
+                });
+
             call_context.entry(chain_type).or_default().insert(
                 chain_id,
                 ChainCallContext {
@@ -278,6 +301,7 @@ pub async fn start() {
                         apr_data: apr_data_resolver,
                         erc4626: erc4626_resolver,
                         fungible_assets: fungible_assets_resolver,
+                        metrom: metrom_resolver,
                     },
                 },
             );
@@ -372,7 +396,11 @@ pub async fn start() {
             "/fungible-assets/{chain_type}/{chain_id}/{address}",
             get(routes::fungible_assets::resolve),
         )
-        .route("/apr-datas", post(routes::apr_data::resolve));
+        .route("/apr-datas", post(routes::apr_data::resolve))
+        .route(
+            "/metrom/campaign-ids-by-owners",
+            post(routes::metrom::resolve_campaign_ids_by_owners),
+        );
 
     let app = Router::new()
         .nest("/v1/resolvers", v1_resolvers_router)

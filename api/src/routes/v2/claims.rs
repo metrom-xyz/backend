@@ -220,30 +220,28 @@ pub async fn get_reimbursements(
 ) -> Result<Json<ReimbursementsResponse>, ApiError> {
     let mut futures = FuturesUnordered::<_>::new();
     for (context_chain_type, chains) in call_context.chain_context.iter() {
-        for (chain_id, chain_context) in chains.iter() {
-            let metrom = chain_context
-                .data_sources
-                .try_get_metrom(*context_chain_type, *chain_id)
-                .map_err(|cause| ApiError {
-                    status: StatusCode::INTERNAL_SERVER_ERROR,
-                    message: "No Metrom data source".into(),
-                    cause: Some(cause.into()),
-                })?;
+        for chain_id in chains.keys() {
             let context_chain_type = *context_chain_type;
             let chain_id = *chain_id;
-            futures.push(
-                metrom
-                    .fetch_campaign_ids_by_owners(vec![user])
-                    .map_ok(move |ids| {
-                        ids.into_iter()
+            let resolver = call_context.resolver.clone();
+            futures.push(async move {
+                let owners = HashSet::from([user]);
+                resolver
+                    .resolve_campaign_ids_by_owners_in_chain(context_chain_type, chain_id, owners)
+                    .await
+                    .map(move |entries| {
+                        entries
+                            .into_values()
+                            .flatten()
                             .map(move |id| (context_chain_type, chain_id, id))
+                            .collect::<Vec<_>>()
                     })
                     .map_err(move |err| {
                         anyhow::anyhow!(
-                            "Could not fetch campaign ids by owners in chain with type {context_chain_type} and id {chain_id}: {err:?}"
+                            "Could not resolve campaign ids by owner in chain with type {context_chain_type} and id {chain_id}: {err:?}"
                         )
-                    }),
-            );
+                    })
+            });
         }
     }
 

@@ -7,6 +7,7 @@ pub mod erc4626;
 pub mod fungible_assets;
 pub mod gmx_v1;
 pub mod liquity_v2;
+pub mod metrom;
 pub mod odyssey;
 pub mod prices;
 pub mod tokens;
