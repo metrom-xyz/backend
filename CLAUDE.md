@@ -52,11 +52,11 @@ maintainer's name only.
 
 ## Docker image tagging
 
-Always tag service Docker images as `ghcr.io/metrom-xyz/<SERVICE_NAME>:<CARGO_VERSION>`
-(e.g. `ghcr.io/metrom-xyz/api:2.90.0`, `ghcr.io/metrom-xyz/resolver:2.87.0`).
-The version segment is the crate's `Cargo.toml` `version` field — never the
-git tag, never a `v` prefix. Service names match the workflow `IMAGE_NAME`
-in `.github/workflows/<service>-docker.yml`.
+Always tag service Docker images as `ghcr.io/metrom-xyz/<SERVICE_NAME>:v<CARGO_VERSION>`
+(e.g. `ghcr.io/metrom-xyz/api:v2.91.0`, `ghcr.io/metrom-xyz/resolver:v2.88.0`).
+The image tag is `v` + the crate's `Cargo.toml` `version` field. Service names
+match the workflow `IMAGE_NAME` in `.github/workflows/<service>-docker.yml`.
+This matches the git tag suffix (`<service>/v<X.Y.Z>`).
 
 ## Planning documents
 
