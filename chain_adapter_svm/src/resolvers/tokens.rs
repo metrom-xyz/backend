@@ -92,17 +92,20 @@ impl TokensResolver {
             };
 
             let metadata = metadatas.next().unwrap();
-            let metadata = if let Some(metadata) = metadata {
-                metadata
-            } else {
-                tracing::warn!("No metadata resolved for pubkey {pubkey}");
-                continue;
+            let (name, symbol) = match metadata {
+                Some(metadata) => (metadata.name, metadata.symbol),
+                None => {
+                    tracing::warn!(
+                        "No Metaplex metadata for pubkey {pubkey}, falling back to empty name/symbol"
+                    );
+                    (String::new(), String::new())
+                }
             };
 
             let resolved_token = Token {
                 decimals: decimals as i32,
-                name: metadata.name,
-                symbol: metadata.symbol,
+                name,
+                symbol,
             };
 
             resolved.insert(pubkey, resolved_token.clone());
