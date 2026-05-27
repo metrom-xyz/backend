@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use alloy::primitives::{B256, U256, utils::format_units};
@@ -244,6 +244,30 @@ impl AprDataResolver {
             }
         }
 
+        macro_rules! timed {
+            ($label:literal, $fut:expr) => {
+                async {
+                    tracing::info!(
+                        sub_resolver = $label,
+                        chain_type = %self.chain_type,
+                        chain_id = self.chain_id,
+                        "apr_data sub-resolver start",
+                    );
+                    let start = Instant::now();
+                    let result = $fut.await;
+                    tracing::info!(
+                        sub_resolver = $label,
+                        chain_type = %self.chain_type,
+                        chain_id = self.chain_id,
+                        elapsed_ms = start.elapsed().as_millis() as u64,
+                        ok = result.is_ok(),
+                        "apr_data sub-resolver done",
+                    );
+                    result
+                }
+            };
+        }
+
         let (
             priced_tokens,
             priced_token_with_total_supplies,
@@ -258,74 +282,110 @@ impl AprDataResolver {
             erc4626_vaults,
             erc4626_holder_shares,
         ) = try_join!(
-            tokens_resolver.resolve_priced(
-                selectors.priced_tokens,
-                chain_adapter_client,
-                coingecko_resolver,
-                defillama_resolver,
-                covalent_resolver,
-                prices_resolver
+            timed!(
+                "tokens.resolve_priced",
+                tokens_resolver.resolve_priced(
+                    selectors.priced_tokens,
+                    chain_adapter_client,
+                    coingecko_resolver,
+                    defillama_resolver,
+                    covalent_resolver,
+                    prices_resolver
+                )
             ),
-            tokens_resolver.resolve_priced_with_usd_total_supply(
-                selectors.priced_tokens_with_total_supplies,
-                chain_adapter_client,
-                coingecko_resolver,
-                defillama_resolver,
-                covalent_resolver,
-                prices_resolver
+            timed!(
+                "tokens.resolve_priced_with_usd_total_supply",
+                tokens_resolver.resolve_priced_with_usd_total_supply(
+                    selectors.priced_tokens_with_total_supplies,
+                    chain_adapter_client,
+                    coingecko_resolver,
+                    defillama_resolver,
+                    covalent_resolver,
+                    prices_resolver
+                )
             ),
-            amm_resolver.resolve_pools(
-                selectors.amm_pools_with_tvl,
-                coingecko_resolver,
-                prices_resolver,
-                true,
-                true
+            timed!(
+                "amm.resolve_pools",
+                amm_resolver.resolve_pools(
+                    selectors.amm_pools_with_tvl,
+                    coingecko_resolver,
+                    prices_resolver,
+                    true,
+                    true
+                )
             ),
-            amm_resolver.resolve_active_ticks_and_liquidities_in_ranges(
-                selectors.amm_pool_liquidities_in_ranges
+            timed!(
+                "amm.resolve_active_ticks_and_liquidities_in_ranges",
+                amm_resolver.resolve_active_ticks_and_liquidities_in_ranges(
+                    selectors.amm_pool_liquidities_in_ranges
+                )
             ),
-            liquity_v2_resolver.resolve_collaterals(
-                selectors.liquity_v2_collaterals,
-                coingecko_resolver,
-                defillama_resolver,
-                covalent_resolver,
-                prices_resolver
+            timed!(
+                "liquity_v2.resolve_collaterals",
+                liquity_v2_resolver.resolve_collaterals(
+                    selectors.liquity_v2_collaterals,
+                    coingecko_resolver,
+                    defillama_resolver,
+                    covalent_resolver,
+                    prices_resolver
+                )
             ),
-            gmx_v1_resolver.resolve_collaterals(
-                selectors.gmx_v1_collaterals,
-                coingecko_resolver,
-                defillama_resolver,
-                covalent_resolver,
-                prices_resolver
+            timed!(
+                "gmx_v1.resolve_collaterals",
+                gmx_v1_resolver.resolve_collaterals(
+                    selectors.gmx_v1_collaterals,
+                    coingecko_resolver,
+                    defillama_resolver,
+                    covalent_resolver,
+                    prices_resolver
+                )
             ),
-            amm_resolver
-                .resolve_liquidities_by_addresses(selectors.amm_pool_liquidities_by_addresses),
-            aave_v3_resolver.resolve_collaterals(
-                selectors.aave_v3_collaterals,
-                coingecko_resolver,
-                defillama_resolver,
-                covalent_resolver,
-                prices_resolver
+            timed!(
+                "amm.resolve_liquidities_by_addresses",
+                amm_resolver
+                    .resolve_liquidities_by_addresses(selectors.amm_pool_liquidities_by_addresses)
             ),
-            aave_v3_resolver.resolve_usd_net_supplies(
-                selectors.aave_v3_usd_net_supplies,
-                coingecko_resolver,
-                defillama_resolver,
-                covalent_resolver,
-                prices_resolver
+            timed!(
+                "aave_v3.resolve_collaterals",
+                aave_v3_resolver.resolve_collaterals(
+                    selectors.aave_v3_collaterals,
+                    coingecko_resolver,
+                    defillama_resolver,
+                    covalent_resolver,
+                    prices_resolver
+                )
             ),
-            odyssey_resolver.resolve_strategy_assets(
-                selectors.odyssey_strategy_assets,
-                coingecko_resolver,
-                defillama_resolver,
-                covalent_resolver,
-                prices_resolver
+            timed!(
+                "aave_v3.resolve_usd_net_supplies",
+                aave_v3_resolver.resolve_usd_net_supplies(
+                    selectors.aave_v3_usd_net_supplies,
+                    coingecko_resolver,
+                    defillama_resolver,
+                    covalent_resolver,
+                    prices_resolver
+                )
             ),
-            erc4626_resolver.resolve_vaults(selectors.erc4626_vaults),
-            erc4626_resolver.resolve_vault_holder_shares(
-                chain_adapter_client,
-                addresses_resolver,
-                selectors.erc4626_vault_holders,
+            timed!(
+                "odyssey.resolve_strategy_assets",
+                odyssey_resolver.resolve_strategy_assets(
+                    selectors.odyssey_strategy_assets,
+                    coingecko_resolver,
+                    defillama_resolver,
+                    covalent_resolver,
+                    prices_resolver
+                )
+            ),
+            timed!(
+                "erc4626.resolve_vaults",
+                erc4626_resolver.resolve_vaults(selectors.erc4626_vaults)
+            ),
+            timed!(
+                "erc4626.resolve_vault_holder_shares",
+                erc4626_resolver.resolve_vault_holder_shares(
+                    chain_adapter_client,
+                    addresses_resolver,
+                    selectors.erc4626_vault_holders,
+                )
             ),
         )?;
 

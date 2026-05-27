@@ -26,7 +26,7 @@ pub const DURATION_7_MINUTES_AND_A_HALF_SECONDS: Duration = Duration::from_secs(
 pub const DATA_MANAGER_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DATA_MANAGER_MAX_RPS: u32 = 5;
 
-pub const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
+pub const RESOLVER_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(20);
 
