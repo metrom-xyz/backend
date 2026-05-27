@@ -163,24 +163,112 @@ impl Db {
         chain_id: i32,
         relevance_cutoff: NaiveDateTime,
     ) -> anyhow::Result<u64> {
-        let deleted = self
+        let tokens = self.known_tokens(chain_id).await?;
+        let mut total = 0u64;
+        for token in tokens {
+            let deleted = self
+                .compact_token(chain_id, token, relevance_cutoff)
+                .await
+                .with_context(|| {
+                    format!("Could not compact token {token} on chain {chain_id}")
+                })?;
+            total += deleted;
+        }
+        Ok(total)
+    }
+
+    async fn known_tokens(&self, chain_id: i32) -> anyhow::Result<Vec<Address>> {
+        let rows = self
             .pool
             .get()
             .await?
-            .execute(
-                "DELETE FROM transfers t
-                WHERE t.chain_id = $1
-                  AND NOT EXISTS (
-                    SELECT 1 FROM indexing_tasks i
-                    WHERE i.chain_id = t.chain_id
-                      AND i.token = t.token
-                      AND t.block_time BETWEEN i.from_time AND i.to_time
-                      AND i.to_time > $2
-                  )",
-                &[&chain_id, &relevance_cutoff],
+            .query(
+                "SELECT token FROM indexing_checkpoints WHERE chain_id = $1",
+                &[&chain_id],
             )
             .await
-            .with_context(|| format!("Could not compact transfers for chain {chain_id}"))?;
+            .with_context(|| format!("Could not list known tokens for chain {chain_id}"))?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            out.push(row.try_get("token")?);
+        }
+        Ok(out)
+    }
+
+    async fn compact_token(
+        &self,
+        chain_id: i32,
+        token: Address,
+        relevance_cutoff: NaiveDateTime,
+    ) -> anyhow::Result<u64> {
+        let mut conn = self.pool.get().await?;
+        let tx = conn.transaction().await?;
+
+        let tear_floor: Option<i64> = tx
+            .query_one(
+                "SELECT MAX(t.block_number) AS tear_floor
+                FROM transfers t
+                WHERE t.chain_id = $1 AND t.token = $2
+                  AND NOT EXISTS (
+                    SELECT 1 FROM indexing_tasks i
+                    WHERE i.chain_id = t.chain_id AND i.token = t.token
+                      AND t.block_time BETWEEN i.from_time AND i.to_time
+                      AND i.to_time > $3
+                  )",
+                &[&chain_id, &token, &relevance_cutoff],
+            )
+            .await?
+            .try_get("tear_floor")?;
+
+        let Some(floor) = tear_floor else {
+            return Ok(0);
+        };
+
+        tx.execute(
+            "DELETE FROM balance_snapshots WHERE chain_id = $1 AND token = $2",
+            &[&chain_id, &token],
+        )
+        .await?;
+
+        tx.execute(
+            "INSERT INTO balance_snapshots (chain_id, token, account, snapshot_block, balance)
+            WITH deltas_after AS (
+                SELECT to_address   AS account,  value AS delta
+                FROM transfers
+                WHERE chain_id = $1 AND token = $2 AND block_number > $3
+                UNION ALL
+                SELECT from_address AS account, -value AS delta
+                FROM transfers
+                WHERE chain_id = $1 AND token = $2 AND block_number > $3
+            ),
+            net AS (
+                SELECT account, SUM(delta) AS d FROM deltas_after GROUP BY account
+            )
+            SELECT $1, $2, b.account, $3::BIGINT,
+                   (b.balance - COALESCE(net.d, 0))::NUMERIC
+            FROM balances b
+            LEFT JOIN net ON net.account = b.account
+            WHERE b.chain_id = $1 AND b.token = $2
+              AND (b.balance - COALESCE(net.d, 0)) > 0",
+            &[&chain_id, &token, &floor],
+        )
+        .await?;
+
+        let deleted = tx
+            .execute(
+                "DELETE FROM transfers t
+                WHERE t.chain_id = $1 AND t.token = $2
+                  AND NOT EXISTS (
+                    SELECT 1 FROM indexing_tasks i
+                    WHERE i.chain_id = t.chain_id AND i.token = t.token
+                      AND t.block_time BETWEEN i.from_time AND i.to_time
+                      AND i.to_time > $3
+                  )",
+                &[&chain_id, &token, &relevance_cutoff],
+            )
+            .await?;
+
+        tx.commit().await?;
         Ok(deleted)
     }
 

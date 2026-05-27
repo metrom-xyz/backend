@@ -259,6 +259,108 @@ impl HypersyncIndexedFungibleAssetsClient {
         asset: Address,
         block_number: i64,
     ) -> anyhow::Result<HashMap<Address, U256>> {
+        match self.read_snapshot_block(asset).await? {
+            Some(snapshot_block) if snapshot_block > block_number => anyhow::bail!(
+                "Cannot replay balances for token {asset} at block {block_number} on chain {}: \
+                 snapshot starts at block {snapshot_block}; older history has been compacted",
+                self.chain_id,
+            ),
+            Some(snapshot_block) => {
+                self.forward_replay_from_snapshot(asset, snapshot_block, block_number)
+                    .await
+            }
+            None => self.reverse_replay_from_current(asset, block_number).await,
+        }
+    }
+
+    async fn read_snapshot_block(&self, asset: Address) -> anyhow::Result<Option<i64>> {
+        let row = self
+            .pool
+            .get()
+            .await?
+            .query_opt(
+                "SELECT snapshot_block FROM balance_snapshots
+                WHERE chain_id = $1 AND token = $2 LIMIT 1",
+                &[&self.chain_id, &asset],
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not read snapshot block for token {asset} on chain {}",
+                    self.chain_id
+                )
+            })?;
+        match row {
+            Some(row) => Ok(Some(row.try_get("snapshot_block")?)),
+            None => Ok(None),
+        }
+    }
+
+    async fn forward_replay_from_snapshot(
+        &self,
+        asset: Address,
+        snapshot_block: i64,
+        target_block: i64,
+    ) -> anyhow::Result<HashMap<Address, U256>> {
+        let rows = self
+            .pool
+            .get()
+            .await?
+            .query_typed(
+                "WITH base AS (
+                    SELECT account, balance::NUMERIC AS amount
+                    FROM balance_snapshots
+                    WHERE chain_id = $1 AND token = $2
+                ),
+                deltas AS (
+                    SELECT to_address   AS account,  value::NUMERIC AS amount
+                    FROM transfers
+                    WHERE chain_id = $1 AND token = $2
+                      AND block_number > $3 AND block_number <= $4
+                    UNION ALL
+                    SELECT from_address AS account, -(value::NUMERIC) AS amount
+                    FROM transfers
+                    WHERE chain_id = $1 AND token = $2
+                      AND block_number > $3 AND block_number <= $4
+                ),
+                merged AS (
+                    SELECT account, amount FROM base
+                    UNION ALL
+                    SELECT account, amount FROM deltas
+                )
+                SELECT account, SUM(amount)::NUMERIC AS balance
+                FROM merged
+                GROUP BY account
+                HAVING SUM(amount) > 0",
+                &[
+                    (&self.chain_id, Type::INT4),
+                    (&asset, Type::BYTEA),
+                    (&snapshot_block, Type::INT8),
+                    (&target_block, Type::INT8),
+                ],
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not forward-replay balances for token {asset} at block {target_block} from snapshot at {snapshot_block} on chain {}",
+                    self.chain_id
+                )
+            })?;
+
+        let mut out = HashMap::with_capacity(rows.len());
+        for row in rows {
+            let account: Address = row.try_get("account")?;
+            let balance: U256 = row.try_get("balance")?;
+            out.insert(account, balance);
+        }
+        Ok(out)
+    }
+
+    async fn reverse_replay_from_current(
+        &self,
+        asset: Address,
+        block_number: i64,
+    ) -> anyhow::Result<HashMap<Address, U256>> {
         let rows = self
             .pool
             .get()
@@ -291,7 +393,7 @@ impl HypersyncIndexedFungibleAssetsClient {
             .await
             .with_context(|| {
                 format!(
-                    "Could not replay balances for token {asset} at block {block_number} on chain {}",
+                    "Could not reverse-replay balances for token {asset} at block {block_number} on chain {}",
                     self.chain_id
                 )
             })?;
