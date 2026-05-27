@@ -11,10 +11,10 @@ use futures::{FutureExt, StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_chain_adapter_commons::{
     Token, UpdateWhitelistedTokenRatesRequestBody, WhitelistedTokenRates,
 };
-use metrom_commons::{
-    http::ApiError, types::address::Address, utils::decode_vector_query,
-};
+use metrom_commons::{http::ApiError, types::address::Address};
 use serde::Deserialize;
+
+use super::decode_pubkey_query;
 
 use crate::{
     metrom::{self, accounts},
@@ -40,11 +40,7 @@ pub async fn fetch_metadata(
             cause: None,
         })?;
 
-    let addresses = decode_vector_query::<Pubkey>(query.addresses).map_err(|cause| ApiError {
-        status: StatusCode::BAD_REQUEST,
-        message: "Could not decode addresses query".into(),
-        cause: Some(cause.into()),
-    })?;
+    let addresses = decode_pubkey_query(&query.addresses, "token")?;
 
     let tokens = chain_context
         .resolvers
@@ -83,26 +79,8 @@ pub async fn fetch_whitelisted_token_rates(
             cause: None,
         })?;
 
-    let reward_token_pubkeys =
-        decode_vector_query::<Pubkey>(query.reward_token_addresses.clone()).map_err(|cause| {
-            ApiError {
-                status: StatusCode::BAD_REQUEST,
-                message: format!(
-                    "Could not decode reward token addresses {} in query",
-                    query.reward_token_addresses
-                ),
-                cause: Some(cause.into()),
-            }
-        })?;
-    let fee_token_pubkeys = decode_vector_query::<Pubkey>(query.fee_token_addresses.clone())
-        .map_err(|cause| ApiError {
-            status: StatusCode::BAD_REQUEST,
-            message: format!(
-                "Could not decode fee token addresses {} in query",
-                query.fee_token_addresses
-            ),
-            cause: Some(cause.into()),
-        })?;
+    let reward_token_pubkeys = decode_pubkey_query(&query.reward_token_addresses, "reward token")?;
+    let fee_token_pubkeys = decode_pubkey_query(&query.fee_token_addresses, "fee token")?;
 
     let mut current_rate_futures = FuturesUnordered::new();
 
@@ -178,11 +156,7 @@ pub async fn fetch_circulating_supplies(
             cause: None,
         })?;
 
-    let addresses = decode_vector_query::<Pubkey>(query.addresses).map_err(|cause| ApiError {
-        status: StatusCode::BAD_REQUEST,
-        message: "Could not decode addresses query".into(),
-        cause: Some(cause.into()),
-    })?;
+    let addresses = decode_pubkey_query(&query.addresses, "token")?;
 
     if addresses.is_empty() {
         return Ok(Json(HashMap::new()));

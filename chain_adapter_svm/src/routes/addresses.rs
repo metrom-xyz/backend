@@ -5,11 +5,11 @@ use axum::{
     Json,
     extract::{Path, Query, State},
 };
-use metrom_commons::{http::ApiError, utils::decode_vector_query};
+use metrom_commons::http::ApiError;
 use reqwest::StatusCode;
 use serde::Deserialize;
 
-use crate::types::context::CallContext;
+use crate::{routes::decode_pubkey_query, types::context::CallContext};
 
 #[derive(Deserialize)]
 pub struct FetchIsContractBatchQuery {
@@ -30,11 +30,7 @@ pub async fn fetch_is_contract_batch(
             cause: None,
         })?;
 
-    let pubkeys = decode_vector_query::<Pubkey>(query.addresses).map_err(|cause| ApiError {
-        status: StatusCode::BAD_REQUEST,
-        message: "Could not decode addresses query".into(),
-        cause: Some(cause.into()),
-    })?;
+    let pubkeys = decode_pubkey_query(&query.addresses, "address")?;
 
     let resolved = chain_context
         .resolvers
