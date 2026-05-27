@@ -36,8 +36,8 @@ ENV CONFIG_PATH=$CONFIG_PATH
 ARG LOG_LEVEL
 ENV LOG_LEVEL=$LOG_LEVEL
 
-RUN groupadd -r hypersync-fungible-assets-indexer-runners
-RUN useradd -r -g hypersync-fungible-assets-indexer-runners hypersync-fungible-assets-indexer-runner
-USER hypersync-fungible-assets-indexer-runner
+RUN groupadd -r fa-indexer-runners
+RUN useradd -r -g fa-indexer-runners fa-indexer-runner
+USER fa-indexer-runner
 
 CMD ["./hypersync-fungible-assets-indexer"]
