@@ -50,6 +50,14 @@ Never mention Claude, AI, or any tool name in commit messages, commit bodies,
 PR descriptions, or co-authored-by trailers. Commits go in under the
 maintainer's name only.
 
+## Docker image tagging
+
+Always tag service Docker images as `ghcr.io/metrom-xyz/<SERVICE_NAME>:<CARGO_VERSION>`
+(e.g. `ghcr.io/metrom-xyz/api:2.90.0`, `ghcr.io/metrom-xyz/resolver:2.87.0`).
+The version segment is the crate's `Cargo.toml` `version` field — never the
+git tag, never a `v` prefix. Service names match the workflow `IMAGE_NAME`
+in `.github/workflows/<service>-docker.yml`.
+
 ## Planning documents
 
 Design plans, RFCs, milestone breakdowns, scratch notes and similar
