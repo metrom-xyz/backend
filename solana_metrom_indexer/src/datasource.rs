@@ -55,14 +55,10 @@ impl Datasource for MetromIndexerDatasource {
             self.rpc_url.clone(),
             CommitmentConfig::finalized(),
         ));
-        let program_id = self.program_id;
-        let start_slot = self.start_slot;
 
-        tokio::spawn(async move {
-            if let Err(err) = run(rpc, program_id, start_slot, sender, id, cancel).await {
-                tracing::error!("metrom indexer datasource terminated: {err:?}");
-            }
-        });
+        if let Err(err) = run(rpc, self.program_id, self.start_slot, sender, id, cancel).await {
+            tracing::error!("metrom indexer datasource terminated: {err:?}");
+        }
 
         Ok(())
     }
