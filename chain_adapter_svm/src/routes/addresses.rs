@@ -1,11 +1,10 @@
 use std::{collections::HashMap, sync::Arc};
 
-use anchor_lang::prelude::Pubkey;
 use axum::{
     Json,
     extract::{Path, Query, State},
 };
-use metrom_commons::http::ApiError;
+use metrom_commons::{http::ApiError, types::address::Address};
 use reqwest::StatusCode;
 use serde::Deserialize;
 
@@ -20,7 +19,7 @@ pub async fn fetch_is_contract_batch(
     State(call_context): State<Arc<CallContext>>,
     Path(chain_id): Path<i32>,
     Query(query): Query<FetchIsContractBatchQuery>,
-) -> Result<Json<HashMap<Pubkey, bool>>, ApiError> {
+) -> Result<Json<HashMap<Address, bool>>, ApiError> {
     let chain_context = call_context
         .chain_context
         .get(&chain_id)
@@ -42,6 +41,11 @@ pub async fn fetch_is_contract_batch(
             message: format!("Could not resolve is-contract flags on chain with id {chain_id}"),
             cause: Some(cause),
         })?;
+
+    let resolved: HashMap<Address, bool> = resolved
+        .into_iter()
+        .map(|(pubkey, flag)| (Address::B256(pubkey.to_bytes().into()), flag))
+        .collect();
 
     Ok(Json(resolved))
 }

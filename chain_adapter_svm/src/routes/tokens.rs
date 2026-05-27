@@ -31,7 +31,7 @@ pub async fn fetch_metadata(
     State(call_context): State<Arc<CallContext>>,
     Path(chain_id): Path<i32>,
     Query(query): Query<FetchTokensMetadataQuery>,
-) -> Result<Json<HashMap<Pubkey, Token>>, ApiError> {
+) -> Result<Json<HashMap<Address, Token>>, ApiError> {
     let chain_context = call_context
         .chain_context
         .get(&chain_id)
@@ -55,6 +55,11 @@ pub async fn fetch_metadata(
             ),
             cause: Some(cause),
         })?;
+
+    let tokens: HashMap<Address, Token> = tokens
+        .into_iter()
+        .map(|(pubkey, token)| (Address::B256(pubkey.to_bytes().into()), token))
+        .collect();
 
     Ok(Json(tokens))
 }
@@ -156,7 +161,7 @@ pub async fn fetch_circulating_supplies(
     State(call_context): State<Arc<CallContext>>,
     Path(chain_id): Path<i32>,
     Query(query): Query<FetchCirculatingSuppliesQuery>,
-) -> Result<Json<HashMap<Pubkey, U256>>, ApiError> {
+) -> Result<Json<HashMap<Address, U256>>, ApiError> {
     let chain_context = call_context
         .chain_context
         .get(&chain_id)
@@ -190,11 +195,11 @@ pub async fn fetch_circulating_supplies(
         });
     }
 
-    let mut out: HashMap<Pubkey, U256> = HashMap::new();
+    let mut out: HashMap<Address, U256> = HashMap::new();
     while let Some(result) = futures.next().await {
         match result {
             Ok((pubkey, supply)) => {
-                out.insert(pubkey, supply);
+                out.insert(Address::B256(pubkey.to_bytes().into()), supply);
             }
             Err(err) => {
                 tracing::warn!("Could not fetch token mint supply, skipping: {err:?}");
