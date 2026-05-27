@@ -233,7 +233,7 @@ impl AmmResolver {
         let mut resolved_usd_tvls = if with_tvl {
             let base_token_usd_prices = prices_resolver
                 .resolve_base_token_usd_prices(coingecko_resolver)
-                .await?;
+                .await;
 
             Some(resolve_priceable_pools_tvl(
                 &priceable_pools,
@@ -359,7 +359,7 @@ impl AmmResolver {
 
         let base_token_usd_prices = prices_resolver
             .resolve_base_token_usd_prices(coingecko_resolver)
-            .await?;
+            .await;
 
         let base_token_addresses: Vec<Address> = base_token_usd_prices.keys().copied().collect();
         let pools = data_source

@@ -40,31 +40,35 @@ impl PricesResolver {
     pub async fn resolve_base_token_usd_prices(
         &self,
         coingecko_resolver: &CoingeckoResolver,
-    ) -> Result<HashMap<Address, f64>, ApiError> {
+    ) -> HashMap<Address, f64> {
+        let fetched = match coingecko_resolver.resolve().await {
+            Ok(p) => p,
+            Err(err) => {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    "Could not fetch base token USD prices from Coingecko, continuing cascade: {err:?}",
+                );
+                return HashMap::new();
+            }
+        };
+
         let mut resolved = HashMap::new();
-
-        let fetched = coingecko_resolver
-            .resolve()
-            .await
-            .map_err(|cause| ApiError {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                message: "Could not fetch base token USD prices from Coingecko".into(),
-                cause: Some(cause),
-            })?;
-
         for (address, coingecko_id) in &self.base_tokens {
-            let usd_price = fetched.get(coingecko_id).ok_or_else(|| ApiError {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                message: format!(
-                    "Could not find resolved USD price for base token with Coingecko id {coingecko_id} and address {address}",
-                ),
-                cause: None,
-            })?;
-            resolved.insert(*address, *usd_price);
-            self.cache.insert(*address, *usd_price).await;
+            if let Some(usd_price) = fetched.get(coingecko_id) {
+                resolved.insert(*address, *usd_price);
+                self.cache.insert(*address, *usd_price).await;
+            } else {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    %address,
+                    coingecko_id,
+                    "Base token not present in Coingecko response, falling through",
+                );
+            }
         }
-
-        Ok(resolved)
+        resolved
     }
 
     pub async fn resolve(
@@ -93,9 +97,7 @@ impl PricesResolver {
             return Ok(resolved);
         }
 
-        let base_token_usd_prices = self
-            .resolve_base_token_usd_prices(coingecko_resolver)
-            .await?;
+        let base_token_usd_prices = self.resolve_base_token_usd_prices(coingecko_resolver).await;
 
         // in case some of the unpriced tokens are base tokens let's directly
         // set their price without fetching info from the data source
@@ -114,18 +116,24 @@ impl PricesResolver {
         }
 
         // try Coingecko by contract (curated asset platforms) first
-        let coingecko_contract_prices = coingecko_resolver
+        let coingecko_contract_prices = match coingecko_resolver
             .resolve_token_prices_by_contract(
                 self.chain_type,
                 self.chain_id,
                 new_unresolved_addresses_v1.clone(),
             )
             .await
-            .map_err(|cause| ApiError {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                message: "Could not resolve token prices by contract on Coingecko".into(),
-                cause: Some(cause),
-            })?;
+        {
+            Ok(p) => p,
+            Err(err) => {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    "Could not resolve token prices by contract on Coingecko, continuing cascade: {err:?}",
+                );
+                HashMap::new()
+            }
+        };
 
         let mut new_unresolved_addresses_v2: HashSet<Address> = HashSet::new();
         for address in new_unresolved_addresses_v1 {
@@ -142,18 +150,24 @@ impl PricesResolver {
         }
 
         // try Coingecko on-chain (GeckoTerminal) next
-        let coingecko_onchain_prices = coingecko_resolver
+        let coingecko_onchain_prices = match coingecko_resolver
             .resolve_token_prices_onchain(
                 self.chain_type,
                 self.chain_id,
                 new_unresolved_addresses_v2.clone(),
             )
             .await
-            .map_err(|cause| ApiError {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                message: "Could not resolve token prices on Coingecko on-chain".into(),
-                cause: Some(cause),
-            })?;
+        {
+            Ok(p) => p,
+            Err(err) => {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    "Could not resolve token prices on Coingecko on-chain, continuing cascade: {err:?}",
+                );
+                HashMap::new()
+            }
+        };
 
         let mut new_unresolved_addresses_v3: HashSet<Address> = HashSet::new();
         for address in new_unresolved_addresses_v2 {
@@ -170,18 +184,24 @@ impl PricesResolver {
         }
 
         // try with defillama now, otherwise fall back on Covalent
-        let defillama_resolved_prices = defillama_resolver
+        let defillama_resolved_prices = match defillama_resolver
             .resolve(
                 self.chain_type,
                 self.chain_id,
                 new_unresolved_addresses_v3.clone(),
             )
             .await
-            .map_err(|cause| ApiError {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                message: "Could not resolve token prices on DefiLlama".into(),
-                cause: Some(cause),
-            })?;
+        {
+            Ok(p) => p,
+            Err(err) => {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    "Could not resolve token prices on DefiLlama, continuing cascade: {err:?}",
+                );
+                HashMap::new()
+            }
+        };
 
         let mut new_unresolved_addresses_v4: HashSet<Address> = HashSet::new();
         for address in new_unresolved_addresses_v3 {
@@ -198,18 +218,24 @@ impl PricesResolver {
         }
 
         // last-chance pricing via Covalent
-        let covalent_resolved_prices = covalent_resolver
+        let covalent_resolved_prices = match covalent_resolver
             .resolve(
                 self.chain_type,
                 self.chain_id,
                 new_unresolved_addresses_v4.clone(),
             )
             .await
-            .map_err(|cause| ApiError {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                message: "Could not resolve token prices on Covalent".into(),
-                cause: Some(cause),
-            })?;
+        {
+            Ok(p) => p,
+            Err(err) => {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    "Could not resolve token prices on Covalent, continuing cascade: {err:?}",
+                );
+                HashMap::new()
+            }
+        };
 
         let mut new_unresolved_addresses_v5: HashSet<Address> = HashSet::new();
         for address in new_unresolved_addresses_v4 {

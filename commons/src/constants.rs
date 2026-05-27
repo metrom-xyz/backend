@@ -15,4 +15,4 @@ pub const F64_SECONDS_IN_YEAR: f64 = 31_536_000.0;
 
 pub const RETRY_POLICY_MIN_RETRY_BOUND_SECONDS: Duration = Duration::from_secs(1);
 pub const RETRY_POLICY_MAX_RETRY_BOUND_SECONDS: Duration = Duration::from_secs(2);
-pub const RETRY_POLICY_MAX_TOTAL_DURATION_SECONDS: Duration = Duration::from_secs(10);
+pub const RETRY_POLICY_MAX_TOTAL_DURATION_SECONDS: Duration = Duration::from_secs(30);
