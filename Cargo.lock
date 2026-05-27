@@ -6957,7 +6957,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-svm-chain-adapter"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "alloy",
  "anchor-client",
