@@ -204,12 +204,12 @@ mod test {
     #[test]
     fn test_strip_trailing_slash_from_url() {
         let c = TheGraphTokenApiClient::new(
-            "https://token-api.thegraph.com/".into(),
+            "https://api.pinax.network/".into(),
             "key".into(),
             "arbitrum-one".into(),
         )
         .unwrap();
-        assert_eq!(c.url, "https://token-api.thegraph.com");
+        assert_eq!(c.url, "https://api.pinax.network");
     }
 
     #[tokio::test]
@@ -386,7 +386,7 @@ mod test {
         let api_key = std::env::var("THEGRAPH_TOKEN_API_KEY")
             .expect("THEGRAPH_TOKEN_API_KEY env var required");
         let client = TheGraphTokenApiClient::new(
-            "https://token-api.thegraph.com".into(),
+            "https://api.pinax.network".into(),
             api_key.clone(),
             "arbitrum-one".into(),
         )
