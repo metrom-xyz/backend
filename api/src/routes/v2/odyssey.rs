@@ -4,7 +4,10 @@ use axum::{
     Json,
     extract::{Path, State},
 };
-use metrom_commons::{http::ApiError, types::chain_type::ChainType};
+use metrom_commons::{
+    http::ApiError,
+    types::{chain_scoped_address::ChainScopedAddress, chain_type::ChainType},
+};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -65,7 +68,7 @@ pub async fn get_assets(
     let mut assets: Vec<OdysseyStrategyAsset> = Vec::with_capacity(raw_assets.len());
     for (address, asset) in raw_assets {
         assets.push(OdysseyStrategyAsset {
-            address,
+            address: ChainScopedAddress::new(chain_type, address),
             decimals: asset.decimals,
             symbol: asset.symbol,
             name: asset.name,

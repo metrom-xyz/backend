@@ -19,10 +19,11 @@ use metrom_commons::{
     nested_entry_or_default,
     types::{
         ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId,
-        campaign_target::CampaignTarget, chain_type::ChainType, serde::SerdeU256,
+        campaign_target::CampaignTarget, chain_scoped_address::ChainScopedAddress,
+        chain_type::ChainType, serde::SerdeU256,
     },
 };
-use metrom_resolver_client::{AmmPool, Erc4626Vault, Token, TokenWithAddress};
+use metrom_resolver_client::{AmmPool, Erc4626Vault, Token};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
@@ -35,7 +36,7 @@ use crate::{
     },
     types::{
         call_context::CallContext,
-        utoipa::{AmmPoolWithId, Erc4626Vault as ApiErc4626Vault},
+        utoipa::{AmmPoolWithId, ApiAmmPool, ApiErc4626Vault, ApiTokenWithAddress},
     },
 };
 
@@ -47,7 +48,7 @@ pub struct LiquityV2Target {
     /// The targeted Liquity v2 brand
     pub brand: String,
     /// The targeted collateral token.
-    pub collateral: TokenWithAddress,
+    pub collateral: ApiTokenWithAddress,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -56,9 +57,9 @@ pub struct AaveV3Target {
     /// The targeted Aave v3 brand
     pub brand: String,
     /// The targeted Aave v3 market
-    pub market: Address,
+    pub market: ChainScopedAddress,
     /// The targeted collateral token.
-    pub collateral: TokenWithAddress,
+    pub collateral: ApiTokenWithAddress,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -67,14 +68,14 @@ pub struct AaveV3NetSupplyTarget {
     /// The targeted Aave v3 brand
     pub brand: String,
     /// The targeted Aave v3 market
-    pub market: Address,
+    pub market: ChainScopedAddress,
     /// The targeted collateral token.
-    pub collateral: TokenWithAddress,
+    pub collateral: ApiTokenWithAddress,
     /// A list of assets the cross borrow of which is disallowed.
     /// Each borrow of this asset will be deducted from the
     /// supply of the targeted asset, in addition to the borrowed
     /// targeted asset itself, in order to calculate the net supply.
-    pub blacklisted_cross_borrow_collaterals: Vec<TokenWithAddress>,
+    pub blacklisted_cross_borrow_collaterals: Vec<ApiTokenWithAddress>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -101,14 +102,14 @@ pub enum ProcessedCampaignTargetPayload {
     #[serde(rename_all = "camelCase")]
     HoldFungibleAsset {
         /// The targeted asset
-        asset: TokenWithAddress,
+        asset: ApiTokenWithAddress,
     },
     #[serde(rename_all = "camelCase")]
     AmmPoolNetSwapVolume {
         /// The targeted AMM pool
         amm_pool: AmmPoolWithId,
         /// The targeted token
-        target_token: TokenWithAddress,
+        target_token: ApiTokenWithAddress,
     },
     #[serde(rename_all = "camelCase")]
     Odyssey {
@@ -117,7 +118,7 @@ pub enum ProcessedCampaignTargetPayload {
         /// The targeted strategy id
         strategy_id: i32,
         /// The targeted asset
-        asset: TokenWithAddress,
+        asset: ApiTokenWithAddress,
     },
     #[serde(rename_all = "camelCase")]
     Erc4626Vault {
@@ -171,7 +172,7 @@ pub struct ProcessedCampaignTarget {
 pub struct ProcessedReward {
     /// The reward token
     #[serde(flatten)]
-    pub asset: TokenWithAddress,
+    pub asset: ApiTokenWithAddress,
     #[schema(value_type = String, example = "10000000")]
     /// The reward total amount
     pub amount: SerdeU256,
@@ -694,7 +695,10 @@ fn process_target(
                     base.dex = "curve".into()
                 }
 
-                ProcessedCampaignTargetPayload::AmmPoolLiquidity(AmmPoolWithId { base, id: pool })
+                ProcessedCampaignTargetPayload::AmmPoolLiquidity(AmmPoolWithId {
+                    base: ApiAmmPool::from_resolver(chain_type, base),
+                    id: ChainScopedAddress::new(chain_type, pool),
+                })
             }
             CampaignTarget::LiquityV2Debt(target) => {
                 ProcessedCampaignTargetPayload::LiquityV2Debt(LiquityV2Target {
@@ -727,7 +731,7 @@ fn process_target(
             CampaignTarget::AaveV3Supply(target) => {
                 ProcessedCampaignTargetPayload::AaveV3Supply(AaveV3Target {
                     brand: target.0.brand,
-                    market: target.0.market,
+                    market: ChainScopedAddress::new(chain_type, target.0.market),
                     collateral: resolve_token_with_address(
                         tokens,
                         chain_type,
@@ -739,7 +743,7 @@ fn process_target(
             CampaignTarget::AaveV3Borrow(target) => {
                 ProcessedCampaignTargetPayload::AaveV3Borrow(AaveV3Target {
                     brand: target.0.brand,
-                    market: target.0.market,
+                    market: ChainScopedAddress::new(chain_type, target.0.market),
                     collateral: resolve_token_with_address(
                         tokens,
                         chain_type,
@@ -758,7 +762,7 @@ fn process_target(
 
                 ProcessedCampaignTargetPayload::AaveV3NetSupply(AaveV3NetSupplyTarget {
                     brand: target.brand,
-                    market: target.market,
+                    market: ChainScopedAddress::new(chain_type, target.market),
                     collateral: resolve_token_with_address(
                         tokens,
                         chain_type,
@@ -795,15 +799,7 @@ fn process_target(
                 ))?;
                 ProcessedCampaignTargetPayload::Erc4626Vault {
                     brand: target.brand,
-                    vault: ApiErc4626Vault {
-                        address: resolved.address,
-                        asset: resolved.asset,
-                        asset_decimals: resolved.asset_decimals,
-                        name: resolved.name.clone(),
-                        symbol: resolved.symbol.clone(),
-                        total_assets: resolved.total_assets.into(),
-                        usd_tvl: resolved.usd_tvl,
-                    },
+                    vault: ApiErc4626Vault::from_resolver(chain_type, resolved.clone()),
                 }
             }
         },
@@ -825,7 +821,10 @@ fn process_target(
             }
 
             ProcessedCampaignTargetPayload::AmmPoolNetSwapVolume {
-                amm_pool: AmmPoolWithId { id: pool_id, base },
+                amm_pool: AmmPoolWithId {
+                    id: ChainScopedAddress::new(chain_type, pool_id),
+                    base: ApiAmmPool::from_resolver(chain_type, base),
+                },
                 target_token: resolve_token_with_address(
                     tokens,
                     chain_type,
@@ -938,7 +937,7 @@ fn resolve_token_with_address(
     chain_type: ChainType,
     chain_id: i32,
     address: Address,
-) -> anyhow::Result<TokenWithAddress> {
+) -> anyhow::Result<ApiTokenWithAddress> {
     let resolved = get_nested!(
         tokens,
         chain_type,
@@ -947,8 +946,8 @@ fn resolve_token_with_address(
     ).with_context(|| format!(
         "Could not find resolved token with address {address} in chain with type {chain_type} and id {chain_id}",
     ))?;
-    Ok(TokenWithAddress {
-        address,
+    Ok(ApiTokenWithAddress {
+        address: ChainScopedAddress::new(chain_type, address),
         decimals: resolved.decimals,
         symbol: resolved.symbol.clone(),
         name: resolved.name.clone(),

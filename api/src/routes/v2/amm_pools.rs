@@ -9,7 +9,10 @@ use axum::{
 };
 use metrom_commons::{
     http::ApiError,
-    types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType, serde::SerdeU256},
+    types::{
+        address::Address, amm_pool_id::AmmPoolId,
+        chain_scoped_address::ChainScopedAddress, chain_type::ChainType, serde::SerdeU256,
+    },
 };
 use metrom_resolver_client::{ResolveError, Token};
 use reqwest_middleware::reqwest::StatusCode;
@@ -23,7 +26,7 @@ use crate::types::{call_context::CallContext, utoipa::AmmPoolWithTvlAndLiquidity
 pub struct GetPoolsResponse {
     #[schema(value_type = HashMap<String, Token>)]
     /// The resolved tokens
-    tokens: HashMap<Address, Token>,
+    tokens: HashMap<ChainScopedAddress, Token>,
     /// The AMM pools
     amm_pools: Vec<AmmPoolWithTvlAndLiquidityAndId>,
 }
@@ -77,7 +80,7 @@ pub async fn get_amm_pools(
             cause: Some(cause.into()),
         })?;
 
-    let mut processed_pools = process_pools(pools, pools_minimum_usd_tvl);
+    let mut processed_pools = process_pools(chain_type, pools, pools_minimum_usd_tvl);
 
     processed_pools.amm_pools.sort_by(
         |a: &AmmPoolWithTvlAndLiquidityAndId, b: &AmmPoolWithTvlAndLiquidityAndId| {
@@ -96,7 +99,7 @@ pub async fn get_amm_pools(
 pub struct GetPoolResponse {
     #[schema(value_type = HashMap<String, Token>)]
     /// The resolved tokens
-    tokens: HashMap<Address, Token>,
+    tokens: HashMap<ChainScopedAddress, Token>,
     /// The AMM pools
     amm_pool: AmmPoolWithTvlAndLiquidityAndId,
 }
@@ -169,7 +172,7 @@ pub async fn get_amm_pool(
     let mut pools = HashMap::new();
     pools.insert(id, pool);
 
-    let mut processed_pools = process_pools(pools, pools_minimum_usd_tvl);
+    let mut processed_pools = process_pools(chain_type, pools, pools_minimum_usd_tvl);
 
     if processed_pools.amm_pools.len() != 1 {
         return Err(ApiError {
@@ -200,7 +203,7 @@ pub struct GetPoolLiquiditiesByAddressesQuery {
 pub struct GetPoolLiquiditiesByAddressesResponse {
     #[schema(value_type = HashMap<String, String>)]
     /// The resolved liquidities
-    liquidities: HashMap<Address, SerdeU256>,
+    liquidities: HashMap<ChainScopedAddress, SerdeU256>,
 }
 
 /// Gets liquidities by addresses on a target pool.
@@ -262,21 +265,24 @@ pub async fn get_amm_pool_liquidities_by_addresses(
     Ok(Json(GetPoolLiquiditiesByAddressesResponse {
         liquidities: raw_liquidities
             .into_iter()
-            .map(|(address, liquidity)| (address, liquidity.into()))
+            .map(|(address, liquidity)| {
+                (ChainScopedAddress::new(chain_type, address), liquidity.into())
+            })
             .collect(),
     }))
 }
 
 struct ProcessedPools {
-    tokens: HashMap<Address, Token>,
+    tokens: HashMap<ChainScopedAddress, Token>,
     amm_pools: Vec<AmmPoolWithTvlAndLiquidityAndId>,
 }
 
 fn process_pools(
+    chain_type: ChainType,
     pools: HashMap<AmmPoolId, metrom_resolver_client::AmmPoolWithTvlAndLiquidity>,
     minimum_usd_tvl: f64,
 ) -> ProcessedPools {
-    let mut tokens: HashMap<Address, Token> = HashMap::new();
+    let mut tokens: HashMap<ChainScopedAddress, Token> = HashMap::new();
     let mut amm_pools = Vec::with_capacity(pools.len());
     for (id, pool) in pools.into_iter() {
         if pool.usd_tvl < minimum_usd_tvl {
@@ -284,7 +290,7 @@ fn process_pools(
         }
 
         amm_pools.push(AmmPoolWithTvlAndLiquidityAndId {
-            id,
+            id: ChainScopedAddress::new(chain_type, id),
             dex: pool.dex,
             amm: pool.amm,
             liquidity_type: pool.liquidity_type,
@@ -292,15 +298,16 @@ fn process_pools(
                 .tokens
                 .into_iter()
                 .map(|token| {
+                    let scoped = ChainScopedAddress::new(chain_type, token.address);
                     tokens.insert(
-                        token.address,
+                        scoped,
                         Token {
                             decimals: token.decimals,
                             symbol: token.symbol,
                             name: token.name,
                         },
                     );
-                    token.address
+                    scoped
                 })
                 .collect(),
             usd_tvl: pool.usd_tvl,

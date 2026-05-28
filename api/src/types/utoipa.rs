@@ -1,25 +1,89 @@
 use metrom_commons::types::{
-    address::Address, amm::Amm, amm_pool_id::AmmPoolId,
-    amm_pool_liquidity_type::AmmPoolLiquidityType, serde::SerdeU256,
+    amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType,
+    chain_scoped_address::ChainScopedAddress, chain_type::ChainType, serde::SerdeU256,
 };
-use metrom_resolver_client::AmmPool;
+use metrom_resolver_client::{AmmPool, Erc4626Vault, TokenWithAddress};
 use serde::Serialize;
 use utoipa::ToSchema;
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ApiTokenWithAddress {
+    pub address: ChainScopedAddress,
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+}
+
+impl ApiTokenWithAddress {
+    pub fn from_resolver(chain_type: ChainType, token: TokenWithAddress) -> Self {
+        Self {
+            address: ChainScopedAddress::new(chain_type, token.address),
+            decimals: token.decimals,
+            symbol: token.symbol,
+            name: token.name,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiAmmPool {
+    #[schema(example = "uniswap-v3")]
+    /// The pool's dex
+    pub dex: String,
+    #[schema(example = "uniswap-v3")]
+    /// The pool's AMM
+    pub amm: Amm,
+    #[schema(example = "concentrated")]
+    /// The pool's liquidity type
+    pub liquidity_type: AmmPoolLiquidityType,
+    /// The pool's tokens
+    pub tokens: Vec<ApiTokenWithAddress>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The pool's fee
+    pub fee: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The pool's USD TVL
+    pub usd_tvl: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = String, example = "100288918")]
+    /// The pool's liquidity
+    pub liquidity: Option<SerdeU256>,
+}
+
+impl ApiAmmPool {
+    pub fn from_resolver(chain_type: ChainType, pool: AmmPool) -> Self {
+        Self {
+            dex: pool.dex,
+            amm: pool.amm,
+            liquidity_type: pool.liquidity_type,
+            tokens: pool
+                .tokens
+                .into_iter()
+                .map(|token| ApiTokenWithAddress::from_resolver(chain_type, token))
+                .collect(),
+            fee: pool.fee,
+            usd_tvl: pool.usd_tvl,
+            liquidity: pool.liquidity.map(SerdeU256::from),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct AmmPoolWithId {
     #[serde(flatten)]
-    pub base: AmmPool,
+    pub base: ApiAmmPool,
     /// The pool's id
-    pub id: AmmPoolId,
+    pub id: ChainScopedAddress,
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AmmPoolWithTvlAndLiquidityAndId {
     /// The pool's id
-    pub id: AmmPoolId,
+    pub id: ChainScopedAddress,
     #[schema(example = "uniswap-v3")]
     /// The pool's dex
     pub dex: String,
@@ -30,7 +94,7 @@ pub struct AmmPoolWithTvlAndLiquidityAndId {
     /// The pool's liquidity type
     pub liquidity_type: AmmPoolLiquidityType,
     /// The pool's token addresses
-    pub tokens: Vec<Address>,
+    pub tokens: Vec<ChainScopedAddress>,
     /// The pool's USD TVL
     pub usd_tvl: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -45,7 +109,7 @@ pub struct AmmPoolWithTvlAndLiquidityAndId {
 #[serde(rename_all = "camelCase")]
 pub struct LiquityV2Collateral {
     /// The collateral address
-    pub address: Address,
+    pub address: ChainScopedAddress,
     /// The collateral deicmals
     pub decimals: i32,
     /// The collateral symbol
@@ -69,7 +133,7 @@ pub struct LiquityV2Collateral {
 #[serde(rename_all = "camelCase")]
 pub struct GmxV1Collateral {
     /// The collateral address
-    pub address: Address,
+    pub address: ChainScopedAddress,
     /// The collateral deicmals
     pub decimals: i32,
     /// The collateral symbol
@@ -87,7 +151,7 @@ pub struct GmxV1Collateral {
 #[serde(rename_all = "camelCase")]
 pub struct AaveV3Collateral {
     /// The collateral address
-    pub address: Address,
+    pub address: ChainScopedAddress,
     /// The collateral deicmals
     pub decimals: i32,
     /// The collateral symbol
@@ -110,7 +174,7 @@ pub struct AaveV3Collateral {
 #[serde(rename_all = "camelCase")]
 pub struct OdysseyStrategyAsset {
     /// The asset's address
-    pub address: Address,
+    pub address: ChainScopedAddress,
     /// The asset's deicmals
     pub decimals: i32,
     /// The asset's symbol
@@ -131,15 +195,15 @@ pub struct OdysseyStrategyAsset {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct Erc4626Vault {
+pub struct ApiErc4626Vault {
     /// The vault's share token address.
-    pub address: Address,
+    pub address: ChainScopedAddress,
     /// The vault's name.
     pub name: String,
     /// The vault's symbol.
     pub symbol: String,
     /// The underlying asset address.
-    pub asset: Address,
+    pub asset: ChainScopedAddress,
     /// Decimals of the underlying asset.
     pub asset_decimals: u8,
     #[schema(value_type = String, example = "100288918")]
@@ -147,4 +211,18 @@ pub struct Erc4626Vault {
     pub total_assets: SerdeU256,
     /// USD value of the vault's total assets.
     pub usd_tvl: f64,
+}
+
+impl ApiErc4626Vault {
+    pub fn from_resolver(chain_type: ChainType, vault: Erc4626Vault) -> Self {
+        Self {
+            address: ChainScopedAddress::new(chain_type, vault.address),
+            name: vault.name,
+            symbol: vault.symbol,
+            asset: ChainScopedAddress::new(chain_type, vault.asset),
+            asset_decimals: vault.asset_decimals,
+            total_assets: vault.total_assets.into(),
+            usd_tvl: vault.usd_tvl,
+        }
+    }
 }

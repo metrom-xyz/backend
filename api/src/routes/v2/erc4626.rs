@@ -13,13 +13,13 @@ use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::types::{call_context::CallContext, utoipa::Erc4626Vault};
+use crate::types::{call_context::CallContext, utoipa::ApiErc4626Vault};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GetVaultsResponse {
     /// The ERC-4626 vaults
-    vaults: Vec<Erc4626Vault>,
+    vaults: Vec<ApiErc4626Vault>,
 }
 
 /// Gets all ERC-4626 vaults for a brand on a chain.
@@ -60,17 +60,9 @@ pub async fn get_vaults(
             cause: Some(cause.into()),
         })?;
 
-    let mut vaults: Vec<Erc4626Vault> = resolved
+    let mut vaults: Vec<ApiErc4626Vault> = resolved
         .into_values()
-        .map(|vault| Erc4626Vault {
-            address: vault.address,
-            name: vault.name,
-            symbol: vault.symbol,
-            asset: vault.asset,
-            asset_decimals: vault.asset_decimals,
-            total_assets: vault.total_assets.into(),
-            usd_tvl: vault.usd_tvl,
-        })
+        .map(|vault| ApiErc4626Vault::from_resolver(chain_type, vault))
         .collect();
     vaults.sort_by(|a, b| {
         b.usd_tvl
@@ -85,7 +77,7 @@ pub async fn get_vaults(
 #[serde(rename_all = "camelCase")]
 pub struct GetVaultResponse {
     /// The ERC-4626 vault
-    vault: Erc4626Vault,
+    vault: ApiErc4626Vault,
 }
 
 /// Gets a specific ERC-4626 vault by brand and address.
@@ -148,14 +140,6 @@ pub async fn get_vault(
     };
 
     Ok(Json(GetVaultResponse {
-        vault: Erc4626Vault {
-            address: resolved.address,
-            name: resolved.name,
-            symbol: resolved.symbol,
-            asset: resolved.asset,
-            asset_decimals: resolved.asset_decimals,
-            total_assets: resolved.total_assets.into(),
-            usd_tvl: resolved.usd_tvl,
-        },
+        vault: ApiErc4626Vault::from_resolver(chain_type, resolved),
     }))
 }

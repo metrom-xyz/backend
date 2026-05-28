@@ -11,7 +11,10 @@ use metrom_commons::{
     get_nested,
     http::ApiError,
     remove_nested,
-    types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
+    types::{
+        ByChainTypeAndId, address::Address, chain_scoped_address::ChainScopedAddress,
+        chain_type::ChainType, serde::SerdeU256,
+    },
 };
 use metrom_resolver_client::PricedToken;
 use reqwest_middleware::reqwest::StatusCode;
@@ -32,7 +35,7 @@ pub struct Query {
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedReceivedReward {
     /// The received reward address.
-    pub address: Address,
+    pub address: ChainScopedAddress,
     #[schema(value_type = String, example = "10000000")]
     /// The received reward amount.
     pub amount: SerdeU256,
@@ -41,7 +44,7 @@ pub struct ProcessedReceivedReward {
 #[derive(Serialize, ToSchema)]
 pub struct ProcessedTokensRank {
     /// The account.
-    pub account: Address,
+    pub account: ChainScopedAddress,
     /// Its weight.
     pub weight: f64,
     /// Its position in the total leaderboard.
@@ -54,7 +57,7 @@ pub struct ProcessedTokensRank {
 #[derive(Serialize, ToSchema)]
 pub struct ProcessedPointsRank {
     /// The account.
-    pub account: Address,
+    pub account: ChainScopedAddress,
     /// Its weight.
     pub weight: f64,
     /// Its position in the total leaderboard.
@@ -78,7 +81,7 @@ pub enum ProcessedLeaderboardRanks {
 #[serde(rename_all = "camelCase")]
 pub struct Response {
     /// The resolved tokens
-    pub resolved_priced_tokens: HashMap<Address, PricedToken>,
+    pub resolved_priced_tokens: HashMap<ChainScopedAddress, PricedToken>,
     #[serde(skip_serializing_if = "Option::is_none")]
     /// When the leaderboard was last updated
     pub updated_at: Option<i32>,
@@ -199,7 +202,8 @@ pub async fn get_leaderboards(
                 })?
             };
 
-            let mut resolved_priced_tokens: HashMap<Address, PricedToken> = HashMap::new();
+            let mut resolved_priced_tokens: HashMap<ChainScopedAddress, PricedToken> =
+                HashMap::new();
             let mut processed_ranks = vec![];
             for rank in ranks.iter() {
                 let mut processed_distros = vec![];
@@ -232,15 +236,16 @@ pub async fn get_leaderboards(
                             .clone()
                     };
 
-                    resolved_priced_tokens.insert(distro.address, resolved);
+                    let scoped_address = ChainScopedAddress::new(chain_type, distro.address);
+                    resolved_priced_tokens.insert(scoped_address, resolved);
                     processed_distros.push(ProcessedReceivedReward {
-                        address: distro.address,
+                        address: scoped_address,
                         amount: distro.amount.into(),
                     });
                 }
 
                 processed_ranks.push(ProcessedTokensRank {
-                    account: rank.account,
+                    account: ChainScopedAddress::new(chain_type, rank.account),
                     position: rank.position,
                     weight: rank.weight,
                     distributed: processed_distros,
@@ -260,7 +265,7 @@ pub async fn get_leaderboards(
                 ranks: ranks
                     .into_iter()
                     .map(|rank| ProcessedPointsRank {
-                        account: rank.account,
+                        account: ChainScopedAddress::new(chain_type, rank.account),
                         position: rank.position,
                         weight: rank.weight,
                         distributed: rank.distributed.into(),

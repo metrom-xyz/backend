@@ -4,7 +4,10 @@ use axum::{
     Json,
     extract::{Path, State},
 };
-use metrom_commons::{http::ApiError, types::chain_type::ChainType};
+use metrom_commons::{
+    http::ApiError,
+    types::{chain_scoped_address::ChainScopedAddress, chain_type::ChainType},
+};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -69,7 +72,7 @@ pub async fn get_collaterals(
     let mut collaterals: Vec<GmxV1Collateral> = Vec::with_capacity(raw_collaterals.len());
     for (address, collateral) in raw_collaterals.into_iter() {
         collaterals.push(GmxV1Collateral {
-            address,
+            address: ChainScopedAddress::new(chain_type, address),
             decimals: collateral.decimals,
             symbol: collateral.symbol,
             name: collateral.name,

@@ -13,8 +13,8 @@ use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_commons::{
     http::ApiError,
     types::{
-        ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType,
-        serde::SerdeU256,
+        ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId,
+        chain_scoped_address::ChainScopedAddress, chain_type::ChainType, serde::SerdeU256,
     },
 };
 use metrom_resolver_client::{PricedToken, ResolverClient};
@@ -49,7 +49,7 @@ pub struct ProcessedClaim {
     /// The id of the linked campaign.
     pub campaign_id: B256,
     /// The token for the claim.
-    pub token: Address,
+    pub token: ChainScopedAddress,
     #[schema(value_type = String, example = "100000000000000")]
     /// The claim amount.
     pub amount: SerdeU256,
@@ -62,7 +62,7 @@ pub struct ProcessedClaim {
 #[serde(rename_all = "camelCase")]
 pub struct ClaimsResponse {
     /// The resolved priced tokens
-    pub resolved_priced_tokens: ByChainTypeAndId<HashMap<Address, PricedToken>>,
+    pub resolved_priced_tokens: ByChainTypeAndId<HashMap<ChainScopedAddress, PricedToken>>,
     /// The claims
     pub claims: Vec<ProcessedClaim>,
 }
@@ -129,7 +129,7 @@ pub async fn get_claims(
 #[serde(rename_all = "camelCase")]
 pub struct ClaimAccountsResponse {
     /// All the accounts that have performed at least a claim
-    pub accounts: ByChainTypeAndId<HashSet<Address>>,
+    pub accounts: ByChainTypeAndId<HashSet<ChainScopedAddress>>,
 }
 
 /// All accounts that have claimed.
@@ -168,17 +168,21 @@ pub async fn get_claim_accounts(
         }
     }
 
-    let mut accounts: ByChainTypeAndId<HashSet<Address>> = HashMap::new();
+    let mut accounts: ByChainTypeAndId<HashSet<ChainScopedAddress>> = HashMap::new();
     while let Some(result) = futures.next().await {
         let (chain_type, chain_id, accounts_in_chain) = result.map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: "Could not resolve claim accounts".into(),
             cause: Some(cause),
         })?;
+        let scoped_accounts = accounts_in_chain
+            .into_iter()
+            .map(|address| ChainScopedAddress::new(chain_type, address))
+            .collect();
         accounts
             .entry(chain_type)
             .or_default()
-            .insert(chain_id, accounts_in_chain);
+            .insert(chain_id, scoped_accounts);
     }
 
     Ok(Json(ClaimAccountsResponse { accounts }))
@@ -188,7 +192,7 @@ pub async fn get_claim_accounts(
 #[serde(rename_all = "camelCase")]
 pub struct ReimbursementsResponse {
     /// The resolved priced tokens
-    pub resolved_priced_tokens: ByChainTypeAndId<HashMap<Address, PricedToken>>,
+    pub resolved_priced_tokens: ByChainTypeAndId<HashMap<ChainScopedAddress, PricedToken>>,
     /// The reimbursements
     pub reimbursements: Vec<ProcessedClaim>,
 }
@@ -343,14 +347,33 @@ async fn process_claims(
             chain_type,
             chain_id,
             campaign_id: claim.campaign_id,
-            token: claim.asset,
+            token: ChainScopedAddress::new(chain_type, claim.asset),
             amount: claim.amount.into(),
             proof: claim.proof,
         });
     }
 
+    let resolved_priced_tokens = resolved_priced_tokens_by_chain
+        .into_iter()
+        .map(|(chain_type, by_chain_id)| {
+            let by_chain_id = by_chain_id
+                .into_iter()
+                .map(|(chain_id, tokens)| {
+                    let tokens = tokens
+                        .into_iter()
+                        .map(|(address, token)| {
+                            (ChainScopedAddress::new(chain_type, address), token)
+                        })
+                        .collect();
+                    (chain_id, tokens)
+                })
+                .collect();
+            (chain_type, by_chain_id)
+        })
+        .collect();
+
     Ok(ClaimsResponse {
-        resolved_priced_tokens: resolved_priced_tokens_by_chain,
+        resolved_priced_tokens,
         claims: processed_claims,
     })
 }

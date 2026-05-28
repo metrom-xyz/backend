@@ -9,7 +9,10 @@ use axum::{
 };
 use metrom_commons::{
     http::ApiError,
-    types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
+    types::{
+        ByChainTypeAndId, address::Address, chain_scoped_address::ChainScopedAddress,
+        chain_type::ChainType, serde::SerdeU256,
+    },
 };
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
@@ -21,7 +24,7 @@ use crate::types::call_context::CallContext;
 #[serde(rename_all = "camelCase")]
 pub struct RewardToken {
     /// The token address
-    pub address: Address,
+    pub address: ChainScopedAddress,
     /// The token symbol
     pub symbol: String,
     /// The token name
@@ -139,7 +142,7 @@ pub async fn get_reward_tokens(
             })?;
 
         reward_tokens.push(RewardToken {
-            address,
+            address: ChainScopedAddress::new(chain_type, address),
             symbol: token.symbol,
             name: token.name,
             decimals: token.decimals,

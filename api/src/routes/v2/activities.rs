@@ -12,7 +12,10 @@ use chrono::DateTime;
 use metrom_commons::{
     http::ApiError,
     remove_nested,
-    types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
+    types::{
+        ByChainTypeAndId, address::Address, chain_scoped_address::ChainScopedAddress,
+        chain_type::ChainType, serde::SerdeU256,
+    },
 };
 use metrom_resolver_client::{
     ActivitiesPayload as ResolvedActivitiesPayload, ActivityTransactionId, Token,
@@ -54,12 +57,12 @@ pub struct Transaction {
 #[serde(rename_all = "camelCase")]
 pub struct ClaimReward {
     /// The claimed token
-    pub token: Address,
+    pub token: ChainScopedAddress,
     #[schema(value_type = String, example = "100000000000000")]
     /// The claimed amount
     pub amount: SerdeU256,
     /// The claim receiver
-    pub receiver: Address,
+    pub receiver: ChainScopedAddress,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -88,7 +91,7 @@ pub struct Activity {
 pub struct Response {
     #[schema(value_type = HashMap<String, Token>)]
     /// The resolved tokens
-    pub tokens: HashMap<Address, Token>,
+    pub tokens: HashMap<ChainScopedAddress, Token>,
     /// The activities
     pub activities: Vec<Activity>,
 }
@@ -211,7 +214,8 @@ pub async fn get_activities(
             ),
             cause: Some(cause.into()),
         })?;
-    let tokens = remove_nested!(tokens, chain_type, chain_id).unwrap_or_default();
+    let tokens: HashMap<Address, Token> =
+        remove_nested!(tokens, chain_type, chain_id).unwrap_or_default();
 
     raw_activities.sort_by_key(|b| std::cmp::Reverse(b.transaction.timestamp));
 
@@ -239,9 +243,9 @@ pub async fn get_activities(
                     }
 
                     ActivitiesPayload::ClaimReward(ClaimReward {
-                        token: claim_reward.token_address,
+                        token: ChainScopedAddress::new(chain_type, claim_reward.token_address),
                         amount: claim_reward.amount.into(),
-                        receiver: claim_reward.receiver,
+                        receiver: ChainScopedAddress::new(chain_type, claim_reward.receiver),
                     })
                 }
                 ResolvedActivitiesPayload::CreateCampaign(campaign_id) => {
@@ -250,6 +254,11 @@ pub async fn get_activities(
             },
         })
     }
+
+    let tokens = tokens
+        .into_iter()
+        .map(|(address, token)| (ChainScopedAddress::new(chain_type, address), token))
+        .collect();
 
     Ok(Json(Response { tokens, activities }))
 }

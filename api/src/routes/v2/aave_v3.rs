@@ -6,7 +6,9 @@ use axum::{
 };
 use metrom_commons::{
     http::ApiError,
-    types::{address::Address, chain_type::ChainType},
+    types::{
+        address::Address, chain_scoped_address::ChainScopedAddress, chain_type::ChainType,
+    },
     utils::decode_vector_query,
 };
 use reqwest_middleware::reqwest::StatusCode;
@@ -69,7 +71,7 @@ pub async fn get_collaterals(
     let mut collaterals: Vec<AaveV3Collateral> = Vec::with_capacity(raw_collaterals.len());
     for (address, collateral) in raw_collaterals.into_iter() {
         collaterals.push(AaveV3Collateral {
-            address,
+            address: ChainScopedAddress::new(chain_type, address),
             decimals: collateral.decimals,
             symbol: collateral.symbol,
             name: collateral.name,

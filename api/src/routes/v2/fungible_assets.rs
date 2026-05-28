@@ -6,7 +6,10 @@ use axum::{
 };
 use metrom_commons::{
     http::ApiError,
-    types::{address::Address, chain_type::ChainType, serde::SerdeU256},
+    types::{
+        address::Address, chain_scoped_address::ChainScopedAddress, chain_type::ChainType,
+        serde::SerdeU256,
+    },
 };
 use metrom_resolver_client::ResolveError;
 use reqwest_middleware::reqwest::StatusCode;
@@ -19,7 +22,7 @@ use crate::types::call_context::CallContext;
 #[serde(rename_all = "camelCase")]
 pub struct GetFungibleAssetDataResponse {
     /// The resolved fungible asset's address
-    address: Address,
+    address: ChainScopedAddress,
     /// The resolved fungible asset's name
     name: String,
     /// The resolved fungible asset's symbol
@@ -90,7 +93,7 @@ pub async fn get_fungible_asset_data(
     };
 
     Ok(Json(GetFungibleAssetDataResponse {
-        address,
+        address: ChainScopedAddress::new(chain_type, address),
         symbol: resolved_token.symbol,
         name: resolved_token.name,
         decimals: resolved_token.decimals,
