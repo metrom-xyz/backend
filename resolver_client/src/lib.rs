@@ -129,15 +129,19 @@ impl ResolverClient {
             endpoint.push_str(&serde_qs::to_string(&query).map_err(ResolveError::SerializeQuery)?);
         }
 
-        self.client
+        let response = self
+            .client
             .post(endpoint)
             .json(&selector)
             .send()
             .await
-            .map_err(ResolveError::Network)?
-            .json()
-            .await
-            .map_err(ResolveError::Deserialize)
+            .map_err(ResolveError::Network)?;
+
+        if response.status() == StatusCode::NOT_FOUND {
+            return Err(ResolveError::Missing);
+        }
+
+        response.json().await.map_err(ResolveError::Deserialize)
     }
 
     async fn resolve_single<I: Serialize + Debug + Clone, O: DeserializeOwned, Q: Serialize>(

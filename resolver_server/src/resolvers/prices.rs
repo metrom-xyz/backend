@@ -236,10 +236,15 @@ impl PricesResolver {
             // Exhausted every configured pricing provider with no hit. This is a
             // "not priceable" outcome, not a server failure — return 404 so
             // upstream clients don't retry (reqwest_retry only retries 5xx).
+            let unresolved_list = new_unresolved_addresses_v5
+                .iter()
+                .map(|a| a.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
             Err(ApiError {
                 status: StatusCode::NOT_FOUND,
                 message: format!(
-                    "No USD price available for {} token(s) on chain with type {} and id {}",
+                    "No USD price available for {} token(s) on chain with type {} and id {}: [{unresolved_list}]",
                     new_unresolved_addresses_v5.len(),
                     self.chain_type,
                     self.chain_id,
