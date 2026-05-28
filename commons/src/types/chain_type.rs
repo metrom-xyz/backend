@@ -38,6 +38,7 @@ impl FromStr for ChainType {
         match value {
             "evm" => Ok(Self::Evm),
             "aptos" => Ok(Self::Aptos),
+            "svm" => Ok(Self::Svm),
             _ => Err(ChainTypeFromStringError::Invalid(value.to_string())),
         }
     }
