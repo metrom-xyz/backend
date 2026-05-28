@@ -13,7 +13,7 @@ use crate::types::address::Address;
 
 use super::get_retryable_http_client;
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+const TIMEOUT: Duration = Duration::from_secs(20);
 const REQUESTS_PER_SECOND: u32 = 5;
 
 #[derive(Deserialize)]
