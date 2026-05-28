@@ -91,11 +91,19 @@ pub async fn resolve(
 
     let mut out: ByChainTypeAndId<ResolvedTokens> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, tokens) = result?;
-        out.entry(chain_type)
-            .or_default()
-            .entry(chain_id)
-            .insert_entry(tokens);
+        match result {
+            Ok((chain_type, chain_id, tokens)) => {
+                out.entry(chain_type)
+                    .or_default()
+                    .entry(chain_id)
+                    .insert_entry(tokens);
+            }
+            Err(err) => {
+                tracing::warn!(
+                    "Could not resolve tokens for a chain, omitting from response: {err:?}"
+                );
+            }
+        }
     }
 
     Ok(Json(out))

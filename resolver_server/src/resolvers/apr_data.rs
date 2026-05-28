@@ -4,7 +4,6 @@ use std::{
 };
 
 use alloy::primitives::{B256, U256, utils::format_units};
-use futures::try_join;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::http::ApiError;
 use metrom_commons::{
@@ -268,6 +267,23 @@ impl AprDataResolver {
             };
         }
 
+        macro_rules! unwrap_or_warn {
+            ($label:literal, $result:expr) => {
+                match $result {
+                    Ok(value) => value,
+                    Err(err) => {
+                        tracing::warn!(
+                            sub_resolver = $label,
+                            chain_type = %self.chain_type,
+                            chain_id = self.chain_id,
+                            "apr_data sub-resolver failed, downstream campaigns relying on it will be skipped: {err:?}",
+                        );
+                        Default::default()
+                    }
+                }
+            };
+        }
+
         let (
             priced_tokens,
             priced_token_with_total_supplies,
@@ -281,7 +297,7 @@ impl AprDataResolver {
             odyssey_strategy_assets,
             erc4626_vaults,
             erc4626_holder_shares,
-        ) = try_join!(
+        ) = futures::join!(
             timed!(
                 "tokens.resolve_priced",
                 tokens_resolver.resolve_priced(
@@ -387,7 +403,40 @@ impl AprDataResolver {
                     selectors.erc4626_vault_holders,
                 )
             ),
-        )?;
+        );
+
+        let priced_tokens = unwrap_or_warn!("tokens.resolve_priced", priced_tokens);
+        let priced_token_with_total_supplies = unwrap_or_warn!(
+            "tokens.resolve_priced_with_usd_total_supply",
+            priced_token_with_total_supplies
+        );
+        let amm_pools_with_tvl_and_liquidity =
+            unwrap_or_warn!("amm.resolve_pools", amm_pools_with_tvl_and_liquidity);
+        let liquidities_in_range = unwrap_or_warn!(
+            "amm.resolve_active_ticks_and_liquidities_in_ranges",
+            liquidities_in_range
+        );
+        let liquity_v2_collaterals =
+            unwrap_or_warn!("liquity_v2.resolve_collaterals", liquity_v2_collaterals);
+        let gmx_v1_collaterals =
+            unwrap_or_warn!("gmx_v1.resolve_collaterals", gmx_v1_collaterals);
+        let liquidities_by_addresses = unwrap_or_warn!(
+            "amm.resolve_liquidities_by_addresses",
+            liquidities_by_addresses
+        );
+        let aave_v3_collaterals =
+            unwrap_or_warn!("aave_v3.resolve_collaterals", aave_v3_collaterals);
+        let aave_v3_net_supplies =
+            unwrap_or_warn!("aave_v3.resolve_usd_net_supplies", aave_v3_net_supplies);
+        let odyssey_strategy_assets = unwrap_or_warn!(
+            "odyssey.resolve_strategy_assets",
+            odyssey_strategy_assets
+        );
+        let erc4626_vaults = unwrap_or_warn!("erc4626.resolve_vaults", erc4626_vaults);
+        let erc4626_holder_shares = unwrap_or_warn!(
+            "erc4626.resolve_vault_holder_shares",
+            erc4626_holder_shares
+        );
 
         'outer: for (campaign_id, selector) in unresolved_apr_data {
             let (total_usd_tvl, apr_adjusted_usd_tvl) = match selector.target {

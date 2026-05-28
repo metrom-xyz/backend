@@ -6,7 +6,6 @@ use std::{
 use metrom_commons::http::ApiError;
 use metrom_commons::types::{address::Address, chain_type::ChainType};
 use moka::future::Cache;
-use reqwest_middleware::reqwest::StatusCode;
 
 use crate::resolvers::{
     coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
@@ -221,37 +220,35 @@ impl PricesResolver {
             }
         };
 
-        let mut new_unresolved_addresses_v5: HashSet<Address> = HashSet::new();
+        let mut still_unresolved: HashSet<Address> = HashSet::new();
         for address in new_unresolved_addresses_v4 {
             if let Some(usd_price) = covalent_resolved_prices.get(&address) {
                 resolved.insert(address, *usd_price);
                 self.cache.insert(address, *usd_price).await;
             } else {
-                new_unresolved_addresses_v5.insert(address);
+                still_unresolved.insert(address);
             }
         }
-        if new_unresolved_addresses_v5.is_empty() {
-            Ok(resolved)
-        } else {
-            // Exhausted every configured pricing provider with no hit. This is a
-            // "not priceable" outcome, not a server failure — return 404 so
-            // upstream clients don't retry (reqwest_retry only retries 5xx).
-            let unresolved_list = new_unresolved_addresses_v5
+
+        if !still_unresolved.is_empty() {
+            // Exhausted every configured pricing provider with no hit for
+            // these addresses. Return a partial map; callers must handle
+            // missing entries gracefully (skip per-token instead of failing
+            // the whole request).
+            let unresolved_list = still_unresolved
                 .iter()
                 .map(|a| a.to_string())
                 .collect::<Vec<_>>()
                 .join(", ");
-            Err(ApiError {
-                status: StatusCode::NOT_FOUND,
-                message: format!(
-                    "No USD price available for {} token(s) on chain with type {} and id {}: [{unresolved_list}]",
-                    new_unresolved_addresses_v5.len(),
-                    self.chain_type,
-                    self.chain_id,
-                ),
-                cause: None,
-            })
+            tracing::warn!(
+                chain_type = %self.chain_type,
+                chain_id = self.chain_id,
+                "No USD price available for {} token(s): [{unresolved_list}]",
+                still_unresolved.len(),
+            );
         }
+
+        Ok(resolved)
     }
 }
 
@@ -538,7 +535,7 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_404_when_all_sources_miss() {
+    async fn test_partial_map_when_some_sources_miss() {
         let mock_server = wiremock::MockServer::start().await;
 
         let base_addr = Address::random();
@@ -577,16 +574,15 @@ mod test {
         input.insert(base_addr);
         input.insert(quote_addr);
 
-        let err = resolver.resolve(input, &cg, &dl, &cv).await.unwrap_err();
+        let resolved = resolver.resolve(input, &cg, &dl, &cv).await.unwrap();
         assert_eq!(
-            err.status,
-            StatusCode::NOT_FOUND,
-            "unpriceable tokens must surface as 404 so upstreams don't retry"
+            resolved.get(&base_addr).copied(),
+            Some(1.0),
+            "base token must be priced"
         );
         assert!(
-            err.message.contains("No USD price available"),
-            "unexpected error: {}",
-            err.message
+            !resolved.contains_key(&quote_addr),
+            "unpriceable token must be absent from partial map, not error",
         );
     }
 

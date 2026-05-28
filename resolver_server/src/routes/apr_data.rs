@@ -53,11 +53,19 @@ pub async fn resolve(
 
     let mut apr_datas: ByChainTypeAndId<AprData> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_apr_datas) = result?;
-        apr_datas
-            .entry(chain_type)
-            .or_default()
-            .insert(chain_id, resolved_apr_datas);
+        match result {
+            Ok((chain_type, chain_id, resolved_apr_datas)) => {
+                apr_datas
+                    .entry(chain_type)
+                    .or_default()
+                    .insert(chain_id, resolved_apr_datas);
+            }
+            Err(err) => {
+                tracing::warn!(
+                    "Could not resolve APR data for a chain, omitting from response: {err:?}"
+                );
+            }
+        }
     }
 
     Ok(Json(apr_datas))
