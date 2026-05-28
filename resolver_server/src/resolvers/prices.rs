@@ -115,97 +115,81 @@ impl PricesResolver {
             return Ok(resolved);
         }
 
-        // try Coingecko by contract (curated asset platforms) first
-        let coingecko_contract_prices = match coingecko_resolver
-            .resolve_token_prices_by_contract(
-                self.chain_type,
-                self.chain_id,
-                new_unresolved_addresses_v1.clone(),
-            )
-            .await
-        {
-            Ok(p) => p,
-            Err(err) => {
-                tracing::warn!(
-                    chain_type = %self.chain_type,
-                    chain_id = self.chain_id,
-                    "Could not resolve token prices by contract on Coingecko, continuing cascade: {err:?}",
-                );
-                HashMap::new()
-            }
-        };
-
-        let mut new_unresolved_addresses_v2: HashSet<Address> = HashSet::new();
-        for address in new_unresolved_addresses_v1 {
-            if let Some(usd_price) = coingecko_contract_prices.get(&address) {
-                resolved.insert(address, *usd_price);
-                self.cache.insert(address, *usd_price).await;
-            } else {
-                new_unresolved_addresses_v2.insert(address);
-            }
-        }
-
-        if new_unresolved_addresses_v2.is_empty() {
-            return Ok(resolved);
-        }
-
-        // try Coingecko on-chain (GeckoTerminal) next
-        let coingecko_onchain_prices = match coingecko_resolver
-            .resolve_token_prices_onchain(
-                self.chain_type,
-                self.chain_id,
-                new_unresolved_addresses_v2.clone(),
-            )
-            .await
-        {
-            Ok(p) => p,
-            Err(err) => {
-                tracing::warn!(
-                    chain_type = %self.chain_type,
-                    chain_id = self.chain_id,
-                    "Could not resolve token prices on Coingecko on-chain, continuing cascade: {err:?}",
-                );
-                HashMap::new()
-            }
-        };
-
-        let mut new_unresolved_addresses_v3: HashSet<Address> = HashSet::new();
-        for address in new_unresolved_addresses_v2 {
-            if let Some(usd_price) = coingecko_onchain_prices.get(&address) {
-                resolved.insert(address, *usd_price);
-                self.cache.insert(address, *usd_price).await;
-            } else {
-                new_unresolved_addresses_v3.insert(address);
-            }
-        }
-
-        if new_unresolved_addresses_v3.is_empty() {
-            return Ok(resolved);
-        }
-
-        // try with defillama now, otherwise fall back on Covalent
-        let defillama_resolved_prices = match defillama_resolver
-            .resolve(
-                self.chain_type,
-                self.chain_id,
-                new_unresolved_addresses_v3.clone(),
-            )
-            .await
-        {
-            Ok(p) => p,
-            Err(err) => {
-                tracing::warn!(
-                    chain_type = %self.chain_type,
-                    chain_id = self.chain_id,
-                    "Could not resolve token prices on DefiLlama, continuing cascade: {err:?}",
-                );
-                HashMap::new()
-            }
-        };
+        // Fire Coingecko-by-contract, Coingecko-on-chain and DefiLlama in
+        // parallel against the full unresolved set. Each provider answers
+        // independently; we merge with a priority order (CG-contract >
+        // CG-onchain > DefiLlama) so curated sources win when more than one
+        // provider has a price for the same address.
+        let (coingecko_contract_prices, coingecko_onchain_prices, defillama_resolved_prices) = futures::join!(
+            async {
+                match coingecko_resolver
+                    .resolve_token_prices_by_contract(
+                        self.chain_type,
+                        self.chain_id,
+                        new_unresolved_addresses_v1.clone(),
+                    )
+                    .await
+                {
+                    Ok(p) => p,
+                    Err(err) => {
+                        tracing::warn!(
+                            chain_type = %self.chain_type,
+                            chain_id = self.chain_id,
+                            "Could not resolve token prices by contract on Coingecko, continuing cascade: {err:?}",
+                        );
+                        HashMap::new()
+                    }
+                }
+            },
+            async {
+                match coingecko_resolver
+                    .resolve_token_prices_onchain(
+                        self.chain_type,
+                        self.chain_id,
+                        new_unresolved_addresses_v1.clone(),
+                    )
+                    .await
+                {
+                    Ok(p) => p,
+                    Err(err) => {
+                        tracing::warn!(
+                            chain_type = %self.chain_type,
+                            chain_id = self.chain_id,
+                            "Could not resolve token prices on Coingecko on-chain, continuing cascade: {err:?}",
+                        );
+                        HashMap::new()
+                    }
+                }
+            },
+            async {
+                match defillama_resolver
+                    .resolve(
+                        self.chain_type,
+                        self.chain_id,
+                        new_unresolved_addresses_v1.clone(),
+                    )
+                    .await
+                {
+                    Ok(p) => p,
+                    Err(err) => {
+                        tracing::warn!(
+                            chain_type = %self.chain_type,
+                            chain_id = self.chain_id,
+                            "Could not resolve token prices on DefiLlama, continuing cascade: {err:?}",
+                        );
+                        HashMap::new()
+                    }
+                }
+            },
+        );
 
         let mut new_unresolved_addresses_v4: HashSet<Address> = HashSet::new();
-        for address in new_unresolved_addresses_v3 {
-            if let Some(usd_price) = defillama_resolved_prices.get(&address) {
+        for address in new_unresolved_addresses_v1 {
+            let price = coingecko_contract_prices
+                .get(&address)
+                .or_else(|| coingecko_onchain_prices.get(&address))
+                .or_else(|| defillama_resolved_prices.get(&address));
+            if let Some(usd_price) = price {
                 resolved.insert(address, *usd_price);
                 self.cache.insert(address, *usd_price).await;
             } else {
