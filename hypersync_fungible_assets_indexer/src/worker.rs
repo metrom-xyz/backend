@@ -136,7 +136,30 @@ impl TokenWorker {
             batch.commit().await?;
             self.state.last_indexed_block = new_checkpoint;
 
+            let events_in_window = events.iter().filter(|e| e.in_window).count();
+            let latest_event_time = events.last().map(|e| e.row.block_time);
+            let lag = archive_tip.saturating_sub(next_block);
+            tracing::info!(
+                chain_id = self.chain_id,
+                token = %self.state.token,
+                from_block,
+                to_block = new_checkpoint,
+                events_total = events.len(),
+                events_in_window,
+                latest_event_time = ?latest_event_time,
+                archive_tip,
+                lag,
+                "indexed batch",
+            );
+
             if next_block >= archive_tip {
+                tracing::info!(
+                    chain_id = self.chain_id,
+                    token = %self.state.token,
+                    last_indexed_block = self.state.last_indexed_block,
+                    poll_interval_secs = self.poll_interval.as_secs(),
+                    "caught up to archive tip, sleeping",
+                );
                 sleep(self.poll_interval).await;
             }
         }
