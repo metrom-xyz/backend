@@ -1,5 +1,6 @@
 use std::{
     future::Future,
+    num::NonZeroU32,
     pin::Pin,
     sync::{
         Arc,
@@ -25,6 +26,7 @@ use alloy::{
     },
 };
 use anyhow::{Context, anyhow};
+use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use tower::Service;
 
 sol! {
@@ -168,7 +170,58 @@ impl Service<RequestPacket> for RotatingHttp {
     }
 }
 
-pub fn get_chain_http_provider(chain_id: i32, rpc_urls: Vec<String>) -> anyhow::Result<RpcProvider> {
+/// `tower::Service` wrapper that gates every JSON-RPC call through a shared
+/// `governor` rate limiter. Sits below the retry layer in the client stack so
+/// retries are subject to the same quota and a hot retry storm cannot blow
+/// past `max_rps`.
+#[derive(Clone)]
+pub struct RateLimitedTransport<S> {
+    inner: S,
+    rate_limiter: Arc<DefaultDirectRateLimiter>,
+}
+
+impl<S> RateLimitedTransport<S> {
+    pub fn new(inner: S, max_rps: u32) -> anyhow::Result<Self> {
+        let quota = NonZeroU32::new(max_rps)
+            .with_context(|| format!("`max_rps` must be greater than zero, got {max_rps}"))?;
+        Ok(Self {
+            inner,
+            rate_limiter: Arc::new(RateLimiter::direct(Quota::per_second(quota))),
+        })
+    }
+}
+
+impl<S> Service<RequestPacket> for RateLimitedTransport<S>
+where
+    S: Service<RequestPacket, Response = ResponsePacket, Error = TransportError>
+        + Clone
+        + Send
+        + 'static,
+    S::Future: Send + 'static,
+{
+    type Response = ResponsePacket;
+    type Error = TransportError;
+    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+
+    fn poll_ready(&mut self, _: &mut TaskContext<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, req: RequestPacket) -> Self::Future {
+        let mut inner = self.inner.clone();
+        let rate_limiter = self.rate_limiter.clone();
+        Box::pin(async move {
+            rate_limiter.until_ready().await;
+            inner.call(req).await
+        })
+    }
+}
+
+pub fn get_chain_http_provider(
+    chain_id: i32,
+    rpc_urls: Vec<String>,
+    max_rps: u32,
+) -> anyhow::Result<RpcProvider> {
     let urls: Vec<reqwest::Url> = rpc_urls
         .into_iter()
         .map(|url| {
@@ -178,6 +231,7 @@ pub fn get_chain_http_provider(chain_id: i32, rpc_urls: Vec<String>) -> anyhow::
         .collect::<anyhow::Result<_>>()?;
 
     let rotating = RotatingHttp::new(urls)?;
+    let rate_limited = RateLimitedTransport::new(rotating, max_rps)?;
 
     let client = RpcClient::builder()
         .layer(RetryBackoffLayer::new_with_policy(
@@ -186,7 +240,7 @@ pub fn get_chain_http_provider(chain_id: i32, rpc_urls: Vec<String>) -> anyhow::
             u64::MAX,
             ExtendedRetryPolicy::default(),
         ))
-        .transport(rotating, false);
+        .transport(rate_limited, false);
 
     Ok(ProviderBuilder::new()
         .disable_recommended_fillers()

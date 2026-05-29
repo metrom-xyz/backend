@@ -57,9 +57,12 @@ pub async fn start() {
     let mut chain_context = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
         let rpc_provider = Arc::new(
-            get_chain_http_provider(chain_id, chain_config.rpc.urls).unwrap_or_else(|err| {
-                panic!("Could not get chain HTTP provider for chain with id {chain_id}: {err:?})")
-            }),
+            get_chain_http_provider(chain_id, chain_config.rpc.urls, chain_config.rpc.max_rps)
+                .unwrap_or_else(|err| {
+                    panic!(
+                        "Could not get chain HTTP provider for chain with id {chain_id}: {err:?})"
+                    )
+                }),
         );
 
         let metrom = Arc::new(Metrom::new(
@@ -124,7 +127,6 @@ pub async fn start() {
                     blocks: BlocksResolver::new(
                         chain_id,
                         rpc_provider.clone(),
-                        chain_config.rpc.max_rps,
                         chain_config.safe_block_offset,
                         chain_config.rpc.max_batch_call_size,
                     ),
@@ -132,7 +134,6 @@ pub async fn start() {
                     addresses: AddressesResolver::new(
                         chain_id,
                         rpc_provider,
-                        chain_config.rpc.max_rps,
                         chain_config.rpc.max_batch_call_size,
                     ),
                 },

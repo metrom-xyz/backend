@@ -539,7 +539,7 @@ mod test {
 
     fn get_provider_and_signer(mock_server: &MockServer) -> (Arc<RpcProvider>, EthereumWallet) {
         (
-            get_chain_http_provider(1, vec![mock_server.uri()])
+            get_chain_http_provider(1, vec![mock_server.uri()], 100)
                 .map(Arc::new)
                 .unwrap(),
             EthereumWallet::new(PrivateKeySigner::random()),

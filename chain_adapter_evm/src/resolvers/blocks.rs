@@ -6,10 +6,9 @@ use alloy::{
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime};
 use futures::{StreamExt, stream::FuturesUnordered};
-use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use metrom_commons::types::BlockNumberAndTimestamp;
 use moka::future::Cache;
-use std::{num::NonZeroU32, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use crate::types::contracts::RpcProvider;
 
@@ -17,7 +16,6 @@ const AVERAGE_BLOCK_TIME_MILLIS_RANGE: u64 = 100;
 
 pub struct BlocksResolver {
     chain_id: i32,
-    rate_limiter: DefaultDirectRateLimiter,
     rpc_provider: Arc<RpcProvider>,
     safe_block_offset: u64,
     max_batch_call_size: u64,
@@ -28,13 +26,11 @@ impl BlocksResolver {
     pub fn new(
         chain_id: i32,
         rpc_provider: Arc<RpcProvider>,
-        max_rps: u32,
         safe_block_offset: u64,
         max_batch_call_size: u64,
     ) -> Self {
         Self {
             chain_id,
-            rate_limiter: RateLimiter::direct(Quota::per_second(NonZeroU32::new(max_rps).unwrap())),
             rpc_provider,
             safe_block_offset,
             max_batch_call_size,
@@ -129,8 +125,7 @@ impl BlocksResolver {
     async fn fetch_latest_safe_block_and_calculate_average_block_time_millis(
         &self,
     ) -> anyhow::Result<(Block, u64)> {
-        self.rate_limiter.until_ready().await;
-        let latest_fetched_raw_block = self
+let latest_fetched_raw_block = self
             .rpc_provider
             .get_block(BlockId::latest())
             .await
@@ -140,8 +135,7 @@ impl BlocksResolver {
         let previous_block_number =
             latest_fetched_raw_block.header.number - AVERAGE_BLOCK_TIME_MILLIS_RANGE;
 
-        self.rate_limiter.until_ready().await;
-        let previous_block = self
+let previous_block = self
             .rpc_provider
             .get_block_by_number(BlockNumberOrTag::Number(previous_block_number))
             .await
@@ -160,8 +154,7 @@ impl BlocksResolver {
     }
 
     async fn fetch_latest_safe_raw_block(&self) -> anyhow::Result<Block> {
-        self.rate_limiter.until_ready().await;
-        let latest_block = self
+let latest_block = self
             .rpc_provider
             .get_block(BlockId::latest())
             .await
@@ -175,8 +168,7 @@ impl BlocksResolver {
 
         let latest_safe_block_number = latest_block.header.number - self.safe_block_offset;
 
-        self.rate_limiter.until_ready().await;
-        self.rpc_provider
+self.rpc_provider
             .get_block_by_number(BlockNumberOrTag::Number(latest_safe_block_number))
             .await
             .with_context(|| {
@@ -212,8 +204,7 @@ impl BlocksResolver {
             );
         }
 
-        self.rate_limiter.until_ready().await;
-        batch
+batch
             .send()
             .await
             .context("Could not fetch latest blocks from RPC to compute block production rate")?;
