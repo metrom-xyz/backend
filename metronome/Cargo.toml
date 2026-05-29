@@ -21,6 +21,7 @@ aws-credential-types = { version = "1.2.14", features = [
 aws-sdk-s3 = { version = "1.127.0", features = ["behavior-version-latest"] }
 aws-smithy-types = "1.4.7"
 bcs.workspace = true
+borsh = { version = "1.5.1", features = ["derive"] }
 chrono.workspace = true
 cynic.workspace = true
 deadpool-postgres.workspace = true

@@ -1,7 +1,7 @@
 mod aptos;
 mod commons;
 mod evm;
-mod solana;
+mod svm;
 
 use std::sync::Arc;
 
@@ -89,7 +89,7 @@ pub async fn validate(
                 )
                 .await,
             ChainType::Svm =>
-                solana::extract_target(
+                svm::extract_target(
                     data_sources_registry.clone(),
                     resolver_client.clone(),
                     chain_id,
