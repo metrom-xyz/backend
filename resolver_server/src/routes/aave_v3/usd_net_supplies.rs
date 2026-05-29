@@ -30,7 +30,7 @@ pub async fn resolve(
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, filters) in chains {
-            let chain_resolvers = &call_context
+            let chain_call_context = call_context
                 .by_chain_type_and_id(chain_type, chain_id)
                 .map_err(|cause| ApiError {
                     status: StatusCode::BAD_REQUEST,
@@ -38,8 +38,8 @@ pub async fn resolve(
                         "Unsupported chain with type {chain_type} and id {chain_id}"
                     ),
                     cause: Some(cause),
-                })?
-                .resolvers;
+                })?;
+            let chain_resolvers = &chain_call_context.resolvers;
 
             futures.push(
                 chain_resolvers
@@ -50,6 +50,8 @@ pub async fn resolve(
                         &call_context.defillama_resolver,
                         &call_context.covalent_resolver,
                         &chain_resolvers.prices,
+                        &chain_resolvers.tokens,
+                        &chain_call_context.chain_adapter_client,
                     )
                     .map_ok(move |usd_net_supplies| (chain_type, chain_id, usd_net_supplies)),
             );

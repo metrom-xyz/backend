@@ -343,7 +343,9 @@ impl AprDataResolver {
                     coingecko_resolver,
                     defillama_resolver,
                     covalent_resolver,
-                    prices_resolver
+                    prices_resolver,
+                    tokens_resolver,
+                    chain_adapter_client,
                 )
             ),
             timed!(
@@ -353,7 +355,9 @@ impl AprDataResolver {
                     coingecko_resolver,
                     defillama_resolver,
                     covalent_resolver,
-                    prices_resolver
+                    prices_resolver,
+                    tokens_resolver,
+                    chain_adapter_client,
                 )
             ),
             timed!(
@@ -368,7 +372,9 @@ impl AprDataResolver {
                     coingecko_resolver,
                     defillama_resolver,
                     covalent_resolver,
-                    prices_resolver
+                    prices_resolver,
+                    tokens_resolver,
+                    chain_adapter_client,
                 )
             ),
             timed!(
@@ -378,7 +384,9 @@ impl AprDataResolver {
                     coingecko_resolver,
                     defillama_resolver,
                     covalent_resolver,
-                    prices_resolver
+                    prices_resolver,
+                    tokens_resolver,
+                    chain_adapter_client,
                 )
             ),
             timed!(
@@ -388,7 +396,9 @@ impl AprDataResolver {
                     coingecko_resolver,
                     defillama_resolver,
                     covalent_resolver,
-                    prices_resolver
+                    prices_resolver,
+                    tokens_resolver,
+                    chain_adapter_client,
                 )
             ),
             timed!(

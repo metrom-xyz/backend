@@ -15,9 +15,11 @@ use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
 use metrom_commons::http::ApiError;
 
+use metrom_chain_adapter_client::ChainAdapterClient;
+
 use crate::resolvers::{
     coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
-    prices::PricesResolver,
+    prices::PricesResolver, tokens::TokensResolver,
 };
 
 pub struct AaveV3Resolver {
@@ -47,6 +49,7 @@ impl AaveV3Resolver {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn resolve_collaterals(
         &self,
         brands_and_markets: HashMap<String, HashMap<Address, HashSet<Address>>>,
@@ -54,6 +57,8 @@ impl AaveV3Resolver {
         defillama_resolver: &DefiLlamaResolver,
         covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
+        tokens_resolver: &TokensResolver,
+        chain_adapter_client: &ChainAdapterClient,
     ) -> Result<HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>, ApiError>
     {
         let mut resolved: HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>> =
@@ -145,6 +150,8 @@ impl AaveV3Resolver {
                 coingecko_resolver,
                 defillama_resolver,
                 covalent_resolver,
+                tokens_resolver,
+                chain_adapter_client,
             )
             .await?;
 
@@ -211,6 +218,7 @@ impl AaveV3Resolver {
         Ok(resolved)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn resolve_usd_net_supplies(
         &self,
         selector: HashMap<String, HashMap<Address, HashSet<AaveV3UsdNetSupplySelector>>>,
@@ -218,6 +226,8 @@ impl AaveV3Resolver {
         defillama_resolver: &DefiLlamaResolver,
         covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
+        tokens_resolver: &TokensResolver,
+        chain_adapter_client: &ChainAdapterClient,
     ) -> Result<
         HashMap<String, HashMap<Address, HashMap<AaveV3UsdNetSupplySelector, f64>>>,
         ApiError,
@@ -326,6 +336,8 @@ impl AaveV3Resolver {
                 coingecko_resolver,
                 defillama_resolver,
                 covalent_resolver,
+                tokens_resolver,
+                chain_adapter_client,
             )
             .await?;
 

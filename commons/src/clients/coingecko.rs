@@ -36,6 +36,22 @@ struct OnchainTokenPriceAttributes {
     token_prices: HashMap<String, Option<String>>,
 }
 
+#[derive(Deserialize)]
+struct OnchainPoolsResponse {
+    data: Vec<OnchainPoolData>,
+}
+
+#[derive(Deserialize)]
+struct OnchainPoolData {
+    attributes: OnchainPoolAttributes,
+}
+
+#[derive(Deserialize)]
+struct OnchainPoolAttributes {
+    address: String,
+    reserve_in_usd: Option<String>,
+}
+
 pub struct CoingeckoClient {
     base_url: String,
     api_key: String,
@@ -172,6 +188,66 @@ impl CoingeckoClient {
                 .parse()
                 .with_context(|| format!("Could not parse Coingecko on-chain price {price_str}"))?;
             out.insert(address, price);
+        }
+
+        Ok(out)
+    }
+
+    pub async fn fetch_pool_reserves_in_usd_onchain(
+        &self,
+        network: &str,
+        addresses: HashSet<Address>,
+    ) -> anyhow::Result<HashMap<Address, f64>> {
+        if addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        self.rate_limiter.until_ready().await;
+
+        let csv = addresses
+            .into_iter()
+            .map(|a| a.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+
+        let url = format!(
+            "{}/onchain/networks/{}/pools/multi/{}",
+            self.base_url, network, csv,
+        );
+
+        let raw = self
+            .client
+            .get(&url)
+            .header("x-cg-pro-api-key", self.api_key.clone())
+            .send()
+            .await
+            .with_context(|| format!("Could not GET Coingecko on-chain pools endpoint {url}"))?;
+        let status = raw.status();
+        let body = raw.text().await.with_context(|| {
+            format!("Could not read Coingecko on-chain pools response body for {url}")
+        })?;
+        let response: OnchainPoolsResponse = serde_json::from_str(&body).with_context(|| {
+            format!(
+                "Could not deserialize Coingecko on-chain pools response (status {status}, url {url}): body = {}",
+                crate::clients::truncate_for_log(&body, 2048)
+            )
+        })?;
+
+        let mut out = HashMap::with_capacity(response.data.len());
+        for pool in response.data {
+            let Some(reserve_str) = pool.attributes.reserve_in_usd else {
+                continue;
+            };
+            let address: Address = pool.attributes.address.parse().with_context(|| {
+                format!(
+                    "Could not parse Coingecko on-chain pool address {}",
+                    pool.attributes.address
+                )
+            })?;
+            let reserve: f64 = reserve_str.parse().with_context(|| {
+                format!("Could not parse Coingecko on-chain pool reserve_in_usd {reserve_str}")
+            })?;
+            out.insert(address, reserve);
         }
 
         Ok(out)

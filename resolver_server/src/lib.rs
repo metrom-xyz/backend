@@ -62,8 +62,9 @@ pub async fn start() {
             .caching
             .aave_v3_usd_net_supplies_cache_duration_seconds,
     );
-    let token_usd_price_and_total_supply_cache_ttl =
-        Duration::from_secs(config.caching.token_usd_price_and_total_supply_cache_ttl);
+    let token_total_supply_cache_ttl =
+        Duration::from_secs(config.caching.token_total_supply_cache_ttl);
+    let tokens_cache_ttl = Duration::from_secs(config.caching.tokens_cache_ttl);
     let odyssey_strategy_assets_cache_ttl =
         Duration::from_secs(config.caching.odyssey_strategy_assets_cache_ttl);
     let erc4626_vaults_cache_ttl = Duration::from_secs(config.caching.erc4626_vaults_cache_ttl);
@@ -233,7 +234,8 @@ pub async fn start() {
             let tokens_resolver = TokensResolver::new(
                 chain_type,
                 chain_id,
-                token_usd_price_and_total_supply_cache_ttl,
+                token_total_supply_cache_ttl,
+                tokens_cache_ttl,
             );
 
             let addresses_resolver = AddressesResolver::new(

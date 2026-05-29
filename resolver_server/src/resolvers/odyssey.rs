@@ -18,9 +18,11 @@ use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
 use metrom_commons::http::ApiError;
 
+use metrom_chain_adapter_client::ChainAdapterClient;
+
 use crate::resolvers::{
     coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
-    prices::PricesResolver,
+    prices::PricesResolver, tokens::TokensResolver,
 };
 
 pub struct OdysseyResolver {
@@ -45,6 +47,7 @@ impl OdysseyResolver {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn resolve_strategy_assets(
         &self,
         strategy_assets: HashMap<String, HashMap<SerdeNativeI32, HashSet<Address>>>,
@@ -52,6 +55,8 @@ impl OdysseyResolver {
         defillama_resolver: &DefiLlamaResolver,
         covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
+        tokens_resolver: &TokensResolver,
+        chain_adapter_client: &ChainAdapterClient,
     ) -> Result<
         HashMap<String, HashMap<SerdeNativeI32, HashMap<Address, OdysseyStrategyAsset>>>,
         ApiError,
@@ -145,6 +150,8 @@ impl OdysseyResolver {
                 coingecko_resolver,
                 defillama_resolver,
                 covalent_resolver,
+                tokens_resolver,
+                chain_adapter_client,
             )
             .await?;
 

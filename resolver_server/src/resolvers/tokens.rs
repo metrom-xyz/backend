@@ -19,26 +19,27 @@ use crate::resolvers::{
     prices::PricesResolver,
 };
 
-#[derive(Clone)]
-struct CachedUsdPriceAndTotalSupply {
-    usd_price: f64,
-    total_supply: U256,
-}
-
 pub struct TokensResolver {
     chain_type: ChainType,
     chain_id: i32,
-    usd_price_and_total_supply_cache: Cache<Address, CachedUsdPriceAndTotalSupply>,
+    total_supply_cache: Cache<Address, U256>,
     tokens_cache: Cache<Address, Token>,
 }
 
 impl TokensResolver {
-    pub fn new(chain_type: ChainType, chain_id: i32, cache_ttl: Duration) -> Self {
+    pub fn new(
+        chain_type: ChainType,
+        chain_id: i32,
+        total_supply_cache_ttl: Duration,
+        tokens_cache_ttl: Duration,
+    ) -> Self {
         Self {
             chain_type,
             chain_id,
-            usd_price_and_total_supply_cache: Cache::builder().time_to_live(cache_ttl).build(),
-            tokens_cache: Cache::builder().time_to_live(cache_ttl).build(),
+            total_supply_cache: Cache::builder()
+                .time_to_live(total_supply_cache_ttl)
+                .build(),
+            tokens_cache: Cache::builder().time_to_live(tokens_cache_ttl).build(),
         }
     }
 
@@ -82,6 +83,50 @@ impl TokensResolver {
         Ok(resolved)
     }
 
+    pub async fn resolve_total_supplies(
+        &self,
+        addresses: HashSet<Address>,
+        chain_adapter_client: &ChainAdapterClient,
+    ) -> Result<HashMap<Address, U256>, ApiError> {
+        let mut resolved = HashMap::new();
+
+        if addresses.is_empty() {
+            return Ok(resolved);
+        }
+
+        let mut unresolved_addresses = HashSet::new();
+        for address in addresses {
+            if let Some(cached) = self.total_supply_cache.get(&address).await {
+                resolved.insert(address, cached);
+            } else {
+                unresolved_addresses.insert(address);
+            }
+        }
+
+        if unresolved_addresses.is_empty() {
+            return Ok(resolved);
+        }
+
+        let fetched = chain_adapter_client
+            .fetch_circulating_supplies(unresolved_addresses)
+            .await
+            .map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!(
+                    "Could not fetch circulating supplies from chain adapter for chain with type {} and id {}",
+                    self.chain_type, self.chain_id,
+                ),
+                cause: Some(cause.into()),
+            })?;
+
+        for (address, total_supply) in fetched {
+            self.total_supply_cache.insert(address, total_supply).await;
+            resolved.insert(address, total_supply);
+        }
+
+        Ok(resolved)
+    }
+
     pub async fn resolve_priced(
         &self,
         addresses: HashSet<Address>,
@@ -107,6 +152,8 @@ impl TokensResolver {
                 coingecko_resolver,
                 defillama_resolver,
                 covalent_resolver,
+                self,
+                chain_adapter_client,
             )
             .await?;
 
@@ -153,64 +200,20 @@ impl TokensResolver {
             .resolve_unpriced(addresses.clone(), chain_adapter_client)
             .await?;
 
-        let mut unresolved_addresses = HashSet::new();
-        for address in &addresses {
-            if let Some(cached) = self.usd_price_and_total_supply_cache.get(address).await {
-                let token_metadata = match resolved_unpriced.get(address) {
-                    Some(value) => value,
-                    None => {
-                        tracing::warn!(
-                            "Could not find metadata for token with address {address} on chain with type {} and id {}, skipping",
-                            self.chain_type,
-                            self.chain_id,
-                        );
-                        continue;
-                    }
-                };
-
-                resolved.insert(
-                    *address,
-                    self.build_priced(
-                        *address,
-                        token_metadata.decimals,
-                        token_metadata.symbol.clone(),
-                        token_metadata.name.clone(),
-                        cached.usd_price,
-                        cached.total_supply,
-                    )?,
-                );
-            } else {
-                unresolved_addresses.insert(*address);
-            }
-        }
-
-        if unresolved_addresses.is_empty() {
-            return Ok(resolved);
-        }
-
-        let circulating_supplies = chain_adapter_client
-            .fetch_circulating_supplies(unresolved_addresses.clone())
-            .await
-            .map_err(|cause| ApiError {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                message: format!(
-                    "Could not fetch circulating supplies from chain adapter for chain with type {} and id {}",
-                    self.chain_type, self.chain_id,
-                ),
-                cause: Some(cause.into()),
-            })?;
-
-        let resolved_prices = prices_resolver
-            .resolve(
-                unresolved_addresses.clone(),
+        let (total_supplies, resolved_prices) = futures::try_join!(
+            self.resolve_total_supplies(addresses.clone(), chain_adapter_client),
+            prices_resolver.resolve(
+                addresses.clone(),
                 coingecko_resolver,
                 defillama_resolver,
                 covalent_resolver,
-            )
-            .await?;
+                self,
+                chain_adapter_client,
+            ),
+        )?;
 
-        for address in unresolved_addresses {
-            let total_supply = match circulating_supplies.get(&address).copied() {
+        for address in addresses {
+            let total_supply = match total_supplies.get(&address).copied() {
                 Some(value) => value,
                 None => {
                     tracing::warn!(
@@ -255,15 +258,6 @@ impl TokensResolver {
                     total_supply,
                 )?,
             );
-            self.usd_price_and_total_supply_cache
-                .insert(
-                    address,
-                    CachedUsdPriceAndTotalSupply {
-                        usd_price,
-                        total_supply,
-                    },
-                )
-                .await;
         }
 
         Ok(resolved)

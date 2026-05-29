@@ -3,12 +3,15 @@ use std::{
     time::Duration,
 };
 
+use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::http::ApiError;
 use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_commons::utils::humanize_u256;
 use moka::future::Cache;
 
 use crate::resolvers::{
     coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
+    tokens::TokensResolver,
 };
 
 pub struct PricesResolver {
@@ -76,6 +79,8 @@ impl PricesResolver {
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
         covalent_resolver: &CovalentResolver,
+        tokens_resolver: &TokensResolver,
+        chain_adapter_client: &ChainAdapterClient,
     ) -> Result<HashMap<Address, f64>, ApiError> {
         let mut resolved = HashMap::new();
 
@@ -114,12 +119,19 @@ impl PricesResolver {
             return Ok(resolved);
         }
 
-        // Fire Coingecko-by-contract, Coingecko-on-chain and DefiLlama in
-        // parallel against the full unresolved set. Each provider answers
-        // independently; we merge with a priority order (CG-contract >
-        // CG-onchain > DefiLlama) so curated sources win when more than one
-        // provider has a price for the same address.
-        let (coingecko_contract_prices, coingecko_onchain_prices, defillama_resolved_prices) = futures::join!(
+        // Fire Coingecko-by-contract, Coingecko-on-chain, DefiLlama, and the
+        // Geckoterminal pools probe in parallel against the full unresolved
+        // set. Each provider answers independently; we merge token prices
+        // with a priority order (CG-contract > CG-onchain > DefiLlama) so
+        // curated sources win when more than one provider has a price for
+        // the same address. Pool reserves feed the LP fallback stage further
+        // down and are only consumed for addresses no other stage priced.
+        let (
+            coingecko_contract_prices,
+            coingecko_onchain_prices,
+            defillama_resolved_prices,
+            pool_reserves_in_usd,
+        ) = futures::join!(
             async {
                 match coingecko_resolver
                     .resolve_token_prices_by_contract(
@@ -180,6 +192,26 @@ impl PricesResolver {
                     }
                 }
             },
+            async {
+                match coingecko_resolver
+                    .resolve_pool_reserves_in_usd_onchain(
+                        self.chain_type,
+                        self.chain_id,
+                        new_unresolved_addresses_v1.clone(),
+                    )
+                    .await
+                {
+                    Ok(r) => r,
+                    Err(err) => {
+                        tracing::warn!(
+                            chain_type = %self.chain_type,
+                            chain_id = self.chain_id,
+                            "Could not resolve pool reserves on Coingecko on-chain, continuing cascade: {err:?}",
+                        );
+                        HashMap::new()
+                    }
+                }
+            },
         );
 
         let mut new_unresolved_addresses_v4: HashSet<Address> = HashSet::new();
@@ -230,6 +262,71 @@ impl PricesResolver {
             }
         }
 
+        // LP fallback: for any address that no upstream stage priced but
+        // for which Geckoterminal returned a pool `reserve_in_usd`, derive
+        // an LP-token USD price as `reserve_in_usd / humanized(total_supply)`.
+        // This handles Uniswap-v2-style pools where the pool address IS the
+        // LP token address and no aggregator tracks the LP token directly.
+        // Supply + decimals lookups are funnelled through `TokensResolver`,
+        // whose own caches make this cheap once the LP token is warm.
+        let lp_candidates: HashSet<Address> = still_unresolved
+            .iter()
+            .filter(|address| pool_reserves_in_usd.contains_key(address))
+            .copied()
+            .collect();
+        if !lp_candidates.is_empty() {
+            let (total_supplies, metadata) = futures::try_join!(
+                tokens_resolver.resolve_total_supplies(lp_candidates.clone(), chain_adapter_client),
+                tokens_resolver.resolve_unpriced(lp_candidates.clone(), chain_adapter_client),
+            )?;
+            for address in lp_candidates {
+                let Some(reserve_in_usd) = pool_reserves_in_usd.get(&address).copied() else {
+                    continue;
+                };
+                let Some(total_supply) = total_supplies.get(&address).copied() else {
+                    tracing::warn!(
+                        chain_type = %self.chain_type,
+                        chain_id = self.chain_id,
+                        %address,
+                        "No total supply for LP-priceable token, skipping",
+                    );
+                    continue;
+                };
+                let Some(token) = metadata.get(&address) else {
+                    tracing::warn!(
+                        chain_type = %self.chain_type,
+                        chain_id = self.chain_id,
+                        %address,
+                        "No metadata for LP-priceable token, skipping",
+                    );
+                    continue;
+                };
+                let humanized_supply = humanize_u256(total_supply, token.decimals as u8).map_err(
+                    |cause| ApiError {
+                        status: reqwest_middleware::reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+                        message: format!(
+                            "Could not humanize total supply for LP token {address} on chain with type {} and id {}",
+                            self.chain_type, self.chain_id,
+                        ),
+                        cause: Some(cause),
+                    },
+                )?;
+                if humanized_supply <= 0.0 {
+                    tracing::warn!(
+                        chain_type = %self.chain_type,
+                        chain_id = self.chain_id,
+                        %address,
+                        "Non-positive humanized total supply for LP-priceable token, skipping",
+                    );
+                    continue;
+                }
+                let lp_price = reserve_in_usd / humanized_supply;
+                resolved.insert(address, lp_price);
+                self.cache.insert(address, lp_price).await;
+                still_unresolved.remove(&address);
+            }
+        }
+
         if !still_unresolved.is_empty() {
             // Exhausted every configured pricing provider with no hit for
             // these addresses. Return a partial map; callers must handle
@@ -254,10 +351,13 @@ impl PricesResolver {
 
 #[cfg(test)]
 mod test {
+    use metrom_chain_adapter_client::ChainAdapterClient;
     use metrom_commons::clients::{
         coingecko::CoingeckoClient, covalent::CovalentPricesClient, defillama::DefiLlamaClient,
     };
     use metrom_commons::types::ByChainTypeAndId;
+
+    use crate::resolvers::tokens::TokensResolver;
     use serde_json::json;
     use wiremock::{
         Mock, ResponseTemplate,
@@ -307,6 +407,9 @@ mod test {
         let covalent_resolver =
             CovalentResolver::new(Duration::from_secs(0), covalent_client, HashMap::new());
 
+        let tokens_resolver = TokensResolver::new(ChainType::Evm, 1, Duration::from_secs(0), Duration::from_secs(0));
+        let chain_adapter_client =
+            ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
         let resolver = PricesResolver::new(ChainType::Evm, 1, Duration::from_secs(0), base_tokens);
 
         Mock::given(method("GET"))
@@ -328,6 +431,8 @@ mod test {
                 &coingecko_resolver,
                 &defillama_resolver,
                 &covalent_resolver,
+                &tokens_resolver,
+                &chain_adapter_client,
             )
             .await
             .unwrap();
@@ -362,6 +467,7 @@ mod test {
             .await;
     }
 
+    #[allow(clippy::type_complexity)]
     fn build_resolvers(
         mock_server_uri: String,
         base_tokens: HashMap<Address, String>,
@@ -369,13 +475,15 @@ mod test {
         CoingeckoResolver,
         DefiLlamaResolver,
         CovalentResolver,
+        TokensResolver,
+        ChainAdapterClient,
         PricesResolver,
     ) {
         let coingecko_client =
             CoingeckoClient::new_with_base_url(mock_server_uri.clone(), "k".into()).unwrap();
         let defillama_client = DefiLlamaClient::new_with_base_url(mock_server_uri.clone()).unwrap();
         let covalent_client =
-            CovalentPricesClient::new_with_base_url(mock_server_uri, "k".into()).unwrap();
+            CovalentPricesClient::new_with_base_url(mock_server_uri.clone(), "k".into()).unwrap();
         let coingecko_resolver = CoingeckoResolver::new(
             Duration::from_secs(0),
             base_tokens.values().cloned().collect(),
@@ -390,11 +498,16 @@ mod test {
         );
         let covalent_resolver =
             CovalentResolver::new(Duration::from_secs(0), covalent_client, HashMap::new());
+        let tokens_resolver = TokensResolver::new(ChainType::Evm, 1, Duration::from_secs(0), Duration::from_secs(0));
+        let chain_adapter_client =
+            ChainAdapterClient::new(1, mock_server_uri, Duration::from_secs(1)).unwrap();
         let resolver = PricesResolver::new(ChainType::Evm, 1, Duration::from_secs(0), base_tokens);
         (
             coingecko_resolver,
             defillama_resolver,
             covalent_resolver,
+            tokens_resolver,
+            chain_adapter_client,
             resolver,
         )
     }
@@ -447,13 +560,19 @@ mod test {
         );
         let dl = DefiLlamaResolver::new(Duration::from_secs(0), defillama_client, HashMap::new());
         let cv = CovalentResolver::new(Duration::from_secs(0), covalent_client, HashMap::new());
+        let tk = TokensResolver::new(ChainType::Evm, 1, Duration::from_secs(0), Duration::from_secs(0));
+        let cac =
+            ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
         let resolver = PricesResolver::new(ChainType::Evm, 1, Duration::from_secs(0), base_tokens);
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
-        let mut resolved = resolver.resolve(input, &cg, &dl, &cv).await.unwrap();
+        let mut resolved = resolver
+            .resolve(input, &cg, &dl, &cv, &tk, &cac)
+            .await
+            .unwrap();
         assert_eq!(resolved.remove(&base_addr).unwrap(), 1.0);
         assert_eq!(resolved.remove(&quote_addr).unwrap(), 8.0);
     }
@@ -478,13 +597,16 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let (cg, dl, cv, resolver) = build_resolvers(mock_server.uri(), base_tokens);
+        let (cg, dl, cv, tk, cac, resolver) = build_resolvers(mock_server.uri(), base_tokens);
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
-        let mut resolved = resolver.resolve(input, &cg, &dl, &cv).await.unwrap();
+        let mut resolved = resolver
+            .resolve(input, &cg, &dl, &cv, &tk, &cac)
+            .await
+            .unwrap();
         assert_eq!(resolved.remove(&base_addr).unwrap(), 1.0);
         assert_eq!(resolved.remove(&quote_addr).unwrap(), 7.5);
         assert!(resolved.is_empty());
@@ -523,13 +645,16 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let (cg, dl, cv, resolver) = build_resolvers(mock_server.uri(), base_tokens);
+        let (cg, dl, cv, tk, cac, resolver) = build_resolvers(mock_server.uri(), base_tokens);
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
-        let mut resolved = resolver.resolve(input, &cg, &dl, &cv).await.unwrap();
+        let mut resolved = resolver
+            .resolve(input, &cg, &dl, &cv, &tk, &cac)
+            .await
+            .unwrap();
         assert_eq!(resolved.remove(&base_addr).unwrap(), 1.0);
         assert_eq!(resolved.remove(&quote_addr).unwrap(), 3.25);
     }
@@ -568,13 +693,16 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let (cg, dl, cv, resolver) = build_resolvers(mock_server.uri(), base_tokens);
+        let (cg, dl, cv, tk, cac, resolver) = build_resolvers(mock_server.uri(), base_tokens);
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
-        let resolved = resolver.resolve(input, &cg, &dl, &cv).await.unwrap();
+        let resolved = resolver
+            .resolve(input, &cg, &dl, &cv, &tk, &cac)
+            .await
+            .unwrap();
         assert_eq!(
             resolved.get(&base_addr).copied(),
             Some(1.0),
@@ -659,13 +787,19 @@ mod test {
             covalent_client,
             defillama_chain_ids(ChainType::Evm, 1, "eth-mainnet"),
         );
+        let tk = TokensResolver::new(ChainType::Evm, 1, Duration::from_secs(0), Duration::from_secs(0));
+        let cac =
+            ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
         let resolver = PricesResolver::new(ChainType::Evm, 1, Duration::from_secs(0), base_tokens);
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
-        let mut resolved = resolver.resolve(input, &cg, &dl, &cv).await.unwrap();
+        let mut resolved = resolver
+            .resolve(input, &cg, &dl, &cv, &tk, &cac)
+            .await
+            .unwrap();
         assert_eq!(resolved.remove(&base_addr).unwrap(), 1.0);
         assert_eq!(resolved.remove(&quote_addr).unwrap(), 9.99);
     }

@@ -14,6 +14,7 @@ pub struct CoingeckoResolver {
     base_token_cache: Cache<String, f64>,
     contract_cache: Cache<(ChainType, i32, Address), f64>,
     onchain_cache: Cache<(ChainType, i32, Address), f64>,
+    pool_reserves_in_usd_cache: Cache<(ChainType, i32, Address), f64>,
     coingecko_ids: HashSet<String>,
     platform_ids: ByChainTypeAndId<String>,
     geckoterminal_ids: ByChainTypeAndId<String>,
@@ -38,6 +39,10 @@ impl CoingeckoResolver {
                 .time_to_live(cache_ttl)
                 .build(),
             onchain_cache: Cache::builder()
+                .max_capacity(10000)
+                .time_to_live(cache_ttl)
+                .build(),
+            pool_reserves_in_usd_cache: Cache::builder()
                 .max_capacity(10000)
                 .time_to_live(cache_ttl)
                 .build(),
@@ -182,6 +187,60 @@ impl CoingeckoResolver {
                 .insert((chain_type, chain_id, address), price)
                 .await;
             resolved.insert(address, price);
+        }
+
+        Ok(resolved)
+    }
+
+    pub async fn resolve_pool_reserves_in_usd_onchain(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        addresses: HashSet<Address>,
+    ) -> anyhow::Result<HashMap<Address, f64>> {
+        let mut resolved = HashMap::new();
+
+        if addresses.is_empty() {
+            return Ok(resolved);
+        }
+
+        let network = match self
+            .geckoterminal_ids
+            .get(&chain_type)
+            .and_then(|by_id| by_id.get(&chain_id))
+        {
+            Some(id) => id,
+            None => return Ok(resolved),
+        };
+
+        let mut unresolved = HashSet::new();
+        for address in addresses {
+            if let Some(cached) = self
+                .pool_reserves_in_usd_cache
+                .get(&(chain_type, chain_id, address))
+                .await
+            {
+                resolved.insert(address, cached);
+            } else {
+                unresolved.insert(address);
+            }
+        }
+
+        if unresolved.is_empty() {
+            return Ok(resolved);
+        }
+
+        let reserves = self
+            .coingecko_client
+            .fetch_pool_reserves_in_usd_onchain(network, unresolved)
+            .await
+            .context("Could not fetch pool reserves from Coingecko on-chain")?;
+
+        for (address, reserve) in reserves {
+            self.pool_reserves_in_usd_cache
+                .insert((chain_type, chain_id, address), reserve)
+                .await;
+            resolved.insert(address, reserve);
         }
 
         Ok(resolved)
