@@ -225,6 +225,7 @@ pub async fn get_leaderboards(
                             name: token.name.clone(),
                             symbol: token.symbol.clone(),
                             usd_price,
+                            extension: None,
                         }
                     } else {
                         get_nested!(priced_tokens, distro.address)

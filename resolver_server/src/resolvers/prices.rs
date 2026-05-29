@@ -194,7 +194,7 @@ impl PricesResolver {
             },
             async {
                 match coingecko_resolver
-                    .resolve_pool_reserves_in_usd_onchain(
+                    .resolve_pools_onchain(
                         self.chain_type,
                         self.chain_id,
                         new_unresolved_addresses_v1.clone(),
@@ -206,7 +206,7 @@ impl PricesResolver {
                         tracing::warn!(
                             chain_type = %self.chain_type,
                             chain_id = self.chain_id,
-                            "Could not resolve pool reserves on Coingecko on-chain, continuing cascade: {err:?}",
+                            "Could not resolve pools on Coingecko on-chain, continuing cascade: {err:?}",
                         );
                         HashMap::new()
                     }
@@ -271,7 +271,12 @@ impl PricesResolver {
         // whose own caches make this cheap once the LP token is warm.
         let lp_candidates: HashSet<Address> = still_unresolved
             .iter()
-            .filter(|address| pool_reserves_in_usd.contains_key(address))
+            .filter(|address| {
+                pool_reserves_in_usd
+                    .get(*address)
+                    .and_then(|pool| pool.reserve_in_usd)
+                    .is_some()
+            })
             .copied()
             .collect();
         if !lp_candidates.is_empty() {
@@ -280,7 +285,10 @@ impl PricesResolver {
                 tokens_resolver.resolve_unpriced(lp_candidates.clone(), chain_adapter_client),
             )?;
             for address in lp_candidates {
-                let Some(reserve_in_usd) = pool_reserves_in_usd.get(&address).copied() else {
+                let Some(reserve_in_usd) = pool_reserves_in_usd
+                    .get(&address)
+                    .and_then(|pool| pool.reserve_in_usd)
+                else {
                     continue;
                 };
                 let Some(total_supply) = total_supplies.get(&address).copied() else {

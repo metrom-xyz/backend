@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::Context;
 use metrom_commons::{
-    clients::coingecko::CoingeckoClient,
+    clients::coingecko::{CoingeckoClient, OnchainDex, OnchainPool},
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType},
 };
 use moka::future::Cache;
@@ -14,7 +14,7 @@ pub struct CoingeckoResolver {
     base_token_cache: Cache<String, f64>,
     contract_cache: Cache<(ChainType, i32, Address), f64>,
     onchain_cache: Cache<(ChainType, i32, Address), f64>,
-    pool_reserves_in_usd_cache: Cache<(ChainType, i32, Address), f64>,
+    pools_onchain_cache: Cache<(ChainType, i32, Address), OnchainPool>,
     coingecko_ids: HashSet<String>,
     platform_ids: ByChainTypeAndId<String>,
     geckoterminal_ids: ByChainTypeAndId<String>,
@@ -42,7 +42,7 @@ impl CoingeckoResolver {
                 .max_capacity(10000)
                 .time_to_live(cache_ttl)
                 .build(),
-            pool_reserves_in_usd_cache: Cache::builder()
+            pools_onchain_cache: Cache::builder()
                 .max_capacity(10000)
                 .time_to_live(cache_ttl)
                 .build(),
@@ -192,12 +192,12 @@ impl CoingeckoResolver {
         Ok(resolved)
     }
 
-    pub async fn resolve_pool_reserves_in_usd_onchain(
+    pub async fn resolve_pools_onchain(
         &self,
         chain_type: ChainType,
         chain_id: i32,
         addresses: HashSet<Address>,
-    ) -> anyhow::Result<HashMap<Address, f64>> {
+    ) -> anyhow::Result<HashMap<Address, OnchainPool>> {
         let mut resolved = HashMap::new();
 
         if addresses.is_empty() {
@@ -216,7 +216,7 @@ impl CoingeckoResolver {
         let mut unresolved = HashSet::new();
         for address in addresses {
             if let Some(cached) = self
-                .pool_reserves_in_usd_cache
+                .pools_onchain_cache
                 .get(&(chain_type, chain_id, address))
                 .await
             {
@@ -230,19 +230,44 @@ impl CoingeckoResolver {
             return Ok(resolved);
         }
 
-        let reserves = self
+        let pools = self
             .coingecko_client
-            .fetch_pool_reserves_in_usd_onchain(network, unresolved)
+            .fetch_pools_onchain(network, unresolved)
             .await
-            .context("Could not fetch pool reserves from Coingecko on-chain")?;
+            .context("Could not fetch pools from Coingecko on-chain")?;
 
-        for (address, reserve) in reserves {
-            self.pool_reserves_in_usd_cache
-                .insert((chain_type, chain_id, address), reserve)
+        for (address, pool) in pools {
+            self.pools_onchain_cache
+                .insert((chain_type, chain_id, address), pool.clone())
                 .await;
-            resolved.insert(address, reserve);
+            resolved.insert(address, pool);
         }
 
         Ok(resolved)
+    }
+
+    #[allow(dead_code)]
+    pub async fn fetch_dexes_onchain(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> anyhow::Result<Vec<OnchainDex>> {
+        let network = match self
+            .geckoterminal_ids
+            .get(&chain_type)
+            .and_then(|by_id| by_id.get(&chain_id))
+        {
+            Some(id) => id,
+            None => return Ok(vec![]),
+        };
+
+        self.coingecko_client
+            .fetch_dexes_onchain(network)
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not fetch dexes from Coingecko on-chain for chain with type {chain_type} and id {chain_id}"
+                )
+            })
     }
 }

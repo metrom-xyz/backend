@@ -27,6 +27,29 @@ pub struct TokenWithAddress {
     #[cfg_attr(feature = "utoipa", schema(example = "Foobar"))]
     /// The name of the token
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Optional extension describing what this token represents
+    /// (e.g. an AMM pool LP token). Absent for plain ERC20s.
+    pub extension: Option<TokenExtension>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum TokenExtension {
+    Lp(LpTokenExtension),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct LpTokenExtension {
+    /// The dex name, e.g. "Uniswap V2".
+    pub dex_name: String,
+    /// On-chain symbol of the pool's base token.
+    pub base_token_symbol: String,
+    /// On-chain symbol of the pool's quote token.
+    pub quote_token_symbol: String,
 }
 
 #[derive(Serialize, Deserialize, Copy, Clone, Debug, PartialEq, Eq)]
@@ -72,6 +95,10 @@ pub struct PricedToken {
     pub name: String,
     /// The USD price of the token
     pub usd_price: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Optional extension describing what this token represents
+    /// (e.g. an AMM pool LP token). Absent for plain ERC20s.
+    pub extension: Option<TokenExtension>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -91,6 +118,10 @@ pub struct PricedTokenWithTotalSupply {
     pub total_supply: U256,
     /// The USD total supply of the token
     pub usd_total_supply: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Optional extension describing what this token represents
+    /// (e.g. an AMM pool LP token). Absent for plain ERC20s.
+    pub extension: Option<TokenExtension>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

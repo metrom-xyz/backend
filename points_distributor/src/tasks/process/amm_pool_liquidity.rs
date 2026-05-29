@@ -320,6 +320,7 @@ mod test {
                                     symbol: "BAR".into(),
                                     name: "Bar".into(),
                                     decimals: 18,
+                                    extension: None,
                                 }],
                                 usd_tvl: 10.0,
                                 fee: None,

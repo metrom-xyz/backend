@@ -174,6 +174,7 @@ impl TokensResolver {
                     symbol: token_metadata.symbol,
                     name: token_metadata.name,
                     usd_price,
+                    extension: None,
                 },
             );
         }
@@ -288,6 +289,7 @@ impl TokensResolver {
             usd_price,
             total_supply,
             usd_total_supply,
+            extension: None,
         })
     }
 }

@@ -271,6 +271,7 @@ impl AmmResolver {
                         decimals: token.decimals,
                         symbol: token.symbol,
                         name: token.name,
+                        extension: None,
                     })
                     .collect(),
                 fee: pool.fee,
@@ -306,6 +307,7 @@ impl AmmResolver {
                         decimals: token.decimals,
                         symbol: token.symbol,
                         name: token.name,
+                        extension: None,
                     })
                     .collect(),
                 fee: pool.fee,
@@ -398,6 +400,7 @@ impl AmmResolver {
                                 decimals: token.decimals,
                                 symbol: token.symbol,
                                 name: token.name,
+                                extension: None,
                             })
                             .collect(),
                         fee: pool.fee,

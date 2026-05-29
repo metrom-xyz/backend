@@ -39,17 +39,79 @@ struct OnchainTokenPriceAttributes {
 #[derive(Deserialize)]
 struct OnchainPoolsResponse {
     data: Vec<OnchainPoolData>,
+    #[serde(default)]
+    included: Vec<OnchainPoolIncluded>,
 }
 
 #[derive(Deserialize)]
 struct OnchainPoolData {
     attributes: OnchainPoolAttributes,
+    relationships: OnchainPoolRelationships,
 }
 
 #[derive(Deserialize)]
 struct OnchainPoolAttributes {
     address: String,
     reserve_in_usd: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OnchainPoolRelationships {
+    base_token: OnchainPoolRelationship,
+    quote_token: OnchainPoolRelationship,
+    dex: OnchainPoolRelationship,
+}
+
+#[derive(Deserialize)]
+struct OnchainPoolRelationship {
+    data: OnchainPoolRelationshipData,
+}
+
+#[derive(Deserialize)]
+struct OnchainPoolRelationshipData {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct OnchainPoolIncluded {
+    id: String,
+    attributes: OnchainPoolIncludedAttributes,
+}
+
+#[derive(Deserialize)]
+struct OnchainPoolIncludedAttributes {
+    symbol: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct OnchainPool {
+    pub address: Address,
+    pub dex_id: String,
+    pub base_token_symbol: Option<String>,
+    pub quote_token_symbol: Option<String>,
+    pub reserve_in_usd: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct OnchainDexesResponse {
+    data: Vec<OnchainDexData>,
+}
+
+#[derive(Deserialize)]
+struct OnchainDexData {
+    id: String,
+    attributes: OnchainDexAttributes,
+}
+
+#[derive(Deserialize)]
+struct OnchainDexAttributes {
+    name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct OnchainDex {
+    pub id: String,
+    pub name: String,
 }
 
 pub struct CoingeckoClient {
@@ -193,11 +255,11 @@ impl CoingeckoClient {
         Ok(out)
     }
 
-    pub async fn fetch_pool_reserves_in_usd_onchain(
+    pub async fn fetch_pools_onchain(
         &self,
         network: &str,
         addresses: HashSet<Address>,
-    ) -> anyhow::Result<HashMap<Address, f64>> {
+    ) -> anyhow::Result<HashMap<Address, OnchainPool>> {
         if addresses.is_empty() {
             return Ok(HashMap::new());
         }
@@ -211,7 +273,7 @@ impl CoingeckoClient {
             .join(",");
 
         let url = format!(
-            "{}/onchain/networks/{}/pools/multi/{}",
+            "{}/onchain/networks/{}/pools/multi/{}?include=base_token,quote_token",
             self.base_url, network, csv,
         );
 
@@ -233,21 +295,89 @@ impl CoingeckoClient {
             )
         })?;
 
+        let mut symbols_by_id: HashMap<String, String> =
+            HashMap::with_capacity(response.included.len());
+        for included in response.included {
+            if let Some(symbol) = included.attributes.symbol {
+                symbols_by_id.insert(included.id, symbol);
+            }
+        }
+
         let mut out = HashMap::with_capacity(response.data.len());
         for pool in response.data {
-            let Some(reserve_str) = pool.attributes.reserve_in_usd else {
-                continue;
-            };
             let address: Address = pool.attributes.address.parse().with_context(|| {
                 format!(
                     "Could not parse Coingecko on-chain pool address {}",
                     pool.attributes.address
                 )
             })?;
-            let reserve: f64 = reserve_str.parse().with_context(|| {
-                format!("Could not parse Coingecko on-chain pool reserve_in_usd {reserve_str}")
+            let reserve_in_usd = pool
+                .attributes
+                .reserve_in_usd
+                .as_deref()
+                .and_then(|s| s.parse::<f64>().ok());
+            out.insert(
+                address,
+                OnchainPool {
+                    address,
+                    dex_id: pool.relationships.dex.data.id,
+                    base_token_symbol: symbols_by_id
+                        .get(&pool.relationships.base_token.data.id)
+                        .cloned(),
+                    quote_token_symbol: symbols_by_id
+                        .get(&pool.relationships.quote_token.data.id)
+                        .cloned(),
+                    reserve_in_usd,
+                },
+            );
+        }
+
+        Ok(out)
+    }
+
+    pub async fn fetch_dexes_onchain(&self, network: &str) -> anyhow::Result<Vec<OnchainDex>> {
+        self.rate_limiter.until_ready().await;
+
+        let mut out = Vec::new();
+        let mut page: u32 = 1;
+        loop {
+            let url = format!(
+                "{}/onchain/networks/{}/dexes?page={}",
+                self.base_url, network, page,
+            );
+
+            let raw = self
+                .client
+                .get(&url)
+                .header("x-cg-pro-api-key", self.api_key.clone())
+                .send()
+                .await
+                .with_context(|| format!("Could not GET Coingecko on-chain dexes endpoint {url}"))?;
+            let status = raw.status();
+            let body = raw.text().await.with_context(|| {
+                format!("Could not read Coingecko on-chain dexes response body for {url}")
             })?;
-            out.insert(address, reserve);
+            let response: OnchainDexesResponse =
+                serde_json::from_str(&body).with_context(|| {
+                    format!(
+                        "Could not deserialize Coingecko on-chain dexes response (status {status}, url {url}): body = {}",
+                        crate::clients::truncate_for_log(&body, 2048)
+                    )
+                })?;
+
+            if response.data.is_empty() {
+                break;
+            }
+
+            for dex in response.data {
+                out.push(OnchainDex {
+                    id: dex.id,
+                    name: dex.attributes.name,
+                });
+            }
+
+            page += 1;
+            self.rate_limiter.until_ready().await;
         }
 
         Ok(out)
