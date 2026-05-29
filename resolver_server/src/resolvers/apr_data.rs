@@ -306,7 +306,7 @@ impl AprDataResolver {
                     coingecko_resolver,
                     defillama_resolver,
                     covalent_resolver,
-                    prices_resolver
+                    prices_resolver,
                 )
             ),
             timed!(
@@ -317,7 +317,7 @@ impl AprDataResolver {
                     coingecko_resolver,
                     defillama_resolver,
                     covalent_resolver,
-                    prices_resolver
+                    prices_resolver,
                 )
             ),
             timed!(

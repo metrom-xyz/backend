@@ -415,7 +415,14 @@ mod test {
         let covalent_resolver =
             CovalentResolver::new(Duration::from_secs(0), covalent_client, HashMap::new());
 
-        let tokens_resolver = TokensResolver::new(ChainType::Evm, 1, Duration::from_secs(0), Duration::from_secs(0));
+        let tokens_resolver = TokensResolver::new(
+            ChainType::Evm,
+            1,
+            std::sync::Arc::new(crate::db::Db::test_stub()),
+            Duration::from_secs(0),
+            Duration::from_secs(0),
+            Duration::from_secs(0),
+        );
         let chain_adapter_client =
             ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
         let resolver = PricesResolver::new(ChainType::Evm, 1, Duration::from_secs(0), base_tokens);
@@ -506,7 +513,14 @@ mod test {
         );
         let covalent_resolver =
             CovalentResolver::new(Duration::from_secs(0), covalent_client, HashMap::new());
-        let tokens_resolver = TokensResolver::new(ChainType::Evm, 1, Duration::from_secs(0), Duration::from_secs(0));
+        let tokens_resolver = TokensResolver::new(
+            ChainType::Evm,
+            1,
+            std::sync::Arc::new(crate::db::Db::test_stub()),
+            Duration::from_secs(0),
+            Duration::from_secs(0),
+            Duration::from_secs(0),
+        );
         let chain_adapter_client =
             ChainAdapterClient::new(1, mock_server_uri, Duration::from_secs(1)).unwrap();
         let resolver = PricesResolver::new(ChainType::Evm, 1, Duration::from_secs(0), base_tokens);
@@ -568,7 +582,14 @@ mod test {
         );
         let dl = DefiLlamaResolver::new(Duration::from_secs(0), defillama_client, HashMap::new());
         let cv = CovalentResolver::new(Duration::from_secs(0), covalent_client, HashMap::new());
-        let tk = TokensResolver::new(ChainType::Evm, 1, Duration::from_secs(0), Duration::from_secs(0));
+        let tk = TokensResolver::new(
+            ChainType::Evm,
+            1,
+            std::sync::Arc::new(crate::db::Db::test_stub()),
+            Duration::from_secs(0),
+            Duration::from_secs(0),
+            Duration::from_secs(0),
+        );
         let cac =
             ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
         let resolver = PricesResolver::new(ChainType::Evm, 1, Duration::from_secs(0), base_tokens);
@@ -795,7 +816,14 @@ mod test {
             covalent_client,
             defillama_chain_ids(ChainType::Evm, 1, "eth-mainnet"),
         );
-        let tk = TokensResolver::new(ChainType::Evm, 1, Duration::from_secs(0), Duration::from_secs(0));
+        let tk = TokensResolver::new(
+            ChainType::Evm,
+            1,
+            std::sync::Arc::new(crate::db::Db::test_stub()),
+            Duration::from_secs(0),
+            Duration::from_secs(0),
+            Duration::from_secs(0),
+        );
         let cac =
             ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
         let resolver = PricesResolver::new(ChainType::Evm, 1, Duration::from_secs(0), base_tokens);

@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    sync::Arc,
     time::Duration,
 };
 
@@ -10,36 +11,49 @@ use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
     utils::humanize_u256,
 };
-use metrom_resolver_commons::{PricedToken, PricedTokenWithTotalSupply, Token};
+use metrom_resolver_commons::{
+    LpTokenExtension, PricedToken, PricedTokenWithTotalSupply, Token, TokenExtension,
+};
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
 
-use crate::resolvers::{
-    coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
-    prices::PricesResolver,
+use crate::{
+    db::{Db, amm_pool_lp_tokens::AmmPoolLpTokenInsert},
+    resolvers::{
+        coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
+        prices::PricesResolver,
+    },
 };
 
 pub struct TokensResolver {
     chain_type: ChainType,
     chain_id: i32,
+    db: Arc<Db>,
     total_supply_cache: Cache<Address, U256>,
     tokens_cache: Cache<Address, Token>,
+    non_lp_negative_cache: Cache<Address, ()>,
 }
 
 impl TokensResolver {
     pub fn new(
         chain_type: ChainType,
         chain_id: i32,
+        db: Arc<Db>,
         total_supply_cache_ttl: Duration,
         tokens_cache_ttl: Duration,
+        non_lp_negative_cache_ttl: Duration,
     ) -> Self {
         Self {
             chain_type,
             chain_id,
+            db,
             total_supply_cache: Cache::builder()
                 .time_to_live(total_supply_cache_ttl)
                 .build(),
             tokens_cache: Cache::builder().time_to_live(tokens_cache_ttl).build(),
+            non_lp_negative_cache: Cache::builder()
+                .time_to_live(non_lp_negative_cache_ttl)
+                .build(),
         }
     }
 
@@ -148,7 +162,7 @@ impl TokensResolver {
 
         let resolved_prices = prices_resolver
             .resolve(
-                addresses,
+                addresses.clone(),
                 coingecko_resolver,
                 defillama_resolver,
                 covalent_resolver,
@@ -156,6 +170,10 @@ impl TokensResolver {
                 chain_adapter_client,
             )
             .await?;
+
+        let mut extensions = self
+            .resolve_lp_token_extensions(addresses, coingecko_resolver)
+            .await;
 
         for (address, usd_price) in resolved_prices {
             let token_metadata = resolved_unpriced.remove(&address).ok_or_else(|| ApiError {
@@ -174,7 +192,7 @@ impl TokensResolver {
                     symbol: token_metadata.symbol,
                     name: token_metadata.name,
                     usd_price,
-                    extension: None,
+                    extension: extensions.remove(&address).map(TokenExtension::Lp),
                 },
             );
         }
@@ -212,6 +230,10 @@ impl TokensResolver {
                 chain_adapter_client,
             ),
         )?;
+
+        let mut extensions = self
+            .resolve_lp_token_extensions(addresses.clone(), coingecko_resolver)
+            .await;
 
         for address in addresses {
             let total_supply = match total_supplies.get(&address).copied() {
@@ -257,6 +279,7 @@ impl TokensResolver {
                     token_metadata.name,
                     usd_price,
                     total_supply,
+                    extensions.remove(&address).map(TokenExtension::Lp),
                 )?,
             );
         }
@@ -264,6 +287,7 @@ impl TokensResolver {
         Ok(resolved)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build_priced(
         &self,
         address: Address,
@@ -272,6 +296,7 @@ impl TokensResolver {
         name: String,
         usd_price: f64,
         total_supply: U256,
+        extension: Option<TokenExtension>,
     ) -> Result<PricedTokenWithTotalSupply, ApiError> {
         let humanized = humanize_u256(total_supply, decimals as u8).map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
@@ -289,7 +314,168 @@ impl TokensResolver {
             usd_price,
             total_supply,
             usd_total_supply,
-            extension: None,
+            extension,
         })
+    }
+
+    async fn resolve_lp_token_extensions(
+        &self,
+        addresses: HashSet<Address>,
+        coingecko_resolver: &CoingeckoResolver,
+    ) -> HashMap<Address, LpTokenExtension> {
+        if addresses.is_empty() {
+            return HashMap::new();
+        }
+        let db = self.db.as_ref();
+
+        let mut probe_candidates = HashSet::new();
+        for address in &addresses {
+            if self.non_lp_negative_cache.get(address).await.is_none() {
+                probe_candidates.insert(*address);
+            }
+        }
+
+        let mut out = match db
+            .read_amm_pool_lp_token_extensions(self.chain_type, self.chain_id, &probe_candidates)
+            .await
+        {
+            Ok(rows) => rows,
+            Err(err) => {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    "Could not read amm pool lp token extensions, skipping extension enrichment: {err:?}",
+                );
+                return HashMap::new();
+            }
+        };
+
+        let still_unknown: HashSet<Address> = probe_candidates
+            .iter()
+            .filter(|address| !out.contains_key(address))
+            .copied()
+            .collect();
+
+        if still_unknown.is_empty() {
+            return out;
+        }
+
+        let pools = match coingecko_resolver
+            .resolve_pools_onchain(self.chain_type, self.chain_id, still_unknown.clone())
+            .await
+        {
+            Ok(pools) => pools,
+            Err(err) => {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    "Could not probe Geckoterminal for unknown LP token candidates, skipping extension enrichment for them: {err:?}",
+                );
+                return out;
+            }
+        };
+
+        for address in &still_unknown {
+            if !pools.contains_key(address) {
+                self.non_lp_negative_cache.insert(*address, ()).await;
+            }
+        }
+
+        if pools.is_empty() {
+            return out;
+        }
+
+        let mut dex_names = match db.read_dex_names(self.chain_type, self.chain_id).await {
+            Ok(map) => map,
+            Err(err) => {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    "Could not read dex names, falling back to dex_id as display name: {err:?}",
+                );
+                HashMap::new()
+            }
+        };
+
+        let any_unknown_dex = pools
+            .values()
+            .any(|pool| !dex_names.contains_key(&pool.dex_id));
+        if any_unknown_dex {
+            match coingecko_resolver
+                .fetch_dexes_onchain(self.chain_type, self.chain_id)
+                .await
+            {
+                Ok(dexes) if !dexes.is_empty() => {
+                    if let Err(err) = db
+                        .write_dexes(self.chain_type, self.chain_id, dexes.clone())
+                        .await
+                    {
+                        tracing::warn!(
+                            chain_type = %self.chain_type,
+                            chain_id = self.chain_id,
+                            "Could not persist refreshed dexes table: {err:?}",
+                        );
+                    }
+                    for dex in dexes {
+                        dex_names.insert(dex.id, dex.name);
+                    }
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(
+                        chain_type = %self.chain_type,
+                        chain_id = self.chain_id,
+                        "Could not refresh dexes table on unknown dex_id, falling back to dex_id as display name: {err:?}",
+                    );
+                }
+            }
+        }
+
+        let mut inserts = Vec::with_capacity(pools.len());
+        for (address, pool) in pools {
+            let (Some(base_symbol), Some(quote_symbol)) =
+                (pool.base_token_symbol, pool.quote_token_symbol)
+            else {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    %address,
+                    "Geckoterminal pool returned without base/quote token symbols, skipping LP classification",
+                );
+                continue;
+            };
+            let dex_name = dex_names
+                .get(&pool.dex_id)
+                .cloned()
+                .unwrap_or_else(|| pool.dex_id.clone());
+
+            inserts.push(AmmPoolLpTokenInsert {
+                address,
+                dex_id: pool.dex_id,
+                base_token_symbol: base_symbol.clone(),
+                quote_token_symbol: quote_symbol.clone(),
+            });
+            out.insert(
+                address,
+                LpTokenExtension {
+                    dex_name,
+                    base_token_symbol: base_symbol,
+                    quote_token_symbol: quote_symbol,
+                },
+            );
+        }
+
+        if let Err(err) = db
+            .write_amm_pool_lp_tokens(self.chain_type, self.chain_id, inserts)
+            .await
+        {
+            tracing::warn!(
+                chain_type = %self.chain_type,
+                chain_id = self.chain_id,
+                "Could not persist newly classified LP tokens, extensions will be re-derived on next request: {err:?}",
+            );
+        }
+
+        out
     }
 }

@@ -1,6 +1,7 @@
 mod db;
 mod resolvers;
 mod routes;
+mod tasks;
 mod types;
 
 use std::{
@@ -16,7 +17,9 @@ use axum::{
 };
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
-    clients::{coingecko::CoingeckoClient, covalent::CovalentPricesClient, defillama::DefiLlamaClient},
+    clients::{
+        coingecko::CoingeckoClient, covalent::CovalentPricesClient, defillama::DefiLlamaClient,
+    },
     types::ByChainTypeAndId,
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
@@ -31,6 +34,7 @@ use crate::{
         fungible_assets::FungibleAssetsResolver, metrom::MetromResolver, odyssey::OdysseyResolver,
         prices::PricesResolver, tokens::TokensResolver,
     },
+    tasks::refresh_dexes::{RefreshDexesParams, refresh_dexes},
     types::{CallContext, ChainCallContext, Config, Resolvers},
 };
 
@@ -48,23 +52,21 @@ pub async fn start() {
             .expect("Could not connect to the database"),
     );
 
-    let prices_cache_ttl = Duration::from_secs(config.caching.pricing_cache_duration_seconds);
-    let tvl_cache_ttl = Duration::from_secs(config.caching.tvl_cache_duration_seconds);
-    let liquidity_cache_ttl = Duration::from_secs(config.caching.liquidity_cache_duration_seconds);
+    let prices_cache_ttl = Duration::from_secs(config.caching.pricing_cache_ttl);
+    let tvl_cache_ttl = Duration::from_secs(config.caching.tvl_cache_ttl);
+    let liquidity_cache_ttl = Duration::from_secs(config.caching.liquidity_cache_ttl);
     let liquity_v2_collaterals_cache_ttl =
-        Duration::from_secs(config.caching.liquity_v2_collaterals_cache_duration_seconds);
+        Duration::from_secs(config.caching.liquity_v2_collaterals_cache_ttl);
     let gmx_v1_collaterals_cache_ttl =
-        Duration::from_secs(config.caching.gmx_v1_collaterals_cache_duration_seconds);
+        Duration::from_secs(config.caching.gmx_v1_collaterals_cache_ttl);
     let aave_v3_collaterals_cache_ttl =
-        Duration::from_secs(config.caching.aave_v3_collaterals_cache_duration_seconds);
-    let aave_v3_usd_net_supplies_cache_ttl = Duration::from_secs(
-        config
-            .caching
-            .aave_v3_usd_net_supplies_cache_duration_seconds,
-    );
+        Duration::from_secs(config.caching.aave_v3_collaterals_cache_ttl);
+    let aave_v3_usd_net_supplies_cache_ttl =
+        Duration::from_secs(config.caching.aave_v3_usd_net_supplies_cache_ttl);
     let token_total_supply_cache_ttl =
         Duration::from_secs(config.caching.token_total_supply_cache_ttl);
     let tokens_cache_ttl = Duration::from_secs(config.caching.tokens_cache_ttl);
+    let non_lp_negative_cache_ttl = Duration::from_secs(config.caching.non_lp_negative_cache_ttl);
     let odyssey_strategy_assets_cache_ttl =
         Duration::from_secs(config.caching.odyssey_strategy_assets_cache_ttl);
     let erc4626_vaults_cache_ttl = Duration::from_secs(config.caching.erc4626_vaults_cache_ttl);
@@ -76,8 +78,7 @@ pub async fn start() {
         Duration::from_secs(config.caching.campaign_ids_by_owner_cache_ttl);
     let whitelisted_tokens_cache_ttl =
         Duration::from_secs(config.caching.whitelisted_tokens_cache_ttl);
-    let claim_accounts_cache_ttl =
-        Duration::from_secs(config.caching.claim_accounts_cache_ttl);
+    let claim_accounts_cache_ttl = Duration::from_secs(config.caching.claim_accounts_cache_ttl);
     let activities_cache_ttl = Duration::from_secs(config.caching.activities_cache_ttl);
     let data_hashes_cache_ttl = Duration::from_secs(config.caching.data_hashes_cache_ttl);
 
@@ -234,8 +235,10 @@ pub async fn start() {
             let tokens_resolver = TokensResolver::new(
                 chain_type,
                 chain_id,
+                db.clone(),
                 token_total_supply_cache_ttl,
                 tokens_cache_ttl,
+                non_lp_negative_cache_ttl,
             );
 
             let addresses_resolver = AddressesResolver::new(
@@ -320,17 +323,28 @@ pub async fn start() {
         }
     }
 
-    let coingecko_resolver = CoingeckoResolver::new(
+    let coingecko_resolver = Arc::new(CoingeckoResolver::new(
         prices_cache_ttl,
         base_token_coingecko_ids,
         coingecko_platform_ids,
-        geckoterminal_network_ids,
+        geckoterminal_network_ids.clone(),
         coingecko_client,
-    );
+    ));
     let defillama_resolver =
         DefiLlamaResolver::new(prices_cache_ttl, defillama_client, defillama_chain_ids);
     let covalent_resolver =
         CovalentResolver::new(prices_cache_ttl, covalent_client, covalent_chain_slugs);
+
+    metrom_commons::cron_scheduler::CronScheduler::start(
+        config.cron.dexes_refresh_schedule.clone(),
+        RefreshDexesParams {
+            db: db.clone(),
+            coingecko_resolver: coingecko_resolver.clone(),
+            geckoterminal_network_ids,
+        },
+        |_, params| Box::pin(refresh_dexes(params)),
+    )
+    .expect("Could not start dexes refresh cron task");
 
     let call_context = Arc::new(CallContext::new(
         coingecko_resolver,
