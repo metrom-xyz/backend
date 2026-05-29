@@ -44,7 +44,9 @@ pub enum TokenExtension {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct LpTokenExtension {
-    /// The dex name, e.g. "Uniswap V2".
+    /// The dex slug e.g. `uniswap_v2`.
+    pub dex_id: String,
+    /// The human-readable dex name, e.g. "Uniswap V2".
     pub dex_name: String,
     /// On-chain symbol of the pool's base token.
     pub base_token_symbol: String,

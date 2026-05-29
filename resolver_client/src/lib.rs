@@ -25,8 +25,8 @@ pub use metrom_resolver_commons::{
     AaveV3Collateral, AaveV3UsdNetSupplySelector, ActiveTick, ActiveTickAndLiquidityInRange,
     ActivitiesPayload, Activity, ActivityClaimReward, ActivityTransaction, ActivityTransactionId,
     AddressClassification, AmmPool, AprData, CampaignAprDataSelector, DataHash, Erc4626Vault,
-    GmxV1Collateral, LiquityV2Collateral, PricedToken, PricedTokenWithTotalSupply, Tick, TickRange,
-    Token, TokenWithAddress, WhitelistedToken,
+    GmxV1Collateral, LiquityV2Collateral, LpTokenExtension, PricedToken, PricedTokenWithTotalSupply,
+    Tick, TickRange, Token, TokenExtension, TokenWithAddress, WhitelistedToken,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -170,6 +170,14 @@ impl ResolverClient {
         token_addresses: ByChainTypeAndId<HashSet<Address>>,
     ) -> Result<ByChainTypeAndId<HashMap<Address, Token>>, ResolveError> {
         self.resolve_multiple("tokens", token_addresses, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_token_extensions(
+        &self,
+        token_addresses: ByChainTypeAndId<HashSet<Address>>,
+    ) -> Result<ByChainTypeAndId<HashMap<Address, LpTokenExtension>>, ResolveError> {
+        self.resolve_multiple("token-extensions", token_addresses, None::<()>)
             .await
     }
 

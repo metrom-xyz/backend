@@ -390,6 +390,10 @@ pub async fn start() {
 
     let v1_resolvers_router = Router::new()
         .route("/tokens", post(routes::tokens::resolve))
+        .route(
+            "/token-extensions",
+            post(routes::token_extensions::resolve),
+        )
         .route("/prices", post(routes::prices::resolve))
         .nest("/amms", amms_router)
         .route(

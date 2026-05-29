@@ -59,7 +59,8 @@ impl Db {
             out.insert(
                 address,
                 LpTokenExtension {
-                    dex_name: dex_name.unwrap_or(dex_id),
+                    dex_name: dex_name.unwrap_or_else(|| dex_id.clone()),
+                    dex_id,
                     base_token_symbol: row.try_get("base_token_symbol")?,
                     quote_token_symbol: row.try_get("quote_token_symbol")?,
                 },

@@ -10,4 +10,5 @@ pub mod liquity_v2;
 pub mod metrom;
 pub mod odyssey;
 pub mod prices;
+pub mod token_extensions;
 pub mod tokens;

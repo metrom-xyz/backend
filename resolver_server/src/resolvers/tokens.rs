@@ -318,7 +318,7 @@ impl TokensResolver {
         })
     }
 
-    async fn resolve_lp_token_extensions(
+    pub async fn resolve_lp_token_extensions(
         &self,
         addresses: HashSet<Address>,
         coingecko_resolver: &CoingeckoResolver,
@@ -451,13 +451,14 @@ impl TokensResolver {
 
             inserts.push(AmmPoolLpTokenInsert {
                 address,
-                dex_id: pool.dex_id,
+                dex_id: pool.dex_id.clone(),
                 base_token_symbol: base_symbol.clone(),
                 quote_token_symbol: quote_symbol.clone(),
             });
             out.insert(
                 address,
                 LpTokenExtension {
+                    dex_id: pool.dex_id,
                     dex_name,
                     base_token_symbol: base_symbol,
                     quote_token_symbol: quote_symbol,
