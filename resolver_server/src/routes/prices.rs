@@ -35,9 +35,6 @@ pub async fn resolve(
                     .prices
                     .resolve(
                         addresses.into_iter().collect(),
-                        &call_context.coingecko_resolver,
-                        &call_context.defillama_resolver,
-                        &call_context.covalent_resolver,
                         &chain_call_context.resolvers.tokens,
                         &chain_call_context.chain_adapter_client,
                     )

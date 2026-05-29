@@ -1,6 +1,7 @@
 pub mod coingecko;
 pub mod covalent;
 pub mod defillama;
+pub mod dexscreener;
 
 use std::time::Duration;
 

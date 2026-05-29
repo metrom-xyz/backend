@@ -19,7 +19,7 @@ use metrom_commons::http::ApiError;
 use crate::{
     db::Db,
     resolvers::{
-        coingecko::CoingeckoResolver, prices::PricesResolver, utils::resolve_priceable_pools_tvl,
+        prices::PricesResolver, utils::resolve_priceable_pools_tvl,
     },
 };
 
@@ -76,7 +76,6 @@ impl AmmResolver {
     pub async fn resolve_pools(
         &self,
         ids: HashSet<AmmPoolId>,
-        coingecko_resolver: &CoingeckoResolver,
         prices_resolver: &PricesResolver,
         with_tvl: bool,
         with_liquidity: bool,
@@ -232,7 +231,7 @@ impl AmmResolver {
 
         let mut resolved_usd_tvls = if with_tvl {
             let base_token_usd_prices = prices_resolver
-                .resolve_base_token_usd_prices(coingecko_resolver)
+                .resolve_base_token_usd_prices()
                 .await;
 
             Some(resolve_priceable_pools_tvl(
@@ -335,7 +334,6 @@ impl AmmResolver {
     pub async fn resolve_all_pools_with_usd_tvl(
         &self,
         dex: String,
-        coingecko_resolver: &CoingeckoResolver,
         prices_resolver: &PricesResolver,
     ) -> Result<HashMap<AmmPoolId, AmmPool>, ApiError> {
         if let Some(cached) = self.all_pools_with_tvl_cache.get(&dex).await {
@@ -360,7 +358,7 @@ impl AmmResolver {
         };
 
         let base_token_usd_prices = prices_resolver
-            .resolve_base_token_usd_prices(coingecko_resolver)
+            .resolve_base_token_usd_prices()
             .await;
 
         let base_token_addresses: Vec<Address> = base_token_usd_prices.keys().copied().collect();

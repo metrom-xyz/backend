@@ -27,7 +27,6 @@ use moka::future::Cache;
 
 use crate::resolvers::{
     aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
-    coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
     erc4626::Erc4626Resolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver,
     odyssey::OdysseyResolver, prices::PricesResolver, tokens::TokensResolver,
 };
@@ -62,9 +61,6 @@ impl AprDataResolver {
         selector: HashMap<B256, CampaignAprDataSelector>,
         chain_adapter_client: &ChainAdapterClient,
         tokens_resolver: &TokensResolver,
-        coingecko_resolver: &CoingeckoResolver,
-        defillama_resolver: &DefiLlamaResolver,
-        covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
         amm_resolver: &AmmResolver,
         liquity_v2_resolver: &LiquityV2Resolver,
@@ -303,9 +299,6 @@ impl AprDataResolver {
                 tokens_resolver.resolve_priced(
                     selectors.priced_tokens,
                     chain_adapter_client,
-                    coingecko_resolver,
-                    defillama_resolver,
-                    covalent_resolver,
                     prices_resolver,
                 )
             ),
@@ -314,9 +307,6 @@ impl AprDataResolver {
                 tokens_resolver.resolve_priced_with_usd_total_supply(
                     selectors.priced_tokens_with_total_supplies,
                     chain_adapter_client,
-                    coingecko_resolver,
-                    defillama_resolver,
-                    covalent_resolver,
                     prices_resolver,
                 )
             ),
@@ -324,7 +314,6 @@ impl AprDataResolver {
                 "amm.resolve_pools",
                 amm_resolver.resolve_pools(
                     selectors.amm_pools_with_tvl,
-                    coingecko_resolver,
                     prices_resolver,
                     true,
                     true
@@ -340,9 +329,6 @@ impl AprDataResolver {
                 "liquity_v2.resolve_collaterals",
                 liquity_v2_resolver.resolve_collaterals(
                     selectors.liquity_v2_collaterals,
-                    coingecko_resolver,
-                    defillama_resolver,
-                    covalent_resolver,
                     prices_resolver,
                     tokens_resolver,
                     chain_adapter_client,
@@ -352,9 +338,6 @@ impl AprDataResolver {
                 "gmx_v1.resolve_collaterals",
                 gmx_v1_resolver.resolve_collaterals(
                     selectors.gmx_v1_collaterals,
-                    coingecko_resolver,
-                    defillama_resolver,
-                    covalent_resolver,
                     prices_resolver,
                     tokens_resolver,
                     chain_adapter_client,
@@ -369,9 +352,6 @@ impl AprDataResolver {
                 "aave_v3.resolve_collaterals",
                 aave_v3_resolver.resolve_collaterals(
                     selectors.aave_v3_collaterals,
-                    coingecko_resolver,
-                    defillama_resolver,
-                    covalent_resolver,
                     prices_resolver,
                     tokens_resolver,
                     chain_adapter_client,
@@ -381,9 +361,6 @@ impl AprDataResolver {
                 "aave_v3.resolve_usd_net_supplies",
                 aave_v3_resolver.resolve_usd_net_supplies(
                     selectors.aave_v3_usd_net_supplies,
-                    coingecko_resolver,
-                    defillama_resolver,
-                    covalent_resolver,
                     prices_resolver,
                     tokens_resolver,
                     chain_adapter_client,
@@ -393,9 +370,6 @@ impl AprDataResolver {
                 "odyssey.resolve_strategy_assets",
                 odyssey_resolver.resolve_strategy_assets(
                     selectors.odyssey_strategy_assets,
-                    coingecko_resolver,
-                    defillama_resolver,
-                    covalent_resolver,
                     prices_resolver,
                     tokens_resolver,
                     chain_adapter_client,

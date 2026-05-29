@@ -5,6 +5,7 @@ pub mod apr_data;
 pub mod coingecko;
 pub mod covalent;
 pub mod defillama;
+pub mod dexscreener;
 pub mod erc4626;
 pub mod fungible_assets;
 pub mod gmx_v1;
@@ -14,3 +15,4 @@ pub mod odyssey;
 pub mod prices;
 pub mod tokens;
 mod utils;
+

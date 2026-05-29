@@ -46,8 +46,6 @@ pub enum TokenExtension {
 pub struct LpTokenExtension {
     /// The dex slug e.g. `uniswap_v2`.
     pub dex_id: String,
-    /// The human-readable dex name, e.g. "Uniswap V2".
-    pub dex_name: String,
     /// On-chain symbol of the pool's base token.
     pub base_token_symbol: String,
     /// On-chain symbol of the pool's quote token.

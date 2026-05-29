@@ -46,9 +46,6 @@ pub async fn resolve(
                     .aave_v3
                     .resolve_usd_net_supplies(
                         filters,
-                        &call_context.coingecko_resolver,
-                        &call_context.defillama_resolver,
-                        &call_context.covalent_resolver,
                         &chain_resolvers.prices,
                         &chain_resolvers.tokens,
                         &chain_call_context.chain_adapter_client,

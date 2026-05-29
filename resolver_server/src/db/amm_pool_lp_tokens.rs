@@ -31,18 +31,14 @@ impl Db {
             .await?
             .query_typed(
                 "SELECT
-                    lp.address,
-                    lp.dex_id,
-                    lp.base_token_symbol,
-                    lp.quote_token_symbol,
-                    d.name AS dex_name
-                FROM amm_pool_lp_tokens lp
-                    LEFT JOIN dexes d ON d.chain_type = lp.chain_type
-                        AND d.chain_id = lp.chain_id
-                        AND d.dex_id = lp.dex_id
-                WHERE lp.chain_type = $1
-                    AND lp.chain_id = $2
-                    AND lp.address IN (SELECT UNNEST($3::BYTEA[]))",
+                    address,
+                    dex_id,
+                    base_token_symbol,
+                    quote_token_symbol
+                FROM amm_pool_lp_tokens
+                WHERE chain_type = $1
+                    AND chain_id = $2
+                    AND address IN (SELECT UNNEST($3::BYTEA[]))",
                 &[
                     (&chain_type, Type::VARCHAR),
                     (&chain_id, Type::INT4),
@@ -54,13 +50,10 @@ impl Db {
         let mut out = HashMap::with_capacity(rows.len());
         for row in rows {
             let address: Address = row.try_get("address")?;
-            let dex_id: String = row.try_get("dex_id")?;
-            let dex_name: Option<String> = row.try_get("dex_name")?;
             out.insert(
                 address,
                 LpTokenExtension {
-                    dex_name: dex_name.unwrap_or_else(|| dex_id.clone()),
-                    dex_id,
+                    dex_id: row.try_get("dex_id")?,
                     base_token_symbol: row.try_get("base_token_symbol")?,
                     quote_token_symbol: row.try_get("quote_token_symbol")?,
                 },

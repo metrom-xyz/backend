@@ -1,4 +1,4 @@
-use std::{collections::HashMap, net::IpAddr, sync::Arc};
+use std::{collections::HashMap, net::IpAddr};
 
 use anyhow::Context;
 use metrom_chain_adapter_client::ChainAdapterClient;
@@ -10,8 +10,7 @@ use serde::Deserialize;
 
 use crate::resolvers::{
     aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
-    apr_data::AprDataResolver, coingecko::CoingeckoResolver, covalent::CovalentResolver,
-    defillama::DefiLlamaResolver, erc4626::Erc4626Resolver,
+    apr_data::AprDataResolver, erc4626::Erc4626Resolver,
     fungible_assets::FungibleAssetsResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver,
     metrom::MetromResolver, odyssey::OdysseyResolver, prices::PricesResolver,
     tokens::TokensResolver,
@@ -76,6 +75,7 @@ pub struct ChainConfig {
     pub coingecko_id: Option<String>,
     pub geckoterminal_id: Option<String>,
     pub covalent_id: Option<String>,
+    pub dexscreener_id: Option<String>,
     pub pricing: PricingConfig,
     pub data_sources: DataSourcesConfig,
     pub base_tokens: HashMap<Address, String>,
@@ -88,16 +88,10 @@ pub struct ChainTypeConfig {
 }
 
 #[derive(Deserialize)]
-pub struct CronConfig {
-    pub dexes_refresh_schedule: String,
-}
-
-#[derive(Deserialize)]
 pub struct Config {
     pub db: DbConfig,
     pub api: ApiConfig,
     pub caching: CachingConfig,
-    pub cron: CronConfig,
     pub coingecko_api_key: String,
     pub covalent_api_key: String,
     pub chains: HashMap<ChainType, ChainTypeConfig>,
@@ -124,25 +118,12 @@ pub struct ChainCallContext {
 }
 
 pub struct CallContext {
-    pub coingecko_resolver: Arc<CoingeckoResolver>,
-    pub defillama_resolver: DefiLlamaResolver,
-    pub covalent_resolver: CovalentResolver,
     chain_contexts: ByChainTypeAndId<ChainCallContext>,
 }
 
 impl CallContext {
-    pub fn new(
-        coingecko_resolver: Arc<CoingeckoResolver>,
-        defillama_resolver: DefiLlamaResolver,
-        covalent_resolver: CovalentResolver,
-        chain_contexts: ByChainTypeAndId<ChainCallContext>,
-    ) -> Self {
-        Self {
-            coingecko_resolver,
-            defillama_resolver,
-            covalent_resolver,
-            chain_contexts,
-        }
+    pub fn new(chain_contexts: ByChainTypeAndId<ChainCallContext>) -> Self {
+        Self { chain_contexts }
     }
 
     pub fn by_chain_type_and_id(

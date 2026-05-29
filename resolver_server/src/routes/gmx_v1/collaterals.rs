@@ -47,9 +47,6 @@ pub async fn resolve(
                                 (brand, collaterals)
                             })
                             .collect(),
-                        &call_context.coingecko_resolver,
-                        &call_context.defillama_resolver,
-                        &call_context.covalent_resolver,
                         &chain_resolvers.prices,
                         &chain_resolvers.tokens,
                         &chain_call_context.chain_adapter_client,

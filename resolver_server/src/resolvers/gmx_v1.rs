@@ -17,10 +17,7 @@ use metrom_commons::http::ApiError;
 
 use metrom_chain_adapter_client::ChainAdapterClient;
 
-use crate::resolvers::{
-    coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
-    prices::PricesResolver, tokens::TokensResolver,
-};
+use crate::resolvers::{prices::PricesResolver, tokens::TokensResolver};
 
 pub struct GmxV1Resolver {
     chain_type: ChainType,
@@ -48,9 +45,6 @@ impl GmxV1Resolver {
     pub async fn resolve_collaterals(
         &self,
         brands_and_collaterals: HashMap<String, HashSet<Address>>,
-        coingecko_resolver: &CoingeckoResolver,
-        defillama_resolver: &DefiLlamaResolver,
-        covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
         tokens_resolver: &TokensResolver,
         chain_adapter_client: &ChainAdapterClient,
@@ -122,9 +116,6 @@ impl GmxV1Resolver {
                         acc
                     },
                 ),
-                coingecko_resolver,
-                defillama_resolver,
-                covalent_resolver,
                 tokens_resolver,
                 chain_adapter_client,
             )

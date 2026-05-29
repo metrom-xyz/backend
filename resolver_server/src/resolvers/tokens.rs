@@ -19,10 +19,7 @@ use reqwest_middleware::reqwest::StatusCode;
 
 use crate::{
     db::{Db, amm_pool_lp_tokens::AmmPoolLpTokenInsert},
-    resolvers::{
-        coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
-        prices::PricesResolver,
-    },
+    resolvers::prices::PricesResolver,
 };
 
 pub struct TokensResolver {
@@ -145,9 +142,6 @@ impl TokensResolver {
         &self,
         addresses: HashSet<Address>,
         chain_adapter_client: &ChainAdapterClient,
-        coingecko_resolver: &CoingeckoResolver,
-        defillama_resolver: &DefiLlamaResolver,
-        covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
     ) -> Result<HashMap<Address, PricedToken>, ApiError> {
         let mut resolved = HashMap::new();
@@ -163,16 +157,13 @@ impl TokensResolver {
         let resolved_prices = prices_resolver
             .resolve(
                 addresses.clone(),
-                coingecko_resolver,
-                defillama_resolver,
-                covalent_resolver,
                 self,
                 chain_adapter_client,
             )
             .await?;
 
         let mut extensions = self
-            .resolve_lp_token_extensions(addresses, coingecko_resolver)
+            .resolve_lp_token_extensions(addresses, prices_resolver)
             .await;
 
         for (address, usd_price) in resolved_prices {
@@ -204,9 +195,6 @@ impl TokensResolver {
         &self,
         addresses: HashSet<Address>,
         chain_adapter_client: &ChainAdapterClient,
-        coingecko_resolver: &CoingeckoResolver,
-        defillama_resolver: &DefiLlamaResolver,
-        covalent_resolver: &CovalentResolver,
         prices_resolver: &PricesResolver,
     ) -> Result<HashMap<Address, PricedTokenWithTotalSupply>, ApiError> {
         let mut resolved = HashMap::new();
@@ -223,16 +211,13 @@ impl TokensResolver {
             self.resolve_total_supplies(addresses.clone(), chain_adapter_client),
             prices_resolver.resolve(
                 addresses.clone(),
-                coingecko_resolver,
-                defillama_resolver,
-                covalent_resolver,
                 self,
                 chain_adapter_client,
             ),
         )?;
 
         let mut extensions = self
-            .resolve_lp_token_extensions(addresses.clone(), coingecko_resolver)
+            .resolve_lp_token_extensions(addresses.clone(), prices_resolver)
             .await;
 
         for address in addresses {
@@ -321,7 +306,7 @@ impl TokensResolver {
     pub async fn resolve_lp_token_extensions(
         &self,
         addresses: HashSet<Address>,
-        coingecko_resolver: &CoingeckoResolver,
+        prices_resolver: &PricesResolver,
     ) -> HashMap<Address, LpTokenExtension> {
         if addresses.is_empty() {
             return HashMap::new();
@@ -360,20 +345,7 @@ impl TokensResolver {
             return out;
         }
 
-        let pools = match coingecko_resolver
-            .resolve_pools_onchain(self.chain_type, self.chain_id, still_unknown.clone())
-            .await
-        {
-            Ok(pools) => pools,
-            Err(err) => {
-                tracing::warn!(
-                    chain_type = %self.chain_type,
-                    chain_id = self.chain_id,
-                    "Could not probe Geckoterminal for unknown LP token candidates, skipping extension enrichment for them: {err:?}",
-                );
-                return out;
-            }
-        };
+        let pools = prices_resolver.resolve_pools(still_unknown.clone()).await;
 
         for address in &still_unknown {
             if !pools.contains_key(address) {
@@ -385,52 +357,6 @@ impl TokensResolver {
             return out;
         }
 
-        let mut dex_names = match db.read_dex_names(self.chain_type, self.chain_id).await {
-            Ok(map) => map,
-            Err(err) => {
-                tracing::warn!(
-                    chain_type = %self.chain_type,
-                    chain_id = self.chain_id,
-                    "Could not read dex names, falling back to dex_id as display name: {err:?}",
-                );
-                HashMap::new()
-            }
-        };
-
-        let any_unknown_dex = pools
-            .values()
-            .any(|pool| !dex_names.contains_key(&pool.dex_id));
-        if any_unknown_dex {
-            match coingecko_resolver
-                .fetch_dexes_onchain(self.chain_type, self.chain_id)
-                .await
-            {
-                Ok(dexes) if !dexes.is_empty() => {
-                    if let Err(err) = db
-                        .write_dexes(self.chain_type, self.chain_id, dexes.clone())
-                        .await
-                    {
-                        tracing::warn!(
-                            chain_type = %self.chain_type,
-                            chain_id = self.chain_id,
-                            "Could not persist refreshed dexes table: {err:?}",
-                        );
-                    }
-                    for dex in dexes {
-                        dex_names.insert(dex.id, dex.name);
-                    }
-                }
-                Ok(_) => {}
-                Err(err) => {
-                    tracing::warn!(
-                        chain_type = %self.chain_type,
-                        chain_id = self.chain_id,
-                        "Could not refresh dexes table on unknown dex_id, falling back to dex_id as display name: {err:?}",
-                    );
-                }
-            }
-        }
-
         let mut inserts = Vec::with_capacity(pools.len());
         for (address, pool) in pools {
             let (Some(base_symbol), Some(quote_symbol)) =
@@ -440,14 +366,10 @@ impl TokensResolver {
                     chain_type = %self.chain_type,
                     chain_id = self.chain_id,
                     %address,
-                    "Geckoterminal pool returned without base/quote token symbols, skipping LP classification",
+                    "Pool returned without base/quote token symbols, skipping LP classification",
                 );
                 continue;
             };
-            let dex_name = dex_names
-                .get(&pool.dex_id)
-                .cloned()
-                .unwrap_or_else(|| pool.dex_id.clone());
 
             inserts.push(AmmPoolLpTokenInsert {
                 address,
@@ -459,7 +381,6 @@ impl TokensResolver {
                 address,
                 LpTokenExtension {
                     dex_id: pool.dex_id,
-                    dex_name,
                     base_token_symbol: base_symbol,
                     quote_token_symbol: quote_symbol,
                 },

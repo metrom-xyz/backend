@@ -1,9 +1,11 @@
 use std::{
     collections::{HashMap, HashSet},
+    sync::Arc,
     time::Duration,
 };
 
 use metrom_chain_adapter_client::ChainAdapterClient;
+use metrom_commons::clients::coingecko::OnchainPool;
 use metrom_commons::http::ApiError;
 use metrom_commons::types::{address::Address, chain_type::ChainType};
 use metrom_commons::utils::humanize_u256;
@@ -11,7 +13,7 @@ use moka::future::Cache;
 
 use crate::resolvers::{
     coingecko::CoingeckoResolver, covalent::CovalentResolver, defillama::DefiLlamaResolver,
-    tokens::TokensResolver,
+    dexscreener::DexScreenerResolver, tokens::TokensResolver,
 };
 
 pub struct PricesResolver {
@@ -19,14 +21,23 @@ pub struct PricesResolver {
     chain_id: i32,
     cache: Cache<Address, f64>,
     base_tokens: HashMap<Address, String>,
+    coingecko: Arc<CoingeckoResolver>,
+    defillama: Arc<DefiLlamaResolver>,
+    covalent: Arc<CovalentResolver>,
+    dexscreener: Arc<DexScreenerResolver>,
 }
 
 impl PricesResolver {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         chain_type: ChainType,
         chain_id: i32,
         cache_ttl: Duration,
         base_tokens: HashMap<Address, String>,
+        coingecko: Arc<CoingeckoResolver>,
+        defillama: Arc<DefiLlamaResolver>,
+        covalent: Arc<CovalentResolver>,
+        dexscreener: Arc<DexScreenerResolver>,
     ) -> Self {
         Self {
             chain_type,
@@ -36,13 +47,79 @@ impl PricesResolver {
                 .time_to_live(cache_ttl)
                 .build(),
             base_tokens,
+            coingecko,
+            defillama,
+            covalent,
+            dexscreener,
         }
     }
 
-    pub async fn resolve_base_token_usd_prices(
+    /// Probe the configured pricing-data providers (Geckoterminal first,
+    /// DexScreener for whatever is still unknown) for AMM pool info
+    /// keyed by pool address. Used by `TokensResolver` for LP token
+    /// classification and re-used by the LP pricing fallback below.
+    pub async fn resolve_pools(
         &self,
-        coingecko_resolver: &CoingeckoResolver,
-    ) -> HashMap<Address, f64> {
+        addresses: HashSet<Address>,
+    ) -> HashMap<Address, OnchainPool> {
+        if addresses.is_empty() {
+            return HashMap::new();
+        }
+
+        let mut pools = match self
+            .coingecko
+            .resolve_pools_onchain(self.chain_type, self.chain_id, addresses.clone())
+            .await
+        {
+            Ok(p) => p,
+            Err(err) => {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    "Could not resolve pools on Coingecko on-chain, falling back to DexScreener: {err:?}",
+                );
+                HashMap::new()
+            }
+        };
+
+        let remaining: HashSet<Address> = addresses
+            .into_iter()
+            .filter(|address| !pools.contains_key(address))
+            .collect();
+        if remaining.is_empty() {
+            return pools;
+        }
+
+        match self
+            .dexscreener
+            .resolve_pools(self.chain_type, self.chain_id, remaining)
+            .await
+        {
+            Ok(ds_pools) => {
+                for (address, ds_pool) in ds_pools {
+                    pools.entry(address).or_insert(OnchainPool {
+                        address: ds_pool.address,
+                        dex_id: ds_pool.dex_id,
+                        base_token_symbol: ds_pool.base_token_symbol,
+                        quote_token_symbol: ds_pool.quote_token_symbol,
+                        reserve_in_usd: ds_pool.reserve_in_usd,
+                    });
+                }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    "Could not resolve pools on DexScreener, skipping pool resolution for the remaining addresses: {err:?}",
+                );
+            }
+        }
+
+        pools
+    }
+
+    pub async fn resolve_base_token_usd_prices(&self) -> HashMap<Address, f64> {
+        let coingecko_resolver = self.coingecko.as_ref();
         let fetched = match coingecko_resolver.resolve().await {
             Ok(p) => p,
             Err(err) => {
@@ -76,9 +153,6 @@ impl PricesResolver {
     pub async fn resolve(
         &self,
         addresses: HashSet<Address>,
-        coingecko_resolver: &CoingeckoResolver,
-        defillama_resolver: &DefiLlamaResolver,
-        covalent_resolver: &CovalentResolver,
         tokens_resolver: &TokensResolver,
         chain_adapter_client: &ChainAdapterClient,
     ) -> Result<HashMap<Address, f64>, ApiError> {
@@ -101,7 +175,7 @@ impl PricesResolver {
             return Ok(resolved);
         }
 
-        let base_token_usd_prices = self.resolve_base_token_usd_prices(coingecko_resolver).await;
+        let base_token_usd_prices = self.resolve_base_token_usd_prices().await;
 
         // in case some of the unpriced tokens are base tokens let's directly
         // set their price without fetching info from the data source
@@ -119,21 +193,24 @@ impl PricesResolver {
             return Ok(resolved);
         }
 
-        // Fire Coingecko-by-contract, Coingecko-on-chain, DefiLlama, and the
-        // Geckoterminal pools probe in parallel against the full unresolved
-        // set. Each provider answers independently; we merge token prices
-        // with a priority order (CG-contract > CG-onchain > DefiLlama) so
-        // curated sources win when more than one provider has a price for
-        // the same address. Pool reserves feed the LP fallback stage further
-        // down and are only consumed for addresses no other stage priced.
+        // Fire Coingecko-by-contract, Coingecko-on-chain, DefiLlama,
+        // DexScreener and the combined pools probe in parallel against
+        // the full unresolved set. Each token-price provider answers
+        // independently; we merge with a priority order (CG-contract >
+        // CG-onchain > DefiLlama > DexScreener) so curated sources win
+        // when more than one provider has a price for the same address.
+        // The pools probe feeds the LP fallback stage further down and
+        // is only consumed for addresses no other stage priced.
         let (
             coingecko_contract_prices,
             coingecko_onchain_prices,
             defillama_resolved_prices,
-            pool_reserves_in_usd,
+            dexscreener_token_prices,
+            pools,
         ) = futures::join!(
             async {
-                match coingecko_resolver
+                match self
+                    .coingecko
                     .resolve_token_prices_by_contract(
                         self.chain_type,
                         self.chain_id,
@@ -153,7 +230,8 @@ impl PricesResolver {
                 }
             },
             async {
-                match coingecko_resolver
+                match self
+                    .coingecko
                     .resolve_token_prices_onchain(
                         self.chain_type,
                         self.chain_id,
@@ -173,7 +251,8 @@ impl PricesResolver {
                 }
             },
             async {
-                match defillama_resolver
+                match self
+                    .defillama
                     .resolve(
                         self.chain_type,
                         self.chain_id,
@@ -193,25 +272,27 @@ impl PricesResolver {
                 }
             },
             async {
-                match coingecko_resolver
-                    .resolve_pools_onchain(
+                match self
+                    .dexscreener
+                    .resolve_token_prices(
                         self.chain_type,
                         self.chain_id,
                         new_unresolved_addresses_v1.clone(),
                     )
                     .await
                 {
-                    Ok(r) => r,
+                    Ok(p) => p,
                     Err(err) => {
                         tracing::warn!(
                             chain_type = %self.chain_type,
                             chain_id = self.chain_id,
-                            "Could not resolve pools on Coingecko on-chain, continuing cascade: {err:?}",
+                            "Could not resolve token prices on DexScreener, continuing cascade: {err:?}",
                         );
                         HashMap::new()
                     }
                 }
             },
+            self.resolve_pools(new_unresolved_addresses_v1.clone()),
         );
 
         let mut new_unresolved_addresses_v4: HashSet<Address> = HashSet::new();
@@ -219,7 +300,8 @@ impl PricesResolver {
             let price = coingecko_contract_prices
                 .get(&address)
                 .or_else(|| coingecko_onchain_prices.get(&address))
-                .or_else(|| defillama_resolved_prices.get(&address));
+                .or_else(|| defillama_resolved_prices.get(&address))
+                .or_else(|| dexscreener_token_prices.get(&address));
             if let Some(usd_price) = price {
                 resolved.insert(address, *usd_price);
                 self.cache.insert(address, *usd_price).await;
@@ -233,7 +315,8 @@ impl PricesResolver {
         }
 
         // last-chance pricing via Covalent
-        let covalent_resolved_prices = match covalent_resolver
+        let covalent_resolved_prices = match self
+            .covalent
             .resolve(
                 self.chain_type,
                 self.chain_id,
@@ -272,7 +355,7 @@ impl PricesResolver {
         let lp_candidates: HashSet<Address> = still_unresolved
             .iter()
             .filter(|address| {
-                pool_reserves_in_usd
+                pools
                     .get(*address)
                     .and_then(|pool| pool.reserve_in_usd)
                     .is_some()
@@ -285,9 +368,8 @@ impl PricesResolver {
                 tokens_resolver.resolve_unpriced(lp_candidates.clone(), chain_adapter_client),
             )?;
             for address in lp_candidates {
-                let Some(reserve_in_usd) = pool_reserves_in_usd
-                    .get(&address)
-                    .and_then(|pool| pool.reserve_in_usd)
+                let Some(reserve_in_usd) =
+                    pools.get(&address).and_then(|pool| pool.reserve_in_usd)
                 else {
                     continue;
                 };
@@ -362,10 +444,14 @@ mod test {
     use metrom_chain_adapter_client::ChainAdapterClient;
     use metrom_commons::clients::{
         coingecko::CoingeckoClient, covalent::CovalentPricesClient, defillama::DefiLlamaClient,
+        dexscreener::DexScreenerClient,
     };
     use metrom_commons::types::ByChainTypeAndId;
 
-    use crate::resolvers::tokens::TokensResolver;
+    use crate::resolvers::{
+        covalent::CovalentResolver, defillama::DefiLlamaResolver,
+        dexscreener::DexScreenerResolver, tokens::TokensResolver,
+    };
     use serde_json::json;
     use wiremock::{
         Mock, ResponseTemplate,
@@ -399,33 +485,56 @@ mod test {
         let base_token_coingecko_ids = base_tokens.values().cloned().collect();
         let base_token_addresses = base_tokens.keys().copied().collect();
 
-        let coingecko_resolver = CoingeckoResolver::new(
+        let coingecko_resolver = Arc::new(CoingeckoResolver::new(
             Duration::from_secs(0),
             base_token_coingecko_ids,
             HashMap::new(),
             HashMap::new(),
             coingecko_client,
-        );
+        ));
 
-        let defillama_resolver =
-            DefiLlamaResolver::new(Duration::from_secs(0), defillama_client, HashMap::new());
+        let defillama_resolver = Arc::new(DefiLlamaResolver::new(
+            Duration::from_secs(0),
+            defillama_client,
+            HashMap::new(),
+        ));
 
         let covalent_client =
             CovalentPricesClient::new_with_base_url(mock_server.uri(), "k".into()).unwrap();
-        let covalent_resolver =
-            CovalentResolver::new(Duration::from_secs(0), covalent_client, HashMap::new());
+        let covalent_resolver = Arc::new(CovalentResolver::new(
+            Duration::from_secs(0),
+            covalent_client,
+            HashMap::new(),
+        ));
+
+        let dexscreener_client =
+            DexScreenerClient::new_with_base_url(mock_server.uri()).unwrap();
+        let dexscreener_resolver = Arc::new(DexScreenerResolver::new(
+            Duration::from_secs(0),
+            HashMap::new(),
+            dexscreener_client,
+        ));
 
         let tokens_resolver = TokensResolver::new(
             ChainType::Evm,
             1,
-            std::sync::Arc::new(crate::db::Db::test_stub()),
+            Arc::new(crate::db::Db::test_stub()),
             Duration::from_secs(0),
             Duration::from_secs(0),
             Duration::from_secs(0),
         );
         let chain_adapter_client =
             ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
-        let resolver = PricesResolver::new(ChainType::Evm, 1, Duration::from_secs(0), base_tokens);
+        let resolver = PricesResolver::new(
+            ChainType::Evm,
+            1,
+            Duration::from_secs(0),
+            base_tokens,
+            coingecko_resolver,
+            defillama_resolver,
+            covalent_resolver,
+            dexscreener_resolver,
+        );
 
         Mock::given(method("GET"))
             .and(path("/simple/price"))
@@ -441,14 +550,7 @@ mod test {
             .await;
 
         let mut resolved = resolver
-            .resolve(
-                base_token_addresses,
-                &coingecko_resolver,
-                &defillama_resolver,
-                &covalent_resolver,
-                &tokens_resolver,
-                &chain_adapter_client,
-            )
+            .resolve(base_token_addresses, &tokens_resolver, &chain_adapter_client)
             .await
             .unwrap();
 
@@ -482,56 +584,60 @@ mod test {
             .await;
     }
 
-    #[allow(clippy::type_complexity)]
     fn build_resolvers(
         mock_server_uri: String,
         base_tokens: HashMap<Address, String>,
-    ) -> (
-        CoingeckoResolver,
-        DefiLlamaResolver,
-        CovalentResolver,
-        TokensResolver,
-        ChainAdapterClient,
-        PricesResolver,
-    ) {
+    ) -> (TokensResolver, ChainAdapterClient, PricesResolver) {
         let coingecko_client =
             CoingeckoClient::new_with_base_url(mock_server_uri.clone(), "k".into()).unwrap();
         let defillama_client = DefiLlamaClient::new_with_base_url(mock_server_uri.clone()).unwrap();
         let covalent_client =
             CovalentPricesClient::new_with_base_url(mock_server_uri.clone(), "k".into()).unwrap();
-        let coingecko_resolver = CoingeckoResolver::new(
+        let dexscreener_client =
+            DexScreenerClient::new_with_base_url(mock_server_uri.clone()).unwrap();
+        let coingecko_resolver = Arc::new(CoingeckoResolver::new(
             Duration::from_secs(0),
             base_tokens.values().cloned().collect(),
             HashMap::new(),
             platform_ids(ChainType::Evm, 1, "eth"),
             coingecko_client,
-        );
-        let defillama_resolver = DefiLlamaResolver::new(
+        ));
+        let defillama_resolver = Arc::new(DefiLlamaResolver::new(
             Duration::from_secs(0),
             defillama_client,
             defillama_chain_ids(ChainType::Evm, 1, "ethereum"),
-        );
-        let covalent_resolver =
-            CovalentResolver::new(Duration::from_secs(0), covalent_client, HashMap::new());
+        ));
+        let covalent_resolver = Arc::new(CovalentResolver::new(
+            Duration::from_secs(0),
+            covalent_client,
+            HashMap::new(),
+        ));
+        let dexscreener_resolver = Arc::new(DexScreenerResolver::new(
+            Duration::from_secs(0),
+            HashMap::new(),
+            dexscreener_client,
+        ));
         let tokens_resolver = TokensResolver::new(
             ChainType::Evm,
             1,
-            std::sync::Arc::new(crate::db::Db::test_stub()),
+            Arc::new(crate::db::Db::test_stub()),
             Duration::from_secs(0),
             Duration::from_secs(0),
             Duration::from_secs(0),
         );
         let chain_adapter_client =
             ChainAdapterClient::new(1, mock_server_uri, Duration::from_secs(1)).unwrap();
-        let resolver = PricesResolver::new(ChainType::Evm, 1, Duration::from_secs(0), base_tokens);
-        (
+        let resolver = PricesResolver::new(
+            ChainType::Evm,
+            1,
+            Duration::from_secs(0),
+            base_tokens,
             coingecko_resolver,
             defillama_resolver,
             covalent_resolver,
-            tokens_resolver,
-            chain_adapter_client,
-            resolver,
-        )
+            dexscreener_resolver,
+        );
+        (tokens_resolver, chain_adapter_client, resolver)
     }
 
     fn coingecko_onchain_token_prices_mock(addr: Address, price: &str) -> serde_json::Value {
@@ -573,35 +679,55 @@ mod test {
         let defillama_client = DefiLlamaClient::new_with_base_url(mock_server.uri()).unwrap();
         let covalent_client =
             CovalentPricesClient::new_with_base_url(mock_server.uri(), "k".into()).unwrap();
-        let cg = CoingeckoResolver::new(
+        let dexscreener_client =
+            DexScreenerClient::new_with_base_url(mock_server.uri()).unwrap();
+        let cg = Arc::new(CoingeckoResolver::new(
             Duration::from_secs(0),
             base_tokens.values().cloned().collect(),
             platform_ids(ChainType::Evm, 1, "ethereum"),
             HashMap::new(),
             coingecko_client,
-        );
-        let dl = DefiLlamaResolver::new(Duration::from_secs(0), defillama_client, HashMap::new());
-        let cv = CovalentResolver::new(Duration::from_secs(0), covalent_client, HashMap::new());
+        ));
+        let dl = Arc::new(DefiLlamaResolver::new(
+            Duration::from_secs(0),
+            defillama_client,
+            HashMap::new(),
+        ));
+        let cv = Arc::new(CovalentResolver::new(
+            Duration::from_secs(0),
+            covalent_client,
+            HashMap::new(),
+        ));
+        let ds = Arc::new(DexScreenerResolver::new(
+            Duration::from_secs(0),
+            HashMap::new(),
+            dexscreener_client,
+        ));
         let tk = TokensResolver::new(
             ChainType::Evm,
             1,
-            std::sync::Arc::new(crate::db::Db::test_stub()),
+            Arc::new(crate::db::Db::test_stub()),
             Duration::from_secs(0),
             Duration::from_secs(0),
             Duration::from_secs(0),
         );
-        let cac =
-            ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
-        let resolver = PricesResolver::new(ChainType::Evm, 1, Duration::from_secs(0), base_tokens);
+        let cac = ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
+        let resolver = PricesResolver::new(
+            ChainType::Evm,
+            1,
+            Duration::from_secs(0),
+            base_tokens,
+            cg,
+            dl,
+            cv,
+            ds,
+        );
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
-        let mut resolved = resolver
-            .resolve(input, &cg, &dl, &cv, &tk, &cac)
-            .await
-            .unwrap();
+        let mut resolved = resolver.resolve(input, &tk, &cac).await.unwrap();
         assert_eq!(resolved.remove(&base_addr).unwrap(), 1.0);
         assert_eq!(resolved.remove(&quote_addr).unwrap(), 8.0);
     }
@@ -626,14 +752,14 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let (cg, dl, cv, tk, cac, resolver) = build_resolvers(mock_server.uri(), base_tokens);
+        let (tk, cac, resolver) = build_resolvers(mock_server.uri(), base_tokens);
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
         let mut resolved = resolver
-            .resolve(input, &cg, &dl, &cv, &tk, &cac)
+            .resolve(input, &tk, &cac)
             .await
             .unwrap();
         assert_eq!(resolved.remove(&base_addr).unwrap(), 1.0);
@@ -674,14 +800,14 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let (cg, dl, cv, tk, cac, resolver) = build_resolvers(mock_server.uri(), base_tokens);
+        let (tk, cac, resolver) = build_resolvers(mock_server.uri(), base_tokens);
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
         let mut resolved = resolver
-            .resolve(input, &cg, &dl, &cv, &tk, &cac)
+            .resolve(input, &tk, &cac)
             .await
             .unwrap();
         assert_eq!(resolved.remove(&base_addr).unwrap(), 1.0);
@@ -722,14 +848,14 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let (cg, dl, cv, tk, cac, resolver) = build_resolvers(mock_server.uri(), base_tokens);
+        let (tk, cac, resolver) = build_resolvers(mock_server.uri(), base_tokens);
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
         let resolved = resolver
-            .resolve(input, &cg, &dl, &cv, &tk, &cac)
+            .resolve(input, &tk, &cac)
             .await
             .unwrap();
         assert_eq!(
@@ -799,41 +925,56 @@ mod test {
         let defillama_client = DefiLlamaClient::new_with_base_url(mock_server.uri()).unwrap();
         let covalent_client =
             CovalentPricesClient::new_with_base_url(mock_server.uri(), "k".into()).unwrap();
-        let cg = CoingeckoResolver::new(
+        let dexscreener_client =
+            DexScreenerClient::new_with_base_url(mock_server.uri()).unwrap();
+        let cg = Arc::new(CoingeckoResolver::new(
             Duration::from_secs(0),
             base_tokens.values().cloned().collect(),
             HashMap::new(),
             platform_ids(ChainType::Evm, 1, "eth"),
             coingecko_client,
-        );
-        let dl = DefiLlamaResolver::new(
+        ));
+        let dl = Arc::new(DefiLlamaResolver::new(
             Duration::from_secs(0),
             defillama_client,
             defillama_chain_ids(ChainType::Evm, 1, "ethereum"),
-        );
-        let cv = CovalentResolver::new(
+        ));
+        let cv = Arc::new(CovalentResolver::new(
             Duration::from_secs(0),
             covalent_client,
             defillama_chain_ids(ChainType::Evm, 1, "eth-mainnet"),
-        );
+        ));
+        let ds = Arc::new(DexScreenerResolver::new(
+            Duration::from_secs(0),
+            HashMap::new(),
+            dexscreener_client,
+        ));
         let tk = TokensResolver::new(
             ChainType::Evm,
             1,
-            std::sync::Arc::new(crate::db::Db::test_stub()),
+            Arc::new(crate::db::Db::test_stub()),
             Duration::from_secs(0),
             Duration::from_secs(0),
             Duration::from_secs(0),
         );
-        let cac =
-            ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
-        let resolver = PricesResolver::new(ChainType::Evm, 1, Duration::from_secs(0), base_tokens);
+        let cac = ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
+        let resolver = PricesResolver::new(
+            ChainType::Evm,
+            1,
+            Duration::from_secs(0),
+            base_tokens,
+            cg,
+            dl,
+            cv,
+            ds,
+        );
 
         let mut input = HashSet::new();
         input.insert(base_addr);
         input.insert(quote_addr);
 
         let mut resolved = resolver
-            .resolve(input, &cg, &dl, &cv, &tk, &cac)
+            .resolve(input, &tk, &cac)
             .await
             .unwrap();
         assert_eq!(resolved.remove(&base_addr).unwrap(), 1.0);

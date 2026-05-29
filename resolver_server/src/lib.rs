@@ -1,7 +1,6 @@
 mod db;
 mod resolvers;
 mod routes;
-mod tasks;
 mod types;
 
 use std::{
@@ -19,6 +18,7 @@ use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
     clients::{
         coingecko::CoingeckoClient, covalent::CovalentPricesClient, defillama::DefiLlamaClient,
+        dexscreener::DexScreenerClient,
     },
     types::ByChainTypeAndId,
 };
@@ -30,11 +30,10 @@ use crate::{
     resolvers::{
         aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
         apr_data::AprDataResolver, coingecko::CoingeckoResolver, covalent::CovalentResolver,
-        defillama::DefiLlamaResolver, erc4626::Erc4626Resolver,
+        defillama::DefiLlamaResolver, dexscreener::DexScreenerResolver, erc4626::Erc4626Resolver,
         fungible_assets::FungibleAssetsResolver, metrom::MetromResolver, odyssey::OdysseyResolver,
         prices::PricesResolver, tokens::TokensResolver,
     },
-    tasks::refresh_dexes::{RefreshDexesParams, refresh_dexes},
     types::{CallContext, ChainCallContext, Config, Resolvers},
 };
 
@@ -87,209 +86,245 @@ pub async fn start() {
     let defillama_client = DefiLlamaClient::new().expect("Could not instantiate DefiLlama client");
     let covalent_client = CovalentPricesClient::new(config.covalent_api_key)
         .expect("Could not instantiate Covalent prices client");
+    let dexscreener_client =
+        DexScreenerClient::new().expect("Could not instantiate DexScreener client");
 
     let mut base_token_coingecko_ids = HashSet::new();
     let mut defillama_chain_ids: ByChainTypeAndId<String> = HashMap::new();
     let mut coingecko_platform_ids: ByChainTypeAndId<String> = HashMap::new();
     let mut geckoterminal_network_ids: ByChainTypeAndId<String> = HashMap::new();
     let mut covalent_chain_slugs: ByChainTypeAndId<String> = HashMap::new();
+    let mut dexscreener_chain_slugs: ByChainTypeAndId<String> = HashMap::new();
+    for (chain_type, chains) in &config.chains {
+        for (chain_id, chain_config) in &chains.configs {
+            base_token_coingecko_ids.extend(chain_config.base_tokens.values().cloned());
+            if let Some(id) = &chain_config.defillama_id {
+                defillama_chain_ids
+                    .entry(*chain_type)
+                    .or_default()
+                    .insert(*chain_id, id.clone());
+            }
+            if let Some(id) = &chain_config.coingecko_id {
+                coingecko_platform_ids
+                    .entry(*chain_type)
+                    .or_default()
+                    .insert(*chain_id, id.clone());
+            }
+            if let Some(id) = &chain_config.geckoterminal_id {
+                geckoterminal_network_ids
+                    .entry(*chain_type)
+                    .or_default()
+                    .insert(*chain_id, id.clone());
+            }
+            if let Some(id) = &chain_config.covalent_id {
+                covalent_chain_slugs
+                    .entry(*chain_type)
+                    .or_default()
+                    .insert(*chain_id, id.clone());
+            }
+            if let Some(id) = &chain_config.dexscreener_id {
+                dexscreener_chain_slugs
+                    .entry(*chain_type)
+                    .or_default()
+                    .insert(*chain_id, id.clone());
+            }
+        }
+    }
+
+    let coingecko_resolver = Arc::new(CoingeckoResolver::new(
+        prices_cache_ttl,
+        base_token_coingecko_ids,
+        coingecko_platform_ids,
+        geckoterminal_network_ids.clone(),
+        coingecko_client,
+    ));
+    let defillama_resolver = Arc::new(DefiLlamaResolver::new(
+        prices_cache_ttl,
+        defillama_client,
+        defillama_chain_ids,
+    ));
+    let covalent_resolver = Arc::new(CovalentResolver::new(
+        prices_cache_ttl,
+        covalent_client,
+        covalent_chain_slugs,
+    ));
+    let dexscreener_resolver = Arc::new(DexScreenerResolver::new(
+        prices_cache_ttl,
+        dexscreener_chain_slugs,
+        dexscreener_client,
+    ));
+
     let mut call_context: ByChainTypeAndId<ChainCallContext> = HashMap::new();
     for (chain_type, chains) in config.chains {
         for (chain_id, chain_config) in chains.configs {
-            base_token_coingecko_ids.extend(chain_config.base_tokens.values().cloned());
-
-            if let Some(defillama_id) = chain_config.defillama_id {
-                defillama_chain_ids
-                    .entry(chain_type)
-                    .or_default()
-                    .insert(chain_id, defillama_id);
-            }
-
-            if let Some(coingecko_id) = chain_config.coingecko_id {
-                coingecko_platform_ids
-                    .entry(chain_type)
-                    .or_default()
-                    .insert(chain_id, coingecko_id);
-            }
-
-            if let Some(geckoterminal_id) = chain_config.geckoterminal_id {
-                geckoterminal_network_ids
-                    .entry(chain_type)
-                    .or_default()
-                    .insert(chain_id, geckoterminal_id);
-            }
-
-            if let Some(covalent_id) = chain_config.covalent_id {
-                covalent_chain_slugs
-                    .entry(chain_type)
-                    .or_default()
-                    .insert(chain_id, covalent_id);
-            }
-
             let mut data_sources_builder = DataSourcesRegistry::builder();
 
-            for (dex, config) in chain_config.data_sources.dexes {
+        for (dex, config) in chain_config.data_sources.dexes {
+            data_sources_builder
+                .with_dex(chain_type, chain_id, dex, config)
+                .await
+                .expect("Could not add dex data source");
+        }
+
+        for (brand, source) in chain_config.data_sources.liquity_v2s {
+            data_sources_builder
+                .with_liquity_v2(chain_type, chain_id, brand, source)
+                .expect("Could not add Liquity v2 data source");
+        }
+
+        for (brand, source) in chain_config.data_sources.gmx_v1s {
+            data_sources_builder
+                .with_gmx_v1(chain_type, chain_id, brand, source)
+                .expect("Could not add GMX v1 data source");
+        }
+
+        for (brand, source) in chain_config.data_sources.aave_v3s {
+            data_sources_builder
+                .with_aave_v3(chain_type, chain_id, brand, source)
+                .await
+                .expect("Could not add Aave v3 data source");
+        }
+
+        if let Some(source) = chain_config.data_sources.fungible_assets {
+            data_sources_builder
+                .with_fungible_assets(chain_type, chain_id, source)
+                .await
+                .expect("Could not add fungible assets data source");
+        }
+
+        if let Some(source) = chain_config.data_sources.metrom {
+            data_sources_builder
+                .with_metrom(chain_type, chain_id, source)
+                .await
+                .expect("Could not add metrom data source");
+        }
+
+        if let Some(sources) = chain_config.data_sources.multisigs {
+            for source in sources {
                 data_sources_builder
-                    .with_dex(chain_type, chain_id, dex, config)
+                    .with_multisigs(chain_type, chain_id, source)
                     .await
-                    .expect("Could not add dex data source");
+                    .expect("Could not add multisigs data source");
             }
+        }
 
-            for (brand, source) in chain_config.data_sources.liquity_v2s {
-                data_sources_builder
-                    .with_liquity_v2(chain_type, chain_id, brand, source)
-                    .expect("Could not add Liquity v2 data source");
-            }
+        for (brand, source) in chain_config.data_sources.erc4626s {
+            data_sources_builder
+                .with_erc4626(chain_type, chain_id, brand, source)
+                .expect("Could not add ERC-4626 vault data source");
+        }
 
-            for (brand, source) in chain_config.data_sources.gmx_v1s {
-                data_sources_builder
-                    .with_gmx_v1(chain_type, chain_id, brand, source)
-                    .expect("Could not add GMX v1 data source");
-            }
+        for (brand, source) in chain_config.data_sources.odysseys {
+            data_sources_builder
+                .with_odyssey(chain_type, chain_id, brand, source)
+                .expect("Could not add Odyssey data source");
+        }
 
-            for (brand, source) in chain_config.data_sources.aave_v3s {
-                data_sources_builder
-                    .with_aave_v3(chain_type, chain_id, brand, source)
-                    .await
-                    .expect("Could not add Aave v3 data source");
-            }
+        let data_sources = Arc::new(data_sources_builder.build());
 
-            if let Some(source) = chain_config.data_sources.fungible_assets {
-                data_sources_builder
-                    .with_fungible_assets(chain_type, chain_id, source)
-                    .await
-                    .expect("Could not add fungible assets data source");
-            }
+        let amm_resolver = AmmResolver::new(
+            chain_type,
+            chain_id,
+            db.clone(),
+            data_sources.clone(),
+            chain_config.base_tokens.keys().copied().collect(),
+            prices_cache_ttl,
+            tvl_cache_ttl,
+            liquidity_cache_ttl,
+            chain_config.pricing.minimum_base_token_usd_liquidity,
+        );
 
-            if let Some(source) = chain_config.data_sources.metrom {
-                data_sources_builder
-                    .with_metrom(chain_type, chain_id, source)
-                    .await
-                    .expect("Could not add metrom data source");
-            }
+        let prices_resolver = PricesResolver::new(
+            chain_type,
+            chain_id,
+            prices_cache_ttl,
+            chain_config.base_tokens,
+            coingecko_resolver.clone(),
+            defillama_resolver.clone(),
+            covalent_resolver.clone(),
+            dexscreener_resolver.clone(),
+        );
 
-            if let Some(sources) = chain_config.data_sources.multisigs {
-                for source in sources {
-                    data_sources_builder
-                        .with_multisigs(chain_type, chain_id, source)
-                        .await
-                        .expect("Could not add multisigs data source");
-                }
-            }
+        let liquity_v2_resolver = LiquityV2Resolver::new(
+            chain_type,
+            chain_id,
+            liquity_v2_collaterals_cache_ttl,
+            data_sources.clone(),
+        );
 
-            for (brand, source) in chain_config.data_sources.erc4626s {
-                data_sources_builder
-                    .with_erc4626(chain_type, chain_id, brand, source)
-                    .expect("Could not add ERC-4626 vault data source");
-            }
+        let gmx_v1_resolver = GmxV1Resolver::new(
+            chain_type,
+            chain_id,
+            gmx_v1_collaterals_cache_ttl,
+            data_sources.clone(),
+        );
 
-            for (brand, source) in chain_config.data_sources.odysseys {
-                data_sources_builder
-                    .with_odyssey(chain_type, chain_id, brand, source)
-                    .expect("Could not add Odyssey data source");
-            }
+        let aave_v3_resolver = AaveV3Resolver::new(
+            chain_type,
+            chain_id,
+            aave_v3_collaterals_cache_ttl,
+            aave_v3_usd_net_supplies_cache_ttl,
+            data_sources.clone(),
+        );
 
-            let data_sources = Arc::new(data_sources_builder.build());
+        let tokens_resolver = TokensResolver::new(
+            chain_type,
+            chain_id,
+            db.clone(),
+            token_total_supply_cache_ttl,
+            tokens_cache_ttl,
+            non_lp_negative_cache_ttl,
+        );
 
-            let amm_resolver = AmmResolver::new(
-                chain_type,
-                chain_id,
-                db.clone(),
-                data_sources.clone(),
-                chain_config.base_tokens.keys().copied().collect(),
-                prices_cache_ttl,
-                tvl_cache_ttl,
-                liquidity_cache_ttl,
-                chain_config.pricing.minimum_base_token_usd_liquidity,
-            );
+        let addresses_resolver = AddressesResolver::new(
+            chain_type,
+            chain_id,
+            db.clone(),
+            data_sources.clone(),
+            eoa_classification_cache_ttl,
+        );
 
-            let prices_resolver = PricesResolver::new(
-                chain_type,
-                chain_id,
-                prices_cache_ttl,
-                chain_config.base_tokens,
-            );
+        let erc4626_resolver = Erc4626Resolver::new(
+            chain_type,
+            chain_id,
+            erc4626_vaults_cache_ttl,
+            data_sources.clone(),
+        );
 
-            let liquity_v2_resolver = LiquityV2Resolver::new(
-                chain_type,
-                chain_id,
-                liquity_v2_collaterals_cache_ttl,
-                data_sources.clone(),
-            );
+        let odyssey_resolver = OdysseyResolver::new(
+            chain_type,
+            chain_id,
+            odyssey_strategy_assets_cache_ttl,
+            data_sources.clone(),
+        );
 
-            let gmx_v1_resolver = GmxV1Resolver::new(
-                chain_type,
-                chain_id,
-                gmx_v1_collaterals_cache_ttl,
-                data_sources.clone(),
-            );
+        let apr_data_resolver =
+            AprDataResolver::new(chain_type, chain_id, odyssey_strategy_assets_cache_ttl);
 
-            let aave_v3_resolver = AaveV3Resolver::new(
-                chain_type,
-                chain_id,
-                aave_v3_collaterals_cache_ttl,
-                aave_v3_usd_net_supplies_cache_ttl,
-                data_sources.clone(),
-            );
+        let fungible_assets_resolver = data_sources
+            .fungible_assets
+            .get(&chain_type)
+            .and_then(|by_id| by_id.get(&chain_id))
+            .cloned()
+            .map(|ds| FungibleAssetsResolver::new(ds, fungible_asset_support_cache_ttl));
 
-            let tokens_resolver = TokensResolver::new(
-                chain_type,
-                chain_id,
-                db.clone(),
-                token_total_supply_cache_ttl,
-                tokens_cache_ttl,
-                non_lp_negative_cache_ttl,
-            );
-
-            let addresses_resolver = AddressesResolver::new(
-                chain_type,
-                chain_id,
-                db.clone(),
-                data_sources.clone(),
-                eoa_classification_cache_ttl,
-            );
-
-            let erc4626_resolver = Erc4626Resolver::new(
-                chain_type,
-                chain_id,
-                erc4626_vaults_cache_ttl,
-                data_sources.clone(),
-            );
-
-            let odyssey_resolver = OdysseyResolver::new(
-                chain_type,
-                chain_id,
-                odyssey_strategy_assets_cache_ttl,
-                data_sources.clone(),
-            );
-
-            let apr_data_resolver =
-                AprDataResolver::new(chain_type, chain_id, odyssey_strategy_assets_cache_ttl);
-
-            let fungible_assets_resolver = data_sources
-                .fungible_assets
-                .get(&chain_type)
-                .and_then(|by_id| by_id.get(&chain_id))
-                .cloned()
-                .map(|ds| FungibleAssetsResolver::new(ds, fungible_asset_support_cache_ttl));
-
-            let metrom_resolver = data_sources
-                .metrom
-                .get(&chain_type)
-                .and_then(|by_id| by_id.get(&chain_id))
-                .and_then(|opt| opt.as_ref())
-                .map(|_| {
-                    MetromResolver::new(
-                        chain_type,
-                        chain_id,
-                        data_sources.clone(),
-                        campaign_ids_by_owner_cache_ttl,
-                        whitelisted_tokens_cache_ttl,
-                        claim_accounts_cache_ttl,
-                        activities_cache_ttl,
-                        data_hashes_cache_ttl,
-                    )
-                });
+        let metrom_resolver = data_sources
+            .metrom
+            .get(&chain_type)
+            .and_then(|by_id| by_id.get(&chain_id))
+            .and_then(|opt| opt.as_ref())
+            .map(|_| {
+                MetromResolver::new(
+                    chain_type,
+                    chain_id,
+                    data_sources.clone(),
+                    campaign_ids_by_owner_cache_ttl,
+                    whitelisted_tokens_cache_ttl,
+                    claim_accounts_cache_ttl,
+                    activities_cache_ttl,
+                    data_hashes_cache_ttl,
+                )
+            });
 
             call_context.entry(chain_type).or_default().insert(
                 chain_id,
@@ -323,35 +358,7 @@ pub async fn start() {
         }
     }
 
-    let coingecko_resolver = Arc::new(CoingeckoResolver::new(
-        prices_cache_ttl,
-        base_token_coingecko_ids,
-        coingecko_platform_ids,
-        geckoterminal_network_ids.clone(),
-        coingecko_client,
-    ));
-    let defillama_resolver =
-        DefiLlamaResolver::new(prices_cache_ttl, defillama_client, defillama_chain_ids);
-    let covalent_resolver =
-        CovalentResolver::new(prices_cache_ttl, covalent_client, covalent_chain_slugs);
-
-    metrom_commons::cron_scheduler::CronScheduler::start(
-        config.cron.dexes_refresh_schedule.clone(),
-        RefreshDexesParams {
-            db: db.clone(),
-            coingecko_resolver: coingecko_resolver.clone(),
-            geckoterminal_network_ids,
-        },
-        |_, params| Box::pin(refresh_dexes(params)),
-    )
-    .expect("Could not start dexes refresh cron task");
-
-    let call_context = Arc::new(CallContext::new(
-        coingecko_resolver,
-        defillama_resolver,
-        covalent_resolver,
-        call_context,
-    ));
+    let call_context = Arc::new(CallContext::new(call_context));
 
     let amms_router = Router::new()
         .route("/pools", post(routes::amms::pools::resolve))
@@ -390,10 +397,7 @@ pub async fn start() {
 
     let v1_resolvers_router = Router::new()
         .route("/tokens", post(routes::tokens::resolve))
-        .route(
-            "/token-extensions",
-            post(routes::token_extensions::resolve),
-        )
+        .route("/token-extensions", post(routes::token_extensions::resolve))
         .route("/prices", post(routes::prices::resolve))
         .nest("/amms", amms_router)
         .route(

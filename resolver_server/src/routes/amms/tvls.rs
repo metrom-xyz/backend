@@ -36,7 +36,6 @@ pub async fn resolve(
                     .amm
                     .resolve_pools(
                         ids.into_iter().collect(),
-                        &call_context.coingecko_resolver,
                         &chain_resolvers.prices,
                         true,
                         false,

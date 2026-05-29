@@ -18,8 +18,6 @@ pub async fn resolve(
     State(call_context): State<Arc<CallContext>>,
     Json(body): Json<ByChainTypeAndId<Vec<Address>>>,
 ) -> Result<Json<ByChainTypeAndId<HashMap<Address, LpTokenExtension>>>, ApiError> {
-    let coingecko_resolver = &call_context.coingecko_resolver;
-
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, addresses) in chains {
@@ -31,12 +29,13 @@ pub async fn resolve(
                     cause: Some(cause),
                 })?;
             let addresses: HashSet<Address> = addresses.into_iter().collect();
+            let prices_resolver = &chain_call_context.resolvers.prices;
 
             futures.push(async move {
                 let extensions = chain_call_context
                     .resolvers
                     .tokens
-                    .resolve_lp_token_extensions(addresses, coingecko_resolver)
+                    .resolve_lp_token_extensions(addresses, prices_resolver)
                     .await;
                 (chain_type, chain_id, extensions)
             });

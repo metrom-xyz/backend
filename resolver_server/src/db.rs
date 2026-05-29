@@ -1,6 +1,5 @@
 pub mod amm_pool_lp_tokens;
 pub mod contract_addresses;
-pub mod dexes;
 pub mod pools;
 
 use metrom_commons::db::DbConnectError;

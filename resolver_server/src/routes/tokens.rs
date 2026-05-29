@@ -32,10 +32,6 @@ pub async fn resolve(
     Query(query): Query<ResolveTokensQuery>,
     Json(body): Json<ByChainTypeAndId<Vec<Address>>>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let coingecko_resolver = &call_context.coingecko_resolver;
-    let defillama_resolver = &call_context.defillama_resolver;
-    let covalent_resolver = &call_context.covalent_resolver;
-
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, addresses) in chains {
@@ -65,9 +61,6 @@ pub async fn resolve(
                                 .resolve_priced(
                                     addresses,
                                     &chain_call_context.chain_adapter_client,
-                                    coingecko_resolver,
-                                    defillama_resolver,
-                                    covalent_resolver,
                                     &chain_call_context.resolvers.prices,
                                 )
                                 .await?,

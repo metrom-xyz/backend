@@ -92,28 +92,6 @@ pub struct OnchainPool {
     pub reserve_in_usd: Option<f64>,
 }
 
-#[derive(Deserialize)]
-struct OnchainDexesResponse {
-    data: Vec<OnchainDexData>,
-}
-
-#[derive(Deserialize)]
-struct OnchainDexData {
-    id: String,
-    attributes: OnchainDexAttributes,
-}
-
-#[derive(Deserialize)]
-struct OnchainDexAttributes {
-    name: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct OnchainDex {
-    pub id: String,
-    pub name: String,
-}
-
 pub struct CoingeckoClient {
     base_url: String,
     api_key: String,
@@ -335,53 +313,6 @@ impl CoingeckoClient {
         Ok(out)
     }
 
-    pub async fn fetch_dexes_onchain(&self, network: &str) -> anyhow::Result<Vec<OnchainDex>> {
-        self.rate_limiter.until_ready().await;
-
-        let mut out = Vec::new();
-        let mut page: u32 = 1;
-        loop {
-            let url = format!(
-                "{}/onchain/networks/{}/dexes?page={}",
-                self.base_url, network, page,
-            );
-
-            let raw = self
-                .client
-                .get(&url)
-                .header("x-cg-pro-api-key", self.api_key.clone())
-                .send()
-                .await
-                .with_context(|| format!("Could not GET Coingecko on-chain dexes endpoint {url}"))?;
-            let status = raw.status();
-            let body = raw.text().await.with_context(|| {
-                format!("Could not read Coingecko on-chain dexes response body for {url}")
-            })?;
-            let response: OnchainDexesResponse =
-                serde_json::from_str(&body).with_context(|| {
-                    format!(
-                        "Could not deserialize Coingecko on-chain dexes response (status {status}, url {url}): body = {}",
-                        crate::clients::truncate_for_log(&body, 2048)
-                    )
-                })?;
-
-            if response.data.is_empty() {
-                break;
-            }
-
-            for dex in response.data {
-                out.push(OnchainDex {
-                    id: dex.id,
-                    name: dex.attributes.name,
-                });
-            }
-
-            page += 1;
-            self.rate_limiter.until_ready().await;
-        }
-
-        Ok(out)
-    }
 }
 
 #[cfg(test)]

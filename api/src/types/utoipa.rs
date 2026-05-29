@@ -49,7 +49,6 @@ impl ApiTokenExtension {
 #[serde(rename_all = "camelCase")]
 pub struct ApiLpTokenExtension {
     pub dex_id: String,
-    pub dex_name: String,
     pub base_token_symbol: String,
     pub quote_token_symbol: String,
 }
@@ -58,7 +57,6 @@ impl ApiLpTokenExtension {
     pub fn from_resolver(ext: LpTokenExtension) -> Self {
         Self {
             dex_id: ext.dex_id,
-            dex_name: ext.dex_name,
             base_token_symbol: ext.base_token_symbol,
             quote_token_symbol: ext.quote_token_symbol,
         }

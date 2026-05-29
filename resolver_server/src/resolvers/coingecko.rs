@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::Context;
 use metrom_commons::{
-    clients::coingecko::{CoingeckoClient, OnchainDex, OnchainPool},
+    clients::coingecko::{CoingeckoClient, OnchainPool},
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType},
 };
 use moka::future::Cache;
@@ -244,30 +244,5 @@ impl CoingeckoResolver {
         }
 
         Ok(resolved)
-    }
-
-    #[allow(dead_code)]
-    pub async fn fetch_dexes_onchain(
-        &self,
-        chain_type: ChainType,
-        chain_id: i32,
-    ) -> anyhow::Result<Vec<OnchainDex>> {
-        let network = match self
-            .geckoterminal_ids
-            .get(&chain_type)
-            .and_then(|by_id| by_id.get(&chain_id))
-        {
-            Some(id) => id,
-            None => return Ok(vec![]),
-        };
-
-        self.coingecko_client
-            .fetch_dexes_onchain(network)
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not fetch dexes from Coingecko on-chain for chain with type {chain_type} and id {chain_id}"
-                )
-            })
     }
 }
