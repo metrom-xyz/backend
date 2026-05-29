@@ -193,19 +193,22 @@ impl PricesResolver {
             return Ok(resolved);
         }
 
-        // Fire Coingecko-by-contract, Coingecko-on-chain, DefiLlama,
-        // DexScreener and the combined pools probe in parallel against
-        // the full unresolved set. Each token-price provider answers
+        // Fire Coingecko-by-contract, Coingecko-on-chain, DefiLlama and
+        // the combined pools probe in parallel against the full
+        // unresolved set. Each token-price provider answers
         // independently; we merge with a priority order (CG-contract >
-        // CG-onchain > DefiLlama > DexScreener) so curated sources win
-        // when more than one provider has a price for the same address.
-        // The pools probe feeds the LP fallback stage further down and
-        // is only consumed for addresses no other stage priced.
+        // CG-onchain > DefiLlama) so curated sources win when more than
+        // one provider has a price for the same address. DexScreener is
+        // *not* in this parallel batch — its 60 rpm cap would bottleneck
+        // the wall-clock to ~1 RPS regardless of the other providers'
+        // speed, so it is consulted sequentially below only for
+        // addresses no other token-price provider could resolve. The
+        // pools probe feeds the LP fallback stage further down and is
+        // only consumed for addresses no other stage priced.
         let (
             coingecko_contract_prices,
             coingecko_onchain_prices,
             defillama_resolved_prices,
-            dexscreener_token_prices,
             pools,
         ) = futures::join!(
             async {
@@ -271,27 +274,6 @@ impl PricesResolver {
                     }
                 }
             },
-            async {
-                match self
-                    .dexscreener
-                    .resolve_token_prices(
-                        self.chain_type,
-                        self.chain_id,
-                        new_unresolved_addresses_v1.clone(),
-                    )
-                    .await
-                {
-                    Ok(p) => p,
-                    Err(err) => {
-                        tracing::warn!(
-                            chain_type = %self.chain_type,
-                            chain_id = self.chain_id,
-                            "Could not resolve token prices on DexScreener, continuing cascade: {err:?}",
-                        );
-                        HashMap::new()
-                    }
-                }
-            },
             self.resolve_pools(new_unresolved_addresses_v1.clone()),
         );
 
@@ -300,8 +282,7 @@ impl PricesResolver {
             let price = coingecko_contract_prices
                 .get(&address)
                 .or_else(|| coingecko_onchain_prices.get(&address))
-                .or_else(|| defillama_resolved_prices.get(&address))
-                .or_else(|| dexscreener_token_prices.get(&address));
+                .or_else(|| defillama_resolved_prices.get(&address));
             if let Some(usd_price) = price {
                 resolved.insert(address, *usd_price);
                 self.cache.insert(address, *usd_price).await;
@@ -314,13 +295,50 @@ impl PricesResolver {
             return Ok(resolved);
         }
 
+        // DexScreener fallback for addresses still unresolved after the
+        // parallel batch. Runs sequentially so its low rate limit doesn't
+        // block the faster providers above.
+        let dexscreener_token_prices = match self
+            .dexscreener
+            .resolve_token_prices(
+                self.chain_type,
+                self.chain_id,
+                new_unresolved_addresses_v4.clone(),
+            )
+            .await
+        {
+            Ok(p) => p,
+            Err(err) => {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    "Could not resolve token prices on DexScreener, continuing cascade: {err:?}",
+                );
+                HashMap::new()
+            }
+        };
+
+        let mut new_unresolved_addresses_v5: HashSet<Address> = HashSet::new();
+        for address in new_unresolved_addresses_v4 {
+            if let Some(usd_price) = dexscreener_token_prices.get(&address) {
+                resolved.insert(address, *usd_price);
+                self.cache.insert(address, *usd_price).await;
+            } else {
+                new_unresolved_addresses_v5.insert(address);
+            }
+        }
+
+        if new_unresolved_addresses_v5.is_empty() {
+            return Ok(resolved);
+        }
+
         // last-chance pricing via Covalent
         let covalent_resolved_prices = match self
             .covalent
             .resolve(
                 self.chain_type,
                 self.chain_id,
-                new_unresolved_addresses_v4.clone(),
+                new_unresolved_addresses_v5.clone(),
             )
             .await
         {
@@ -336,7 +354,7 @@ impl PricesResolver {
         };
 
         let mut still_unresolved: HashSet<Address> = HashSet::new();
-        for address in new_unresolved_addresses_v4 {
+        for address in new_unresolved_addresses_v5 {
             if let Some(usd_price) = covalent_resolved_prices.get(&address) {
                 resolved.insert(address, *usd_price);
                 self.cache.insert(address, *usd_price).await;

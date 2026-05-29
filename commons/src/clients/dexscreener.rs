@@ -17,8 +17,17 @@ const REQUESTS_PER_SECOND: u32 = 1;
 
 #[derive(Deserialize)]
 struct PairsResponse {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pairs: Vec<PairData>,
+}
+
+fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    T: Default + Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    let opt = Option::<T>::deserialize(deserializer)?;
+    Ok(opt.unwrap_or_default())
 }
 
 #[derive(Deserialize)]
@@ -75,11 +84,11 @@ impl DexScreenerClient {
         })
     }
 
-    async fn fetch_pairs(&self, url: String) -> anyhow::Result<Vec<PairData>> {
+    async fn get_text(&self, url: &str) -> anyhow::Result<(reqwest_middleware::reqwest::StatusCode, String)> {
         self.rate_limiter.until_ready().await;
         let raw = self
             .client
-            .get(&url)
+            .get(url)
             .send()
             .await
             .with_context(|| format!("Could not GET DexScreener endpoint {url}"))?;
@@ -88,13 +97,7 @@ impl DexScreenerClient {
             .text()
             .await
             .with_context(|| format!("Could not read DexScreener response body for {url}"))?;
-        let response: PairsResponse = serde_json::from_str(&body).with_context(|| {
-            format!(
-                "Could not deserialize DexScreener response (status {status}, url {url}): body = {}",
-                crate::clients::truncate_for_log(&body, 2048)
-            )
-        })?;
-        Ok(response.pairs)
+        Ok((status, body))
     }
 
     pub async fn fetch_token_prices(
@@ -114,7 +117,13 @@ impl DexScreenerClient {
             .join(",");
 
         let url = format!("{}/tokens/v1/{}/{}", self.base_url, chain, csv);
-        let pairs = self.fetch_pairs(url).await?;
+        let (status, body) = self.get_text(&url).await?;
+        let pairs: Vec<PairData> = serde_json::from_str(&body).with_context(|| {
+            format!(
+                "Could not deserialize DexScreener response (status {status}, url {url}): body = {}",
+                crate::clients::truncate_for_log(&body, 2048)
+            )
+        })?;
 
         let mut best: HashMap<Address, (f64, f64)> = HashMap::new();
         for pair in pairs {
@@ -161,7 +170,14 @@ impl DexScreenerClient {
             .join(",");
 
         let url = format!("{}/latest/dex/pairs/{}/{}", self.base_url, chain, csv);
-        let pairs = self.fetch_pairs(url).await?;
+        let (status, body) = self.get_text(&url).await?;
+        let response: PairsResponse = serde_json::from_str(&body).with_context(|| {
+            format!(
+                "Could not deserialize DexScreener response (status {status}, url {url}): body = {}",
+                crate::clients::truncate_for_log(&body, 2048)
+            )
+        })?;
+        let pairs = response.pairs;
 
         let mut out = HashMap::with_capacity(pairs.len());
         for pair in pairs {
