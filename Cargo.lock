@@ -6929,7 +6929,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-solana-indexer"
-version = "0.15.1"
+version = "0.15.2"
 dependencies = [
  "alloy",
  "anyhow",
