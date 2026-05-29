@@ -2,7 +2,7 @@ use anyhow::Context;
 use carbon_core::transaction::TransactionMetadata;
 use metrom_commons::types::address::Address;
 
-use crate::utils::{get_instruction_id, native_u64_to_wrapped_u64};
+use crate::utils::get_instruction_id;
 
 use super::BatchDb;
 
@@ -27,7 +27,7 @@ impl BatchDb {
                 "INSERT INTO distribute_reward_events(
                     chain_id,
                     id,
-                    transaction_version,
+                    transaction_hash,
                     metrom_address,
                     campaign_id,
                     \"root\",
@@ -44,7 +44,7 @@ impl BatchDb {
                 &[
                     &chain_id,
                     &get_instruction_id(transaction.slot, instruction_index),
-                    &native_u64_to_wrapped_u64(transaction.slot)?,
+                    &transaction.signature.as_ref(),
                     &metrom_address,
                     &campaign_id.as_ref(),
                     &root.as_ref(),

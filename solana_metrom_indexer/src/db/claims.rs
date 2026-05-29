@@ -34,7 +34,7 @@ impl BatchDb {
                 "INSERT INTO claim_events(
                     chain_id,
                     id,
-                    transaction_slot,
+                    transaction_hash,
                     metrom_address,
                     campaign_id,
                     token_address,
@@ -53,7 +53,7 @@ impl BatchDb {
                 &[
                     &chain_id,
                     &get_instruction_id(transaction.slot, instruction_index),
-                    &native_u64_to_wrapped_u64(transaction.slot)?,
+                    &transaction.signature.as_ref(),
                     &metrom_address,
                     &campaign_id.as_ref(),
                     &token_address.as_ref(),

@@ -191,7 +191,7 @@ impl BatchDb {
                     id,
                     metrom_address,
                     creation_timestamp,
-                    creation_slot,
+                    creation_block_number,
                     \"owner\",
                     \"from\",
                     \"to\",
@@ -244,7 +244,7 @@ impl BatchDb {
                 "INSERT INTO create_points_campaign_events(
                     chain_id,
                     id,
-                    transaction_version,
+                    transaction_hash,
                     metrom_address,
                     campaign_id,
                     creation_block_number,
