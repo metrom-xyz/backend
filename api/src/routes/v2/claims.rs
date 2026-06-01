@@ -14,7 +14,8 @@ use metrom_commons::{
     http::ApiError,
     types::{
         ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId,
-        chain_scoped_address::ChainScopedAddress, chain_type::ChainType, serde::SerdeU256,
+        chain_scoped_address::ChainScopedAddress, chain_scoped_b256::ChainScopedB256,
+        chain_type::ChainType, serde::SerdeU256,
     },
 };
 use metrom_resolver_client::{PricedToken, ResolverClient};
@@ -47,7 +48,7 @@ pub struct ProcessedClaim {
     pub chain_id: i32,
     #[schema(value_type = String, example = "0x0000000000000000000000000000000000000000000000000000000000000001")]
     /// The id of the linked campaign.
-    pub campaign_id: B256,
+    pub campaign_id: ChainScopedB256,
     /// The token for the claim.
     pub token: ChainScopedAddress,
     #[schema(value_type = String, example = "100000000000000")]
@@ -346,7 +347,7 @@ async fn process_claims(
         processed_claims.push(ProcessedClaim {
             chain_type,
             chain_id,
-            campaign_id: claim.campaign_id,
+            campaign_id: ChainScopedB256::new(chain_type, claim.campaign_id),
             token: ChainScopedAddress::new(chain_type, claim.asset),
             amount: claim.amount.into(),
             proof: claim.proof,

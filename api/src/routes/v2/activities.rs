@@ -14,7 +14,7 @@ use metrom_commons::{
     remove_nested,
     types::{
         ByChainTypeAndId, address::Address, chain_scoped_address::ChainScopedAddress,
-        chain_type::ChainType, serde::SerdeU256,
+        chain_scoped_b256::ChainScopedB256, chain_type::ChainType, serde::SerdeU256,
     },
 };
 use metrom_resolver_client::{
@@ -75,7 +75,7 @@ pub enum ActivitiesPayload {
     CreateCampaign {
         #[schema(value_type = String, example = "0x0000000000000000000000000000000000000000000000000000000000000001")]
         /// The created camaign id
-        id: B256,
+        id: ChainScopedB256,
     },
 }
 
@@ -249,7 +249,9 @@ pub async fn get_activities(
                     })
                 }
                 ResolvedActivitiesPayload::CreateCampaign(campaign_id) => {
-                    ActivitiesPayload::CreateCampaign { id: campaign_id }
+                    ActivitiesPayload::CreateCampaign {
+                        id: ChainScopedB256::new(chain_type, campaign_id),
+                    }
                 }
             },
         })

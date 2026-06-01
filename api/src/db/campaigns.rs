@@ -6,10 +6,7 @@ use std::{
     str::FromStr,
 };
 
-use alloy::{
-    hex::ToHexExt,
-    primitives::{B256, U256},
-};
+use alloy::primitives::{B256, U256};
 use anyhow::Context;
 use chrono::{NaiveDateTime, Utc};
 use metrom_commons::types::{
@@ -20,6 +17,7 @@ use metrom_commons::types::{
         AmmPoolLiquidityTarget, CampaignTarget, GmxV1Target, LiquityV2BaseTarget,
         LiquityV2DebtTarget, LiquityV2StabilityPoolTarget, OdysseyTarget,
     },
+    chain_scoped_b256::ChainScopedB256,
     chain_type::ChainType,
     specification::{Distribution, FixedDistribution, KpiGoal, PriceRange, Weighting},
 };
@@ -711,7 +709,7 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
         let chain_type: ChainType = row.try_get("chain_type")?;
         let chain_id: i32 = row.try_get("chain_id")?;
         let raw_id: B256 = row.try_get("id")?;
-        let id = raw_id.encode_hex_with_prefix();
+        let id = ChainScopedB256::new(chain_type, raw_id).encode();
         let to: NaiveDateTime = row.try_get("to")?;
         let campaign_ended = now >= to;
 
@@ -825,8 +823,9 @@ pub fn sorted_metronome_item_campaigns_from_rows(
     let mut campaigns: Vec<ItemCampaign> = vec![];
 
     for row in rows {
+        let chain_type: ChainType = row.try_get("chain_type")?;
         let id: B256 = row.try_get("id")?;
-        let id = id.encode_hex_with_prefix();
+        let id = ChainScopedB256::new(chain_type, id).encode();
         let to: NaiveDateTime = row.try_get("to")?;
         let campaign_ended = now >= to;
 

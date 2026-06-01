@@ -8,6 +8,7 @@ pub mod amm_pool_liquidity_type;
 pub mod campaign_kind;
 pub mod campaign_target;
 pub mod chain_scoped_address;
+pub mod chain_scoped_b256;
 pub mod chain_type;
 pub mod distributable;
 pub mod merkle_tree;

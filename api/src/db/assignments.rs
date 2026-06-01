@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use alloy::primitives::{B256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_commons::types::{
+    address::Address, chain_scoped_b256::ChainScopedB256, chain_type::ChainType,
+};
 use tokio_postgres::types::Type;
 
 use super::Db;
@@ -55,7 +57,7 @@ impl Db {
         campaign_id: String,
         account: Option<Address>,
     ) -> anyhow::Result<Leaderboard> {
-        if let Ok(id) = campaign_id.parse::<B256>()
+        if let Ok(id) = ChainScopedB256::decode(chain_type, &campaign_id)
             && let Some(leaderboard) = self
                 .get_metronome_leaderboard(chain_type, chain_id, id, account)
                 .await

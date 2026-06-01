@@ -6,7 +6,10 @@ use axum::{
     extract::{Path, Query as AxumQuery, State},
 };
 use chrono::DateTime;
-use metrom_commons::{http::ApiError, types::chain_type::ChainType};
+use metrom_commons::{
+    http::ApiError,
+    types::{chain_scoped_b256::ChainScopedB256, chain_type::ChainType},
+};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -65,7 +68,7 @@ pub struct Response {
 )]
 pub async fn get_data_hashes(
     State(call_context): State<Arc<CallContext>>,
-    Path((chain_type, chain_id, campaign_id)): Path<(ChainType, i32, B256)>,
+    Path((chain_type, chain_id, campaign_id)): Path<(ChainType, i32, String)>,
     AxumQuery(query): AxumQuery<Query>,
 ) -> Result<Json<Response>, ApiError> {
     if query.to <= query.from {
@@ -114,6 +117,12 @@ pub async fn get_data_hashes(
             cause: None,
         })?
         .naive_utc();
+
+    let campaign_id = ChainScopedB256::decode(chain_type, &campaign_id).map_err(|cause| ApiError {
+        status: StatusCode::BAD_REQUEST,
+        message: format!("Invalid campaign id {campaign_id} for chain type {chain_type}"),
+        cause: Some(cause.into()),
+    })?;
 
     let raw_data_hashes = call_context
         .resolver
