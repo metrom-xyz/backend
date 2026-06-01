@@ -1,6 +1,6 @@
 [package]
 name = "metrom-resolver-client"
-version = "0.3.46"
+version = "0.3.47"
 edition.workspace = true
 rust-version.workspace = true
 description = "A client for the Metrom resolver service."
