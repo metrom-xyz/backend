@@ -1,6 +1,6 @@
 [package]
 name = "metrom-resolver-commons"
-version = "0.2.46"
+version = "0.2.47"
 edition.workspace = true
 rust-version.workspace = true
 description = "A collection of common utilities for the Metrom resolver service."
