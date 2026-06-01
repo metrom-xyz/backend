@@ -29,6 +29,7 @@ pub struct TokensResolver {
     total_supply_cache: Cache<Address, U256>,
     tokens_cache: Cache<Address, Token>,
     non_lp_negative_cache: Cache<Address, ()>,
+    dex_aliases: HashMap<String, String>,
 }
 
 impl TokensResolver {
@@ -39,6 +40,7 @@ impl TokensResolver {
         total_supply_cache_ttl: Duration,
         tokens_cache_ttl: Duration,
         non_lp_negative_cache_ttl: Duration,
+        dex_aliases: HashMap<String, String>,
     ) -> Self {
         Self {
             chain_type,
@@ -51,6 +53,7 @@ impl TokensResolver {
             non_lp_negative_cache: Cache::builder()
                 .time_to_live(non_lp_negative_cache_ttl)
                 .build(),
+            dex_aliases,
         }
     }
 
@@ -363,16 +366,27 @@ impl TokensResolver {
                 continue;
             };
 
+            let Some(dex) = self.dex_aliases.get(&pool.dex_id).cloned() else {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    %address,
+                    raw_dex_id = %pool.dex_id,
+                    "Upstream dex id not aliased in chain config, skipping LP classification",
+                );
+                continue;
+            };
+
             inserts.push(AmmPoolLpTokenInsert {
                 address,
-                dex_id: pool.dex_id.clone(),
+                dex: dex.clone(),
                 base_token_symbol: base_symbol.clone(),
                 quote_token_symbol: quote_symbol.clone(),
             });
             out.insert(
                 address,
                 LpTokenDetails {
-                    dex_id: pool.dex_id,
+                    dex,
                     base_token_symbol: base_symbol,
                     quote_token_symbol: quote_symbol,
                 },

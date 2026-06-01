@@ -10,10 +10,9 @@ use serde::Deserialize;
 
 use crate::resolvers::{
     aave_v3::AaveV3Resolver, addresses::AddressesResolver, amms::AmmResolver,
-    apr_data::AprDataResolver, erc4626::Erc4626Resolver,
-    fungible_assets::FungibleAssetsResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver,
-    metrom::MetromResolver, odyssey::OdysseyResolver, prices::PricesResolver,
-    tokens::TokensResolver,
+    apr_data::AprDataResolver, erc4626::Erc4626Resolver, fungible_assets::FungibleAssetsResolver,
+    gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver, metrom::MetromResolver,
+    odyssey::OdysseyResolver, prices::PricesResolver, tokens::TokensResolver,
 };
 
 #[derive(Deserialize)]
@@ -79,6 +78,7 @@ pub struct ChainConfig {
     pub pricing: PricingConfig,
     pub data_sources: DataSourcesConfig,
     pub base_tokens: HashMap<Address, String>,
+    pub dex_aliases: HashMap<String, String>,
 }
 
 #[derive(Deserialize)]

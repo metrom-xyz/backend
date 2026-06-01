@@ -21,3 +21,6 @@ chains:
         fee_unit: 1000000
     base_tokens:
       0x0000000000000000000000000000000000000002: coingecko-id
+    dex_aliases:
+      uniswap_v2: uniswap-v2
+      uniswap_v3: uniswap-v3

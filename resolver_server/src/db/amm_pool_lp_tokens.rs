@@ -8,7 +8,7 @@ use super::Db;
 
 pub struct AmmPoolLpTokenInsert {
     pub address: Address,
-    pub dex_id: String,
+    pub dex: String,
     pub base_token_symbol: String,
     pub quote_token_symbol: String,
 }
@@ -32,7 +32,7 @@ impl Db {
             .query_typed(
                 "SELECT
                     address,
-                    dex_id,
+                    dex,
                     base_token_symbol,
                     quote_token_symbol
                 FROM amm_pool_lp_tokens
@@ -53,7 +53,7 @@ impl Db {
             out.insert(
                 address,
                 LpTokenDetails {
-                    dex_id: row.try_get("dex_id")?,
+                    dex: row.try_get("dex")?,
                     base_token_symbol: row.try_get("base_token_symbol")?,
                     quote_token_symbol: row.try_get("quote_token_symbol")?,
                 },
@@ -74,12 +74,12 @@ impl Db {
         }
 
         let mut addresses = Vec::with_capacity(rows.len());
-        let mut dex_ids = Vec::with_capacity(rows.len());
+        let mut dexes = Vec::with_capacity(rows.len());
         let mut base_symbols = Vec::with_capacity(rows.len());
         let mut quote_symbols = Vec::with_capacity(rows.len());
         for row in rows {
             addresses.push(row.address);
-            dex_ids.push(row.dex_id);
+            dexes.push(row.dex);
             base_symbols.push(row.base_token_symbol);
             quote_symbols.push(row.quote_token_symbol);
         }
@@ -93,19 +93,19 @@ impl Db {
                     chain_type,
                     chain_id,
                     address,
-                    dex_id,
+                    dex,
                     base_token_symbol,
                     quote_token_symbol
                 )
-                SELECT $1, $2, address, dex_id, base_token_symbol, quote_token_symbol
+                SELECT $1, $2, address, dex, base_token_symbol, quote_token_symbol
                 FROM UNNEST($3::BYTEA[], $4::TEXT[], $5::TEXT[], $6::TEXT[])
-                AS t(address, dex_id, base_token_symbol, quote_token_symbol)
+                AS t(address, dex, base_token_symbol, quote_token_symbol)
                 ON CONFLICT (chain_type, chain_id, address) DO NOTHING",
                 &[
                     &chain_type,
                     &chain_id,
                     &addresses,
-                    &dex_ids,
+                    &dexes,
                     &base_symbols,
                     &quote_symbols,
                 ],

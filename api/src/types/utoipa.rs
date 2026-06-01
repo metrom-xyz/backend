@@ -38,8 +38,8 @@ pub enum ApiTokenDetails {
 }
 
 impl ApiTokenDetails {
-    pub fn from_resolver(ext: TokenDetails) -> Self {
-        match ext {
+    pub fn from_resolver(details: TokenDetails) -> Self {
+        match details {
             TokenDetails::Lp(lp) => Self::Lp(ApiLpTokenDetails::from_resolver(lp)),
         }
     }
@@ -48,17 +48,17 @@ impl ApiTokenDetails {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiLpTokenDetails {
-    pub dex_id: String,
+    pub dex: String,
     pub base_token_symbol: String,
     pub quote_token_symbol: String,
 }
 
 impl ApiLpTokenDetails {
-    pub fn from_resolver(ext: LpTokenDetails) -> Self {
+    pub fn from_resolver(details: LpTokenDetails) -> Self {
         Self {
-            dex_id: ext.dex_id,
-            base_token_symbol: ext.base_token_symbol,
-            quote_token_symbol: ext.quote_token_symbol,
+            dex: details.dex,
+            base_token_symbol: details.base_token_symbol,
+            quote_token_symbol: details.quote_token_symbol,
         }
     }
 }

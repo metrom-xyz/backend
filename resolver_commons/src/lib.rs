@@ -44,8 +44,9 @@ pub enum TokenDetails {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct LpTokenDetails {
-    /// The dex slug e.g. `uniswap_v2`.
-    pub dex_id: String,
+    /// Metrom-internal dex slug (e.g. `uniswap-v2`), resolved
+    /// from the upstream provider's id via per-chain config.
+    pub dex: String,
     /// On-chain symbol of the pool's base token.
     pub base_token_symbol: String,
     /// On-chain symbol of the pool's quote token.

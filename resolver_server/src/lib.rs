@@ -274,6 +274,7 @@ pub async fn start() {
                 token_total_supply_cache_ttl,
                 tokens_cache_ttl,
                 non_lp_negative_cache_ttl,
+                chain_config.dex_aliases,
             );
 
             let addresses_resolver = AddressesResolver::new(
