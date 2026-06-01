@@ -12,7 +12,7 @@ use metrom_commons::{
     utils::humanize_u256,
 };
 use metrom_resolver_commons::{
-    LpTokenExtension, PricedToken, PricedTokenWithTotalSupply, Token, TokenExtension,
+    LpTokenDetails, PricedToken, PricedTokenWithTotalSupply, Token, TokenDetails,
 };
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
@@ -155,15 +155,11 @@ impl TokensResolver {
             .await?;
 
         let resolved_prices = prices_resolver
-            .resolve(
-                addresses.clone(),
-                self,
-                chain_adapter_client,
-            )
+            .resolve(addresses.clone(), self, chain_adapter_client)
             .await?;
 
-        let mut extensions = self
-            .resolve_lp_token_extensions(addresses, prices_resolver)
+        let mut details = self
+            .resolve_lp_token_details(addresses, prices_resolver)
             .await;
 
         for (address, usd_price) in resolved_prices {
@@ -183,7 +179,7 @@ impl TokensResolver {
                     symbol: token_metadata.symbol,
                     name: token_metadata.name,
                     usd_price,
-                    extension: extensions.remove(&address).map(TokenExtension::Lp),
+                    details: details.remove(&address).map(TokenDetails::Lp),
                 },
             );
         }
@@ -209,15 +205,11 @@ impl TokensResolver {
 
         let (total_supplies, resolved_prices) = futures::try_join!(
             self.resolve_total_supplies(addresses.clone(), chain_adapter_client),
-            prices_resolver.resolve(
-                addresses.clone(),
-                self,
-                chain_adapter_client,
-            ),
+            prices_resolver.resolve(addresses.clone(), self, chain_adapter_client,),
         )?;
 
-        let mut extensions = self
-            .resolve_lp_token_extensions(addresses.clone(), prices_resolver)
+        let mut details = self
+            .resolve_lp_token_details(addresses.clone(), prices_resolver)
             .await;
 
         for address in addresses {
@@ -264,7 +256,7 @@ impl TokensResolver {
                     token_metadata.name,
                     usd_price,
                     total_supply,
-                    extensions.remove(&address).map(TokenExtension::Lp),
+                    details.remove(&address).map(TokenDetails::Lp),
                 )?,
             );
         }
@@ -281,7 +273,7 @@ impl TokensResolver {
         name: String,
         usd_price: f64,
         total_supply: U256,
-        extension: Option<TokenExtension>,
+        details: Option<TokenDetails>,
     ) -> Result<PricedTokenWithTotalSupply, ApiError> {
         let humanized = humanize_u256(total_supply, decimals as u8).map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
@@ -299,15 +291,15 @@ impl TokensResolver {
             usd_price,
             total_supply,
             usd_total_supply,
-            extension,
+            details,
         })
     }
 
-    pub async fn resolve_lp_token_extensions(
+    pub async fn resolve_lp_token_details(
         &self,
         addresses: HashSet<Address>,
         prices_resolver: &PricesResolver,
-    ) -> HashMap<Address, LpTokenExtension> {
+    ) -> HashMap<Address, LpTokenDetails> {
         if addresses.is_empty() {
             return HashMap::new();
         }
@@ -321,7 +313,7 @@ impl TokensResolver {
         }
 
         let mut out = match db
-            .read_amm_pool_lp_token_extensions(self.chain_type, self.chain_id, &probe_candidates)
+            .read_amm_pool_lp_token_details(self.chain_type, self.chain_id, &probe_candidates)
             .await
         {
             Ok(rows) => rows,
@@ -329,7 +321,7 @@ impl TokensResolver {
                 tracing::warn!(
                     chain_type = %self.chain_type,
                     chain_id = self.chain_id,
-                    "Could not read amm pool lp token extensions, skipping extension enrichment: {err:?}",
+                    "Could not read amm pool lp token details, skipping details enrichment: {err:?}",
                 );
                 return HashMap::new();
             }
@@ -379,7 +371,7 @@ impl TokensResolver {
             });
             out.insert(
                 address,
-                LpTokenExtension {
+                LpTokenDetails {
                     dex_id: pool.dex_id,
                     base_token_symbol: base_symbol,
                     quote_token_symbol: quote_symbol,
@@ -394,7 +386,7 @@ impl TokensResolver {
             tracing::warn!(
                 chain_type = %self.chain_type,
                 chain_id = self.chain_id,
-                "Could not persist newly classified LP tokens, extensions will be re-derived on next request: {err:?}",
+                "Could not persist newly classified LP tokens, details will be re-derived on next request: {err:?}",
             );
         }
 

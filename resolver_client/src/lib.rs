@@ -25,8 +25,8 @@ pub use metrom_resolver_commons::{
     AaveV3Collateral, AaveV3UsdNetSupplySelector, ActiveTick, ActiveTickAndLiquidityInRange,
     ActivitiesPayload, Activity, ActivityClaimReward, ActivityTransaction, ActivityTransactionId,
     AddressClassification, AmmPool, AprData, CampaignAprDataSelector, DataHash, Erc4626Vault,
-    GmxV1Collateral, LiquityV2Collateral, LpTokenExtension, PricedToken, PricedTokenWithTotalSupply,
-    Tick, TickRange, Token, TokenExtension, TokenWithAddress, WhitelistedToken,
+    GmxV1Collateral, LiquityV2Collateral, LpTokenDetails, PricedToken, PricedTokenWithTotalSupply,
+    Tick, TickRange, Token, TokenDetails, TokenWithAddress, WhitelistedToken,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -173,11 +173,11 @@ impl ResolverClient {
             .await
     }
 
-    pub async fn resolve_token_extensions(
+    pub async fn resolve_token_details(
         &self,
         token_addresses: ByChainTypeAndId<HashSet<Address>>,
-    ) -> Result<ByChainTypeAndId<HashMap<Address, LpTokenExtension>>, ResolveError> {
-        self.resolve_multiple("token-extensions", token_addresses, None::<()>)
+    ) -> Result<ByChainTypeAndId<HashMap<Address, LpTokenDetails>>, ResolveError> {
+        self.resolve_multiple("token-details", token_addresses, None::<()>)
             .await
     }
 
@@ -994,10 +994,7 @@ impl ResolverClient {
                 for (brand, markets) in brands.into_iter() {
                     let by_brand = by_chain_id.entry(brand).or_default();
                     for (market, collaterals) in markets {
-                        by_brand
-                            .entry(market)
-                            .or_default()
-                            .extend(collaterals);
+                        by_brand.entry(market).or_default().extend(collaterals);
                     }
                 }
             }

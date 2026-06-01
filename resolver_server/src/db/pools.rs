@@ -73,7 +73,7 @@ impl Db {
                     decimals: row.try_get("token_decimals")?,
                     symbol: row.try_get("token_symbol")?,
                     name: row.try_get("token_name")?,
-                    extension: None,
+                    details: None,
                 });
         }
 

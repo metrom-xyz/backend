@@ -3,7 +3,7 @@ use metrom_commons::types::{
     chain_scoped_address::ChainScopedAddress, chain_type::ChainType, serde::SerdeU256,
 };
 use metrom_resolver_client::{
-    AmmPool, Erc4626Vault, LpTokenExtension, TokenExtension, TokenWithAddress,
+    AmmPool, Erc4626Vault, LpTokenDetails, TokenDetails, TokenWithAddress,
 };
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -16,7 +16,7 @@ pub struct ApiTokenWithAddress {
     pub symbol: String,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub extension: Option<ApiTokenExtension>,
+    pub details: Option<ApiTokenDetails>,
 }
 
 impl ApiTokenWithAddress {
@@ -26,35 +26,35 @@ impl ApiTokenWithAddress {
             decimals: token.decimals,
             symbol: token.symbol,
             name: token.name,
-            extension: token.extension.map(ApiTokenExtension::from_resolver),
+            details: token.details.map(ApiTokenDetails::from_resolver),
         }
     }
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(tag = "type", rename_all = "kebab-case")]
-pub enum ApiTokenExtension {
-    Lp(ApiLpTokenExtension),
+pub enum ApiTokenDetails {
+    Lp(ApiLpTokenDetails),
 }
 
-impl ApiTokenExtension {
-    pub fn from_resolver(ext: TokenExtension) -> Self {
+impl ApiTokenDetails {
+    pub fn from_resolver(ext: TokenDetails) -> Self {
         match ext {
-            TokenExtension::Lp(lp) => Self::Lp(ApiLpTokenExtension::from_resolver(lp)),
+            TokenDetails::Lp(lp) => Self::Lp(ApiLpTokenDetails::from_resolver(lp)),
         }
     }
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ApiLpTokenExtension {
+pub struct ApiLpTokenDetails {
     pub dex_id: String,
     pub base_token_symbol: String,
     pub quote_token_symbol: String,
 }
 
-impl ApiLpTokenExtension {
-    pub fn from_resolver(ext: LpTokenExtension) -> Self {
+impl ApiLpTokenDetails {
+    pub fn from_resolver(ext: LpTokenDetails) -> Self {
         Self {
             dex_id: ext.dex_id,
             base_token_symbol: ext.base_token_symbol,

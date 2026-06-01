@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use metrom_commons::types::{address::Address, chain_type::ChainType};
-use metrom_resolver_commons::LpTokenExtension;
+use metrom_resolver_commons::LpTokenDetails;
 use tokio_postgres::types::Type;
 
 use super::Db;
@@ -14,12 +14,12 @@ pub struct AmmPoolLpTokenInsert {
 }
 
 impl Db {
-    pub async fn read_amm_pool_lp_token_extensions(
+    pub async fn read_amm_pool_lp_token_details(
         &self,
         chain_type: ChainType,
         chain_id: i32,
         addresses: &HashSet<Address>,
-    ) -> anyhow::Result<HashMap<Address, LpTokenExtension>> {
+    ) -> anyhow::Result<HashMap<Address, LpTokenDetails>> {
         if addresses.is_empty() {
             return Ok(HashMap::new());
         }
@@ -52,7 +52,7 @@ impl Db {
             let address: Address = row.try_get("address")?;
             out.insert(
                 address,
-                LpTokenExtension {
+                LpTokenDetails {
                     dex_id: row.try_get("dex_id")?,
                     base_token_symbol: row.try_get("base_token_symbol")?,
                     quote_token_symbol: row.try_get("quote_token_symbol")?,

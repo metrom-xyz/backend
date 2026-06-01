@@ -16,7 +16,7 @@ use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::{types::call_context::CallContext, types::utoipa::ApiTokenExtension};
+use crate::{types::call_context::CallContext, types::utoipa::ApiTokenDetails};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -35,9 +35,9 @@ pub struct GetFungibleAssetDataResponse {
     /// The USD value of the fungible asset's total supply
     usd_total_supply: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    /// Optional extension describing what the asset represents
+    /// Optional details describing what the asset represents
     /// (e.g. an AMM pool LP token). Absent for plain ERC20s.
-    extension: Option<ApiTokenExtension>,
+    details: Option<ApiTokenDetails>,
 }
 
 /// Gets fungible asset data.
@@ -103,8 +103,6 @@ pub async fn get_fungible_asset_data(
         decimals: resolved_token.decimals,
         total_supply: resolved_token.total_supply.into(),
         usd_total_supply: resolved_token.usd_total_supply,
-        extension: resolved_token
-            .extension
-            .map(ApiTokenExtension::from_resolver),
+        details: resolved_token.details.map(ApiTokenDetails::from_resolver),
     }))
 }

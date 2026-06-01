@@ -23,7 +23,7 @@ use metrom_commons::{
         chain_type::ChainType, serde::SerdeU256,
     },
 };
-use metrom_resolver_client::{AmmPool, Erc4626Vault, LpTokenExtension, Token};
+use metrom_resolver_client::{AmmPool, Erc4626Vault, LpTokenDetails, Token};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
@@ -37,7 +37,7 @@ use crate::{
     types::{
         call_context::CallContext,
         utoipa::{
-            AmmPoolWithId, ApiAmmPool, ApiErc4626Vault, ApiLpTokenExtension, ApiTokenExtension,
+            AmmPoolWithId, ApiAmmPool, ApiErc4626Vault, ApiLpTokenDetails, ApiTokenDetails,
             ApiTokenWithAddress,
         },
     },
@@ -558,15 +558,15 @@ pub async fn process_campaigns(
         };
     }
 
-    let (tokens, token_extensions, amm_pools, erc4626_vaults) = try_join!(
+    let (tokens, token_details, amm_pools, erc4626_vaults) = try_join!(
         call_context
             .resolver
             .resolve_unpriced_tokens(selectors.tokens.clone())
             .map_err(|err| anyhow::anyhow!("Could not resolve tokens: {err:?}")),
         call_context
             .resolver
-            .resolve_token_extensions(selectors.tokens)
-            .map_err(|err| anyhow::anyhow!("Could not resolve token extensions: {err:?}")),
+            .resolve_token_details(selectors.tokens)
+            .map_err(|err| anyhow::anyhow!("Could not resolve token details: {err:?}")),
         call_context
             .resolver
             .resolve_amm_pools_without_tvl(selectors.amm_pools)
@@ -584,7 +584,7 @@ pub async fn process_campaigns(
 
         let (distributables, snapshotted_at) = process_distributables(
             &tokens,
-            &token_extensions,
+            &token_details,
             chain_type,
             chain_id,
             campaign.updated_at,
@@ -605,7 +605,7 @@ pub async fn process_campaigns(
                 chain_id,
                 campaign.target,
                 &tokens,
-                &token_extensions,
+                &token_details,
                 &amm_pools,
                 &erc4626_vaults,
             )?,
@@ -643,11 +643,13 @@ pub async fn process_campaign_items(
         };
     }
 
-    let (tokens, token_extensions) = futures::try_join!(
+    let (tokens, token_details) = futures::try_join!(
         call_context
             .resolver
             .resolve_unpriced_tokens(selectors.tokens.clone()),
-        call_context.resolver.resolve_token_extensions(selectors.tokens),
+        call_context
+            .resolver
+            .resolve_token_details(selectors.tokens),
     )
     .context("Could not resolve tokens")?;
 
@@ -655,7 +657,7 @@ pub async fn process_campaign_items(
     for campaign in campaigns {
         let (distributables, snapshotted_at) = process_distributables(
             &tokens,
-            &token_extensions,
+            &token_details,
             chain_type,
             chain_id,
             campaign.updated_at,
@@ -687,7 +689,7 @@ fn process_target(
     chain_id: i32,
     target: ExtendedCampaignTarget,
     tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
-    token_extensions: &ByChainTypeAndId<HashMap<Address, LpTokenExtension>>,
+    token_details: &ByChainTypeAndId<HashMap<Address, LpTokenDetails>>,
     amm_pools: &ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>,
     erc4626_vaults: &ByChainTypeAndId<HashMap<String, HashMap<Address, Erc4626Vault>>>,
 ) -> anyhow::Result<ProcessedCampaignTarget> {
@@ -718,7 +720,7 @@ fn process_target(
                     brand: target.0.brand,
                     collateral: resolve_token_with_address(
                         tokens,
-                        token_extensions,
+                        token_details,
                         chain_type,
                         chain_id,
                         target.0.collateral,
@@ -730,7 +732,7 @@ fn process_target(
                     brand: target.0.brand,
                     collateral: resolve_token_with_address(
                         tokens,
-                        token_extensions,
+                        token_details,
                         chain_type,
                         chain_id,
                         target.0.collateral,
@@ -749,7 +751,7 @@ fn process_target(
                     market: ChainScopedAddress::new(chain_type, target.0.market),
                     collateral: resolve_token_with_address(
                         tokens,
-                        token_extensions,
+                        token_details,
                         chain_type,
                         chain_id,
                         target.0.collateral,
@@ -762,7 +764,7 @@ fn process_target(
                     market: ChainScopedAddress::new(chain_type, target.0.market),
                     collateral: resolve_token_with_address(
                         tokens,
-                        token_extensions,
+                        token_details,
                         chain_type,
                         chain_id,
                         target.0.collateral,
@@ -774,7 +776,7 @@ fn process_target(
                 for address in target.blacklisted_cross_borrow_collaterals {
                     resolved_blacklisted_cross_borrow_collaterals.push(resolve_token_with_address(
                         tokens,
-                        token_extensions,
+                        token_details,
                         chain_type,
                         chain_id,
                         address,
@@ -786,7 +788,7 @@ fn process_target(
                     market: ChainScopedAddress::new(chain_type, target.market),
                     collateral: resolve_token_with_address(
                         tokens,
-                        token_extensions,
+                        token_details,
                         chain_type,
                         chain_id,
                         target.collateral,
@@ -797,13 +799,25 @@ fn process_target(
             }
             CampaignTarget::HoldFungibleAsset(target) => {
                 ProcessedCampaignTargetPayload::HoldFungibleAsset {
-                    asset: resolve_token_with_address(tokens, token_extensions, chain_type, chain_id, target.asset)?,
+                    asset: resolve_token_with_address(
+                        tokens,
+                        token_details,
+                        chain_type,
+                        chain_id,
+                        target.asset,
+                    )?,
                 }
             }
             CampaignTarget::Odyssey(target) => ProcessedCampaignTargetPayload::Odyssey {
                 brand: target.brand,
                 strategy_id: target.strategy_id,
-                asset: resolve_token_with_address(tokens, token_extensions, chain_type, chain_id, target.asset)?,
+                asset: resolve_token_with_address(
+                    tokens,
+                    token_details,
+                    chain_type,
+                    chain_id,
+                    target.asset,
+                )?,
             },
             CampaignTarget::Erc4626Vault(target) => {
                 let resolved = get_nested!(
@@ -849,7 +863,7 @@ fn process_target(
                 },
                 target_token: resolve_token_with_address(
                     tokens,
-                    token_extensions,
+                    token_details,
                     chain_type,
                     chain_id,
                     token_address,
@@ -895,7 +909,7 @@ fn process_target(
 #[allow(clippy::too_many_arguments)]
 fn process_distributables(
     tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
-    token_extensions: &ByChainTypeAndId<HashMap<Address, LpTokenExtension>>,
+    token_details: &ByChainTypeAndId<HashMap<Address, LpTokenDetails>>,
     chain_type: ChainType,
     chain_id: i32,
     updated_at: Option<NaiveDateTime>,
@@ -910,7 +924,13 @@ fn process_distributables(
             let mut assets = vec![];
             for reward in &rewards.assets {
                 assets.push(ProcessedReward {
-                    asset: resolve_token_with_address(tokens, token_extensions, chain_type, chain_id, reward.asset)?,
+                    asset: resolve_token_with_address(
+                        tokens,
+                        token_details,
+                        chain_type,
+                        chain_id,
+                        reward.asset,
+                    )?,
                     amount: reward.amount.into(),
                     usd_price: reward.usd_price,
                     remaining: reward.remaining.into(),
@@ -958,7 +978,7 @@ fn process_distributables(
 
 fn resolve_token_with_address(
     tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
-    token_extensions: &ByChainTypeAndId<HashMap<Address, LpTokenExtension>>,
+    token_details: &ByChainTypeAndId<HashMap<Address, LpTokenDetails>>,
     chain_type: ChainType,
     chain_id: i32,
     address: Address,
@@ -971,14 +991,14 @@ fn resolve_token_with_address(
     ).with_context(|| format!(
         "Could not find resolved token with address {address} in chain with type {chain_type} and id {chain_id}",
     ))?;
-    let extension = get_nested!(token_extensions, chain_type, chain_id, address)
+    let details = get_nested!(token_details, chain_type, chain_id, address)
         .cloned()
-        .map(|lp| ApiTokenExtension::Lp(ApiLpTokenExtension::from_resolver(lp)));
+        .map(|lp| ApiTokenDetails::Lp(ApiLpTokenDetails::from_resolver(lp)));
     Ok(ApiTokenWithAddress {
         address: ChainScopedAddress::new(chain_type, address),
         decimals: resolved.decimals,
         symbol: resolved.symbol.clone(),
         name: resolved.name.clone(),
-        extension,
+        details,
     })
 }
