@@ -66,6 +66,8 @@ pub async fn start() {
         Duration::from_secs(config.caching.token_total_supply_cache_ttl);
     let tokens_cache_ttl = Duration::from_secs(config.caching.tokens_cache_ttl);
     let non_lp_negative_cache_ttl = Duration::from_secs(config.caching.non_lp_negative_cache_ttl);
+    let token_protocols_cache_ttl =
+        Duration::from_secs(config.caching.token_protocols_cache_ttl);
     let odyssey_strategy_assets_cache_ttl =
         Duration::from_secs(config.caching.odyssey_strategy_assets_cache_ttl);
     let erc4626_vaults_cache_ttl = Duration::from_secs(config.caching.erc4626_vaults_cache_ttl);
@@ -274,6 +276,7 @@ pub async fn start() {
                 token_total_supply_cache_ttl,
                 tokens_cache_ttl,
                 non_lp_negative_cache_ttl,
+                token_protocols_cache_ttl,
                 chain_config.dex_aliases,
             );
 

@@ -44,6 +44,7 @@ pub struct CachingConfig {
     pub token_total_supply_cache_ttl: u64,
     pub tokens_cache_ttl: u64,
     pub non_lp_negative_cache_ttl: u64,
+    pub token_protocols_cache_ttl: u64,
     pub odyssey_strategy_assets_cache_ttl: u64,
     pub erc4626_vaults_cache_ttl: u64,
     pub fungible_asset_support_cache_ttl: u64,

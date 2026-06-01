@@ -3,7 +3,7 @@ use metrom_commons::types::{
     chain_scoped_address::ChainScopedAddress, chain_type::ChainType, serde::SerdeU256,
 };
 use metrom_resolver_client::{
-    AmmPool, Erc4626Vault, LpTokenDetails, TokenDetails, TokenWithAddress,
+    AmmPool, Erc4626Vault, LpTokenDetails, ProtocolTokenDetails, TokenDetails, TokenWithAddress,
 };
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -35,12 +35,14 @@ impl ApiTokenWithAddress {
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum ApiTokenDetails {
     Lp(ApiLpTokenDetails),
+    Protocol(ApiProtocolTokenDetails),
 }
 
 impl ApiTokenDetails {
     pub fn from_resolver(details: TokenDetails) -> Self {
         match details {
             TokenDetails::Lp(lp) => Self::Lp(ApiLpTokenDetails::from_resolver(lp)),
+            TokenDetails::Protocol(p) => Self::Protocol(ApiProtocolTokenDetails::from_resolver(p)),
         }
     }
 }
@@ -60,6 +62,18 @@ impl ApiLpTokenDetails {
             base_token_symbol: details.base_token_symbol,
             quote_token_symbol: details.quote_token_symbol,
         }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiProtocolTokenDetails {
+    pub slug: String,
+}
+
+impl ApiProtocolTokenDetails {
+    pub fn from_resolver(details: ProtocolTokenDetails) -> Self {
+        Self { slug: details.slug }
     }
 }
 

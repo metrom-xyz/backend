@@ -12,7 +12,8 @@ use metrom_commons::{
     utils::humanize_u256,
 };
 use metrom_resolver_commons::{
-    LpTokenDetails, PricedToken, PricedTokenWithTotalSupply, Token, TokenDetails,
+    LpTokenDetails, PricedToken, PricedTokenWithTotalSupply, ProtocolTokenDetails, Token,
+    TokenDetails,
 };
 use moka::future::Cache;
 use reqwest_middleware::reqwest::StatusCode;
@@ -29,10 +30,12 @@ pub struct TokensResolver {
     total_supply_cache: Cache<Address, U256>,
     tokens_cache: Cache<Address, Token>,
     non_lp_negative_cache: Cache<Address, ()>,
+    token_protocols_cache: Cache<Address, Option<String>>,
     dex_aliases: HashMap<String, String>,
 }
 
 impl TokensResolver {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         chain_type: ChainType,
         chain_id: i32,
@@ -40,6 +43,7 @@ impl TokensResolver {
         total_supply_cache_ttl: Duration,
         tokens_cache_ttl: Duration,
         non_lp_negative_cache_ttl: Duration,
+        token_protocols_cache_ttl: Duration,
         dex_aliases: HashMap<String, String>,
     ) -> Self {
         Self {
@@ -52,6 +56,9 @@ impl TokensResolver {
             tokens_cache: Cache::builder().time_to_live(tokens_cache_ttl).build(),
             non_lp_negative_cache: Cache::builder()
                 .time_to_live(non_lp_negative_cache_ttl)
+                .build(),
+            token_protocols_cache: Cache::builder()
+                .time_to_live(token_protocols_cache_ttl)
                 .build(),
             dex_aliases,
         }
@@ -161,9 +168,10 @@ impl TokensResolver {
             .resolve(addresses.clone(), self, chain_adapter_client)
             .await?;
 
-        let mut details = self
-            .resolve_lp_token_details(addresses, prices_resolver)
-            .await;
+        let (mut lp_details, mut protocol_details) = futures::join!(
+            self.resolve_lp_token_details(addresses.clone(), prices_resolver),
+            self.resolve_protocol_details(addresses),
+        );
 
         for (address, usd_price) in resolved_prices {
             let token_metadata = resolved_unpriced.remove(&address).ok_or_else(|| ApiError {
@@ -182,7 +190,10 @@ impl TokensResolver {
                     symbol: token_metadata.symbol,
                     name: token_metadata.name,
                     usd_price,
-                    details: details.remove(&address).map(TokenDetails::Lp),
+                    details: merge_details(
+                        lp_details.remove(&address),
+                        protocol_details.remove(&address),
+                    ),
                 },
             );
         }
@@ -211,9 +222,10 @@ impl TokensResolver {
             prices_resolver.resolve(addresses.clone(), self, chain_adapter_client,),
         )?;
 
-        let mut details = self
-            .resolve_lp_token_details(addresses.clone(), prices_resolver)
-            .await;
+        let (mut lp_details, mut protocol_details) = futures::join!(
+            self.resolve_lp_token_details(addresses.clone(), prices_resolver),
+            self.resolve_protocol_details(addresses.clone()),
+        );
 
         for address in addresses {
             let total_supply = match total_supplies.get(&address).copied() {
@@ -259,7 +271,10 @@ impl TokensResolver {
                     token_metadata.name,
                     usd_price,
                     total_supply,
-                    details.remove(&address).map(TokenDetails::Lp),
+                    merge_details(
+                        lp_details.remove(&address),
+                        protocol_details.remove(&address),
+                    ),
                 )?,
             );
         }
@@ -405,5 +420,71 @@ impl TokensResolver {
         }
 
         out
+    }
+
+    pub async fn resolve_protocol_details(
+        &self,
+        addresses: HashSet<Address>,
+    ) -> HashMap<Address, String> {
+        if addresses.is_empty() {
+            return HashMap::new();
+        }
+
+        let mut out = HashMap::new();
+        let mut to_probe = HashSet::new();
+        for address in addresses {
+            match self.token_protocols_cache.get(&address).await {
+                Some(Some(slug)) => {
+                    out.insert(address, slug);
+                }
+                Some(None) => {}
+                None => {
+                    to_probe.insert(address);
+                }
+            }
+        }
+
+        if to_probe.is_empty() {
+            return out;
+        }
+
+        let rows = match self
+            .db
+            .read_token_protocols(self.chain_type, self.chain_id, &to_probe)
+            .await
+        {
+            Ok(rows) => rows,
+            Err(err) => {
+                tracing::warn!(
+                    chain_type = %self.chain_type,
+                    chain_id = self.chain_id,
+                    "Could not read token protocols, skipping protocol details enrichment: {err:?}",
+                );
+                return out;
+            }
+        };
+
+        for address in to_probe {
+            let cached_value = rows.get(&address).cloned();
+            self.token_protocols_cache
+                .insert(address, cached_value.clone())
+                .await;
+            if let Some(slug) = cached_value {
+                out.insert(address, slug);
+            }
+        }
+
+        out
+    }
+}
+
+fn merge_details(
+    lp: Option<LpTokenDetails>,
+    protocol_slug: Option<String>,
+) -> Option<TokenDetails> {
+    if let Some(lp) = lp {
+        Some(TokenDetails::Lp(lp))
+    } else {
+        protocol_slug.map(|slug| TokenDetails::Protocol(ProtocolTokenDetails { slug }))
     }
 }

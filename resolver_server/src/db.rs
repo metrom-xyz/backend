@@ -1,6 +1,7 @@
 pub mod amm_pool_lp_tokens;
 pub mod contract_addresses;
 pub mod pools;
+pub mod token_protocols;
 
 use metrom_commons::db::DbConnectError;
 pub struct Db(deadpool_postgres::Pool);

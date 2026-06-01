@@ -38,19 +38,28 @@ pub struct TokenWithAddress {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub enum TokenDetails {
     Lp(LpTokenDetails),
+    Protocol(ProtocolTokenDetails),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct LpTokenDetails {
-    /// Metrom-internal dex slug (e.g. `uniswap-v2`), resolved
-    /// from the upstream provider's id via per-chain config.
+    /// Metrom-internal dex slug (e.g. `uniswap-v2`).
     pub dex: String,
     /// On-chain symbol of the pool's base token.
     pub base_token_symbol: String,
     /// On-chain symbol of the pool's quote token.
     pub quote_token_symbol: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ProtocolTokenDetails {
+    /// Manually-curated protocol slug for the token (e.g. `uniswap`
+    /// for UNI).
+    pub slug: String,
 }
 
 #[derive(Serialize, Deserialize, Copy, Clone, Debug, PartialEq, Eq)]

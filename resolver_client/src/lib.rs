@@ -26,7 +26,7 @@ pub use metrom_resolver_commons::{
     ActivitiesPayload, Activity, ActivityClaimReward, ActivityTransaction, ActivityTransactionId,
     AddressClassification, AmmPool, AprData, CampaignAprDataSelector, DataHash, Erc4626Vault,
     GmxV1Collateral, LiquityV2Collateral, LpTokenDetails, PricedToken, PricedTokenWithTotalSupply,
-    Tick, TickRange, Token, TokenDetails, TokenWithAddress, WhitelistedToken,
+    ProtocolTokenDetails, Tick, TickRange, Token, TokenDetails, TokenWithAddress, WhitelistedToken,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
