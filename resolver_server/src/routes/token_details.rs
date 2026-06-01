@@ -9,7 +9,7 @@ use metrom_commons::{
     http::ApiError,
     types::{ByChainTypeAndId, address::Address},
 };
-use metrom_resolver_commons::LpTokenDetails;
+use metrom_resolver_commons::TokenDetails;
 use reqwest_middleware::reqwest::StatusCode;
 
 use crate::types::CallContext;
@@ -17,7 +17,7 @@ use crate::types::CallContext;
 pub async fn resolve(
     State(call_context): State<Arc<CallContext>>,
     Json(body): Json<ByChainTypeAndId<Vec<Address>>>,
-) -> Result<Json<ByChainTypeAndId<HashMap<Address, LpTokenDetails>>>, ApiError> {
+) -> Result<Json<ByChainTypeAndId<HashMap<Address, TokenDetails>>>, ApiError> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, addresses) in chains {
@@ -35,14 +35,14 @@ pub async fn resolve(
                 let details = chain_call_context
                     .resolvers
                     .tokens
-                    .resolve_lp_token_details(addresses, prices_resolver)
+                    .resolve_token_details(addresses, prices_resolver)
                     .await;
                 (chain_type, chain_id, details)
             });
         }
     }
 
-    let mut out: ByChainTypeAndId<HashMap<Address, LpTokenDetails>> = HashMap::new();
+    let mut out: ByChainTypeAndId<HashMap<Address, TokenDetails>> = HashMap::new();
     while let Some((chain_type, chain_id, details)) = futures.next().await {
         out.entry(chain_type).or_default().insert(chain_id, details);
     }

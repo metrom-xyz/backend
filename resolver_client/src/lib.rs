@@ -176,7 +176,7 @@ impl ResolverClient {
     pub async fn resolve_token_details(
         &self,
         token_addresses: ByChainTypeAndId<HashSet<Address>>,
-    ) -> Result<ByChainTypeAndId<HashMap<Address, LpTokenDetails>>, ResolveError> {
+    ) -> Result<ByChainTypeAndId<HashMap<Address, TokenDetails>>, ResolveError> {
         self.resolve_multiple("token-details", token_addresses, None::<()>)
             .await
     }

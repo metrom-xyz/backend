@@ -23,7 +23,7 @@ use metrom_commons::{
         chain_type::ChainType, serde::SerdeU256,
     },
 };
-use metrom_resolver_client::{AmmPool, Erc4626Vault, LpTokenDetails, Token};
+use metrom_resolver_client::{AmmPool, Erc4626Vault, Token, TokenDetails};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
@@ -37,7 +37,7 @@ use crate::{
     types::{
         call_context::CallContext,
         utoipa::{
-            AmmPoolWithId, ApiAmmPool, ApiErc4626Vault, ApiLpTokenDetails, ApiTokenDetails,
+            AmmPoolWithId, ApiAmmPool, ApiErc4626Vault, ApiTokenDetails,
             ApiTokenWithAddress,
         },
     },
@@ -689,7 +689,7 @@ fn process_target(
     chain_id: i32,
     target: ExtendedCampaignTarget,
     tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
-    token_details: &ByChainTypeAndId<HashMap<Address, LpTokenDetails>>,
+    token_details: &ByChainTypeAndId<HashMap<Address, TokenDetails>>,
     amm_pools: &ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>,
     erc4626_vaults: &ByChainTypeAndId<HashMap<String, HashMap<Address, Erc4626Vault>>>,
 ) -> anyhow::Result<ProcessedCampaignTarget> {
@@ -909,7 +909,7 @@ fn process_target(
 #[allow(clippy::too_many_arguments)]
 fn process_distributables(
     tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
-    token_details: &ByChainTypeAndId<HashMap<Address, LpTokenDetails>>,
+    token_details: &ByChainTypeAndId<HashMap<Address, TokenDetails>>,
     chain_type: ChainType,
     chain_id: i32,
     updated_at: Option<NaiveDateTime>,
@@ -978,7 +978,7 @@ fn process_distributables(
 
 fn resolve_token_with_address(
     tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
-    token_details: &ByChainTypeAndId<HashMap<Address, LpTokenDetails>>,
+    token_details: &ByChainTypeAndId<HashMap<Address, TokenDetails>>,
     chain_type: ChainType,
     chain_id: i32,
     address: Address,
@@ -993,7 +993,7 @@ fn resolve_token_with_address(
     ))?;
     let details = get_nested!(token_details, chain_type, chain_id, address)
         .cloned()
-        .map(|lp| ApiTokenDetails::Lp(ApiLpTokenDetails::from_resolver(lp)));
+        .map(ApiTokenDetails::from_resolver);
     Ok(ApiTokenWithAddress {
         address: ChainScopedAddress::new(chain_type, address),
         decimals: resolved.decimals,

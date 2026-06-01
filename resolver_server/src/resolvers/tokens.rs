@@ -422,6 +422,31 @@ impl TokensResolver {
         out
     }
 
+    pub async fn resolve_token_details(
+        &self,
+        addresses: HashSet<Address>,
+        prices_resolver: &PricesResolver,
+    ) -> HashMap<Address, TokenDetails> {
+        if addresses.is_empty() {
+            return HashMap::new();
+        }
+
+        let (mut lp_details, mut protocol_details) = futures::join!(
+            self.resolve_lp_token_details(addresses.clone(), prices_resolver),
+            self.resolve_protocol_details(addresses.clone()),
+        );
+
+        let mut out = HashMap::with_capacity(addresses.len());
+        for address in addresses {
+            if let Some(details) =
+                merge_details(lp_details.remove(&address), protocol_details.remove(&address))
+            {
+                out.insert(address, details);
+            }
+        }
+        out
+    }
+
     pub async fn resolve_protocol_details(
         &self,
         addresses: HashSet<Address>,

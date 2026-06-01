@@ -540,6 +540,8 @@ mod test {
             Duration::from_secs(0),
             Duration::from_secs(0),
             Duration::from_secs(0),
+            Duration::from_secs(0),
+            HashMap::new(),
         );
         let chain_adapter_client =
             ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
@@ -642,6 +644,8 @@ mod test {
             Duration::from_secs(0),
             Duration::from_secs(0),
             Duration::from_secs(0),
+            Duration::from_secs(0),
+            HashMap::new(),
         );
         let chain_adapter_client =
             ChainAdapterClient::new(1, mock_server_uri, Duration::from_secs(1)).unwrap();
@@ -728,6 +732,8 @@ mod test {
             Duration::from_secs(0),
             Duration::from_secs(0),
             Duration::from_secs(0),
+            Duration::from_secs(0),
+            HashMap::new(),
         );
         let cac = ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
         let resolver = PricesResolver::new(
@@ -974,6 +980,8 @@ mod test {
             Duration::from_secs(0),
             Duration::from_secs(0),
             Duration::from_secs(0),
+            Duration::from_secs(0),
+            HashMap::new(),
         );
         let cac = ChainAdapterClient::new(1, mock_server.uri(), Duration::from_secs(1)).unwrap();
         let resolver = PricesResolver::new(
