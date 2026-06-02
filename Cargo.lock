@@ -6450,7 +6450,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-aptos-goblin-indexer"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "alloy",
  "anyhow",
@@ -6547,7 +6547,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-aptos-thala-indexer"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "alloy",
  "anyhow",
