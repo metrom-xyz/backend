@@ -817,13 +817,13 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
 }
 
 pub fn sorted_metronome_item_campaigns_from_rows(
+    chain_type: ChainType,
     rows: Vec<Row>,
 ) -> anyhow::Result<Vec<ItemCampaign>> {
     let now = Utc::now().naive_utc();
     let mut campaigns: Vec<ItemCampaign> = vec![];
 
     for row in rows {
-        let chain_type: ChainType = row.try_get("chain_type")?;
         let id: B256 = row.try_get("id")?;
         let id = ChainScopedB256::new(chain_type, id).encode();
         let to: NaiveDateTime = row.try_get("to")?;
