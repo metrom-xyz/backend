@@ -32,6 +32,11 @@ async fn main() -> Result<()> {
 
     let mut tasks = JoinSet::new();
 
+    if config.indexers.is_empty() {
+        tracing::warn!("No indexer chain configs provided, idling");
+        std::future::pending::<()>().await;
+    }
+
     for (chain_id, indexer_config) in config.indexers.into_iter() {
         let chain_adapter_client = ChainAdapterClient::new(
             chain_id,
