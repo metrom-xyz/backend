@@ -7,7 +7,10 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
     task::{Context as TaskContext, Poll},
+    time::Duration,
 };
+
+const RPC_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 
 use alloy::{
     providers::{
@@ -142,7 +145,10 @@ impl RotatingHttp {
         if urls.is_empty() {
             return Err(anyhow!("At least one RPC URL is required"));
         }
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder()
+            .timeout(RPC_HTTP_TIMEOUT)
+            .build()
+            .map_err(|err| anyhow!("Could not build HTTP client for RPC transport: {err}"))?;
         let transports = urls
             .into_iter()
             .map(|url| Http::with_client(client.clone(), url))
@@ -235,7 +241,7 @@ pub fn get_chain_http_provider(
 
     let client = RpcClient::builder()
         .layer(RetryBackoffLayer::new_with_policy(
-            5,
+            3,
             500,
             u64::MAX,
             ExtendedRetryPolicy::default(),
