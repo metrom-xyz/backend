@@ -6405,11 +6405,12 @@ dependencies = [
 
 [[package]]
 name = "metrom-api"
-version = "3.0.2"
+version = "3.0.3"
 dependencies = [
  "alloy",
  "anyhow",
  "axum 0.8.9",
+ "bs58",
  "chrono",
  "cynic",
  "deadpool-postgres",
@@ -6636,7 +6637,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-data-sources"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "alloy",
  "anyhow",
@@ -6886,9 +6887,10 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-commons"
-version = "0.2.47"
+version = "0.2.48"
 dependencies = [
  "alloy",
+ "bs58",
  "chrono",
  "metrom-chain-adapter-commons",
  "metrom-commons",
@@ -6900,7 +6902,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-server"
-version = "2.97.4"
+version = "2.97.5"
 dependencies = [
  "alloy",
  "anyhow",

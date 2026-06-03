@@ -1,6 +1,6 @@
 [package]
 name = "metrom-api"
-version = "3.0.2"
+version = "3.0.3"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -8,6 +8,7 @@ rust-version.workspace = true
 alloy = { workspace = true, features = ["postgres", "serde"] }
 anyhow.workspace = true
 axum.workspace = true
+bs58 = "0.5.1"
 chrono = { workspace = true, features = ["serde"] }
 cynic.workspace = true
 deadpool-postgres.workspace = true

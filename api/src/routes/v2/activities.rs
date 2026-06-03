@@ -3,7 +3,7 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::B256;
+use alloy::primitives::{B256, B512};
 use axum::{
     Json,
     extract::{Path, Query as AxumQuery, State},
@@ -21,7 +21,7 @@ use metrom_resolver_client::{
     ActivitiesPayload as ResolvedActivitiesPayload, ActivityTransactionId, Token,
 };
 use reqwest_middleware::reqwest::StatusCode;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{constants::ACTIVITIES_MAX_TIME_RANGE_SECONDS, types::call_context::CallContext};
@@ -39,8 +39,13 @@ pub struct Query {
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum TransactionId {
-    Hash(B256),
+    B256(B256),
+    B512(#[serde(serialize_with = "serialize_b512_base58")] B512),
     Numeric(SerdeU256),
+}
+
+fn serialize_b512_base58<S: Serializer>(value: &B512, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(&bs58::encode(value.as_slice()).into_string())
 }
 
 #[derive(Serialize, ToSchema)]
@@ -224,7 +229,8 @@ pub async fn get_activities(
         activities.push(Activity {
             transaction: Transaction {
                 id: match raw_activity.transaction.id {
-                    ActivityTransactionId::Hash(value) => TransactionId::Hash(value),
+                    ActivityTransactionId::B256(value) => TransactionId::B256(value),
+                    ActivityTransactionId::B512(value) => TransactionId::B512(value),
                     ActivityTransactionId::Numeric(value) => TransactionId::Numeric(value.into()),
                 },
                 timestamp: raw_activity.transaction.timestamp.and_utc().timestamp() as i32,

@@ -1,6 +1,6 @@
 [package]
 name = "metrom-resolver-commons"
-version = "0.2.47"
+version = "0.2.48"
 edition.workspace = true
 rust-version.workspace = true
 description = "A collection of common utilities for the Metrom resolver service."
@@ -11,6 +11,7 @@ utoipa = ["dep:utoipa", "metrom-chain-adapter-commons/utoipa"]
 
 [dependencies]
 alloy = { workspace = true, features = ["std"] }
+bs58 = "0.5.1"
 metrom-commons = { path = "../commons", version = "1.41.1" }
 metrom-chain-adapter-commons = { path = "../chain_adapter_commons", version = "1.0.3" }
 serde = { workspace = true, features = ["derive"] }

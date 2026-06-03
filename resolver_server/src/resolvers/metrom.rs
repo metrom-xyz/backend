@@ -22,7 +22,8 @@ fn activity_from_ds(a: ds::Activity) -> Activity {
         id: a.id,
         transaction: ActivityTransaction {
             id: match a.transaction.id {
-                ds::ActivityTransactionId::Hash(value) => ActivityTransactionId::Hash(value),
+                ds::ActivityTransactionId::B256(value) => ActivityTransactionId::B256(value),
+                ds::ActivityTransactionId::B512(value) => ActivityTransactionId::B512(value),
                 ds::ActivityTransactionId::Numeric(value) => ActivityTransactionId::Numeric(value),
             },
             timestamp: a.transaction.timestamp,

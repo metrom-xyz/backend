@@ -609,7 +609,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     u256_to_naive_date_time(event.transaction.timestamp.0)?;
 
                 let transaction = ActivityTransaction {
-                    id: ActivityTransactionId::Hash(event.transaction.id.0),
+                    id: ActivityTransactionId::B256(event.transaction.id.0),
                     timestamp,
                 };
 
@@ -629,7 +629,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     u256_to_naive_date_time(event.transaction.timestamp.0)?;
 
                 let transaction = ActivityTransaction {
-                    id: ActivityTransactionId::Hash(event.transaction.id.0),
+                    id: ActivityTransactionId::B256(event.transaction.id.0),
                     timestamp,
                 };
 
@@ -645,7 +645,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     u256_to_naive_date_time(event.transaction.timestamp.0)?;
 
                 let transaction = ActivityTransaction {
-                    id: ActivityTransactionId::Hash(event.transaction.id.0),
+                    id: ActivityTransactionId::B256(event.transaction.id.0),
                     timestamp,
                 };
 

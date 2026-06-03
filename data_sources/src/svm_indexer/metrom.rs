@@ -291,7 +291,7 @@ impl MetromDataSource for MetromSvmIndexerClient {
             activities.push(Activity {
                 id: id.into(),
                 transaction: ActivityTransaction {
-                    id: ActivityTransactionId::Hash(row.try_get("transaction_hash")?),
+                    id: ActivityTransactionId::B512(row.try_get("transaction_hash")?),
                     timestamp: row.try_get("transaction_timestamp")?,
                 },
                 payload: ActivitiesPayload::CreateCampaign(row.try_get("campaign_id")?),
@@ -335,7 +335,7 @@ impl MetromDataSource for MetromSvmIndexerClient {
             activities.push(Activity {
                 id: id.into(),
                 transaction: ActivityTransaction {
-                    id: ActivityTransactionId::Hash(row.try_get("transaction_hash")?),
+                    id: ActivityTransactionId::B512(row.try_get("transaction_hash")?),
                     timestamp: row.try_get("transaction_timestamp")?,
                 },
                 payload: ActivitiesPayload::CreateCampaign(row.try_get("campaign_id")?),
@@ -381,7 +381,7 @@ impl MetromDataSource for MetromSvmIndexerClient {
             activities.push(Activity {
                 id: id.into(),
                 transaction: ActivityTransaction {
-                    id: ActivityTransactionId::Hash(row.try_get("transaction_hash")?),
+                    id: ActivityTransactionId::B512(row.try_get("transaction_hash")?),
                     timestamp: row.try_get("transaction_timestamp")?,
                 },
                 payload: ActivitiesPayload::ClaimReward(ClaimReward {

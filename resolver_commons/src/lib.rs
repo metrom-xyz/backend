@@ -1,6 +1,6 @@
 use std::{collections::HashMap, fmt};
 
-use alloy::primitives::{B256, I256, U256};
+use alloy::primitives::{B256, B512, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
     address::Address, amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType,
@@ -383,8 +383,26 @@ pub struct WhitelistedToken {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum ActivityTransactionId {
-    Hash(B256),
+    B256(B256),
+    B512(#[serde(with = "base58_b512")] B512),
     Numeric(U256),
+}
+
+mod base58_b512 {
+    use alloy::primitives::B512;
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(value: &B512, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&bs58::encode(value.as_slice()).into_string())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<B512, D::Error> {
+        let encoded = String::deserialize(deserializer)?;
+        let bytes = bs58::decode(&encoded)
+            .into_vec()
+            .map_err(Error::custom)?;
+        B512::try_from(bytes.as_slice()).map_err(Error::custom)
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

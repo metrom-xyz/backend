@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use alloy::primitives::{B256, Bytes, U256};
+use alloy::primitives::{B256, B512, Bytes, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
     BlockNumberAndTimestamp, address::Address, distributable::Distributable,
@@ -28,7 +28,8 @@ pub struct WhitelistedToken {
 
 #[derive(Debug)]
 pub enum ActivityTransactionId {
-    Hash(B256),
+    B256(B256),
+    B512(B512),
     Numeric(U256),
 }
 
