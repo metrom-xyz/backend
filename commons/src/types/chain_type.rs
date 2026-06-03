@@ -13,6 +13,7 @@ pub enum ChainType {
     Evm,
     Aptos,
     Svm,
+    Sui,
 }
 
 impl ChainType {
@@ -21,6 +22,7 @@ impl ChainType {
             ChainType::Evm => Address::ZERO_B160,
             ChainType::Aptos => Address::ZERO_B256,
             ChainType::Svm => Address::ZERO_B256,
+            ChainType::Sui => Address::ZERO_B256,
         }
     }
 }
@@ -39,6 +41,7 @@ impl FromStr for ChainType {
             "evm" => Ok(Self::Evm),
             "aptos" => Ok(Self::Aptos),
             "svm" => Ok(Self::Svm),
+            "sui" => Ok(Self::Sui),
             _ => Err(ChainTypeFromStringError::Invalid(value.to_string())),
         }
     }
@@ -50,6 +53,7 @@ impl Display for ChainType {
             ChainType::Evm => write!(f, "evm"),
             ChainType::Aptos => write!(f, "aptos"),
             ChainType::Svm => write!(f, "svm"),
+            ChainType::Sui => write!(f, "sui"),
         }
     }
 }

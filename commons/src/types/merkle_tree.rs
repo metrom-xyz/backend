@@ -132,7 +132,7 @@ fn encode_reward_assignment(
 ) -> Result<Vec<u8>, Box<dyn std::error::Error + Sync + Send>> {
     match target_chain_type {
         ChainType::Evm => abi_encode_reward_assignment(reward_assignment),
-        ChainType::Aptos => bcs_encode_reward_assignment(reward_assignment),
+        ChainType::Aptos | ChainType::Sui => bcs_encode_reward_assignment(reward_assignment),
         ChainType::Svm => svm_encode_reward_assignment(reward_assignment),
     }
 }

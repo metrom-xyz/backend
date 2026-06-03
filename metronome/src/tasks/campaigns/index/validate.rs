@@ -1,6 +1,7 @@
 mod aptos;
 mod commons;
 mod evm;
+mod sui;
 mod svm;
 
 use std::sync::Arc;
@@ -90,6 +91,16 @@ pub async fn validate(
                 .await,
             ChainType::Svm =>
                 svm::extract_target(
+                    data_sources_registry.clone(),
+                    resolver_client.clone(),
+                    chain_id,
+                    specification.as_ref(),
+                    &indexed_campaign.data,
+                    kind
+                )
+                .await,
+            ChainType::Sui =>
+                sui::extract_target(
                     data_sources_registry.clone(),
                     resolver_client.clone(),
                     chain_id,

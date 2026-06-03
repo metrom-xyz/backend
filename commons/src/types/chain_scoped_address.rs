@@ -23,7 +23,9 @@ impl ChainScopedAddress {
     pub fn encode(&self) -> String {
         match self.chain_type {
             ChainType::Svm => bs58::encode(self.address.as_slice()).into_string(),
-            ChainType::Evm | ChainType::Aptos => self.address.encode_hex_with_prefix(),
+            ChainType::Evm | ChainType::Aptos | ChainType::Sui => {
+                self.address.encode_hex_with_prefix()
+            }
         }
     }
 }

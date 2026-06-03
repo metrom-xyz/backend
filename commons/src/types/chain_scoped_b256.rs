@@ -32,7 +32,9 @@ impl ChainScopedB256 {
     pub fn encode(&self) -> String {
         match self.chain_type {
             ChainType::Svm => bs58::encode(self.value.as_slice()).into_string(),
-            ChainType::Evm | ChainType::Aptos => self.value.encode_hex_with_prefix(),
+            ChainType::Evm | ChainType::Aptos | ChainType::Sui => {
+                self.value.encode_hex_with_prefix()
+            }
         }
     }
 
@@ -47,7 +49,7 @@ impl ChainScopedB256 {
                 }
                 Ok(B256::from_slice(&bytes))
             }
-            ChainType::Evm | ChainType::Aptos => raw
+            ChainType::Evm | ChainType::Aptos | ChainType::Sui => raw
                 .parse::<B256>()
                 .map_err(ChainScopedB256DecodeError::Hex),
         }
