@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use alloy::primitives::U256;
@@ -213,18 +213,80 @@ impl TokensResolver {
             return Ok(resolved);
         }
 
+        let chain_type = self.chain_type;
+        let chain_id = self.chain_id;
+        let count = addresses.len();
+
+        tracing::info!(%chain_type, chain_id, count, "resolve_priced_with_usd_total_supply: start");
+
+        let step = Instant::now();
         let mut resolved_unpriced = self
             .resolve_unpriced(addresses.clone(), chain_adapter_client)
             .await?;
+        tracing::info!(
+            %chain_type, chain_id, count,
+            elapsed_ms = step.elapsed().as_millis() as u64,
+            "resolve_priced_with_usd_total_supply: resolve_unpriced done"
+        );
 
-        let (total_supplies, resolved_prices) = futures::try_join!(
-            self.resolve_total_supplies(addresses.clone(), chain_adapter_client),
-            prices_resolver.resolve(addresses.clone(), self, chain_adapter_client,),
-        )?;
+        let step = Instant::now();
+        let total_supplies_fut = async {
+            let s = Instant::now();
+            tracing::info!(%chain_type, chain_id, count, "resolve_priced_with_usd_total_supply: resolve_total_supplies start");
+            let r = self.resolve_total_supplies(addresses.clone(), chain_adapter_client).await;
+            tracing::info!(
+                %chain_type, chain_id, count, ok = r.is_ok(),
+                elapsed_ms = s.elapsed().as_millis() as u64,
+                "resolve_priced_with_usd_total_supply: resolve_total_supplies done"
+            );
+            r
+        };
+        let prices_fut = async {
+            let s = Instant::now();
+            tracing::info!(%chain_type, chain_id, count, "resolve_priced_with_usd_total_supply: prices_resolver.resolve start");
+            let r = prices_resolver.resolve(addresses.clone(), self, chain_adapter_client).await;
+            tracing::info!(
+                %chain_type, chain_id, count, ok = r.is_ok(),
+                elapsed_ms = s.elapsed().as_millis() as u64,
+                "resolve_priced_with_usd_total_supply: prices_resolver.resolve done"
+            );
+            r
+        };
+        let (total_supplies, resolved_prices) = futures::try_join!(total_supplies_fut, prices_fut)?;
+        tracing::info!(
+            %chain_type, chain_id, count,
+            elapsed_ms = step.elapsed().as_millis() as u64,
+            "resolve_priced_with_usd_total_supply: try_join done"
+        );
 
-        let (mut lp_details, mut protocol_details) = futures::join!(
-            self.resolve_lp_token_details(addresses.clone(), prices_resolver),
-            self.resolve_protocol_details(addresses.clone()),
+        let step = Instant::now();
+        let lp_details_fut = async {
+            let s = Instant::now();
+            tracing::info!(%chain_type, chain_id, count, "resolve_priced_with_usd_total_supply: resolve_lp_token_details start");
+            let r = self.resolve_lp_token_details(addresses.clone(), prices_resolver).await;
+            tracing::info!(
+                %chain_type, chain_id, count,
+                elapsed_ms = s.elapsed().as_millis() as u64,
+                "resolve_priced_with_usd_total_supply: resolve_lp_token_details done"
+            );
+            r
+        };
+        let protocol_details_fut = async {
+            let s = Instant::now();
+            tracing::info!(%chain_type, chain_id, count, "resolve_priced_with_usd_total_supply: resolve_protocol_details start");
+            let r = self.resolve_protocol_details(addresses.clone()).await;
+            tracing::info!(
+                %chain_type, chain_id, count,
+                elapsed_ms = s.elapsed().as_millis() as u64,
+                "resolve_priced_with_usd_total_supply: resolve_protocol_details done"
+            );
+            r
+        };
+        let (mut lp_details, mut protocol_details) = futures::join!(lp_details_fut, protocol_details_fut);
+        tracing::info!(
+            %chain_type, chain_id, count,
+            elapsed_ms = step.elapsed().as_millis() as u64,
+            "resolve_priced_with_usd_total_supply: details join done"
         );
 
         for address in addresses {
