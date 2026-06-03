@@ -70,14 +70,14 @@ impl CovalentApiClient {
 
     fn token_holders_url(&self, asset: Address, block_number: i64, page_number: u32) -> String {
         format!(
-            "{}/v1/{}/tokens/{}/token_holders_v2/?block-height={}&no-snapshot=true&page-size=1000&page-number={}",
+            "{}/v1/{}/tokens/{}/token_holders_v2/?block-height={}&page-size=1000&page-number={}",
             self.url, self.chain_id, asset, block_number, page_number,
         )
     }
 
     fn support_probe_url(&self, asset: Address) -> String {
         format!(
-            "{}/v1/{}/tokens/{}/token_holders_v2/?block-height=latest&no-snapshot=true&page-number=0",
+            "{}/v1/{}/tokens/{}/token_holders_v2/?block-height=latest&page-number=0",
             self.url, self.chain_id, asset,
         )
     }
