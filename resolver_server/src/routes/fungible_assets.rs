@@ -1,4 +1,4 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, sync::Arc, time::Instant};
 
 use axum::{
     Json,
@@ -17,6 +17,8 @@ pub async fn resolve(
     State(call_context): State<Arc<CallContext>>,
     Path((chain_type, chain_id, address)): Path<(ChainType, i32, Address)>,
 ) -> Result<Json<PricedTokenWithTotalSupply>, ApiError> {
+    tracing::info!(%chain_type, chain_id, %address, "fungible_assets route: entered");
+
     let chain_call_context = call_context
         .by_chain_type_and_id(chain_type, chain_id)
         .map_err(|cause| ApiError {
@@ -37,6 +39,8 @@ pub async fn resolve(
             cause: None,
         })?;
 
+    tracing::info!(%chain_type, chain_id, %address, "fungible_assets route: is_asset_supported start");
+    let step = Instant::now();
     let supported = fungible_assets_resolver
         .is_asset_supported(address)
         .await
@@ -47,6 +51,11 @@ pub async fn resolve(
             ),
             cause: Some(cause),
         })?;
+    tracing::info!(
+        %chain_type, chain_id, %address, supported,
+        elapsed_ms = step.elapsed().as_millis() as u64,
+        "fungible_assets route: is_asset_supported done"
+    );
 
     if !supported {
         return Err(ApiError {
@@ -61,6 +70,8 @@ pub async fn resolve(
     let mut addresses = HashSet::new();
     addresses.insert(address);
 
+    tracing::info!(%chain_type, chain_id, %address, "fungible_assets route: resolve_priced_with_usd_total_supply start");
+    let step = Instant::now();
     let mut resolved = chain_call_context
         .resolvers
         .tokens
@@ -70,6 +81,11 @@ pub async fn resolve(
             &chain_call_context.resolvers.prices,
         )
         .await?;
+    tracing::info!(
+        %chain_type, chain_id, %address,
+        elapsed_ms = step.elapsed().as_millis() as u64,
+        "fungible_assets route: resolve_priced_with_usd_total_supply done"
+    );
 
     let resolved = resolved.remove(&address).ok_or_else(|| ApiError {
         status: StatusCode::NOT_FOUND,
