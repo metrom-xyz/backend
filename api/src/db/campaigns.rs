@@ -390,7 +390,7 @@ impl Db {
         id: String,
         aggregate: bool,
     ) -> anyhow::Result<Option<Campaign>> {
-        let id: B256 = match id.parse() {
+        let id = match ChainScopedB256::decode(chain_type, &id) {
             Ok(id) => id,
             Err(_) => return Ok(None),
         };
@@ -605,9 +605,9 @@ impl Db {
         chain_id: i32,
         id: String,
     ) -> anyhow::Result<Option<Campaign>> {
-        let id: i32 = id.parse().with_context(|| {
-            format!("Could not decode {id} to a points distributor campaign id")
-        })?;
+        let Ok(id) = id.parse::<i32>() else {
+            return Ok(None);
+        };
 
         let rows = self
             .points_distributor
