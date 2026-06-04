@@ -6405,7 +6405,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-api"
-version = "3.0.3"
+version = "3.0.4"
 dependencies = [
  "alloy",
  "anyhow",
@@ -6593,7 +6593,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-commons"
-version = "1.46.0"
+version = "1.47.0"
 dependencies = [
  "alloy",
  "anyhow",
@@ -6751,7 +6751,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-metrics-api"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "alloy",
  "anyhow",
@@ -6805,7 +6805,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-points-api"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "alloy",
  "anyhow",
@@ -6902,7 +6902,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-server"
-version = "2.97.5"
+version = "2.97.6"
 dependencies = [
  "alloy",
  "anyhow",
