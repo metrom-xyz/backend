@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    http::StatusCode,
+    http::{Request, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
@@ -8,11 +8,11 @@ use tower_http::{
     LatencyUnit,
     classify::{ServerErrorsAsFailures, SharedClassifier},
     trace::{
-        DefaultMakeSpan, DefaultOnBodyChunk, DefaultOnEos, DefaultOnFailure, DefaultOnRequest,
-        DefaultOnResponse, TraceLayer,
+        DefaultOnBodyChunk, DefaultOnEos, DefaultOnFailure, DefaultOnRequest, DefaultOnResponse,
+        TraceLayer,
     },
 };
-use tracing::Level;
+use tracing::{Level, Span};
 
 #[derive(Debug)]
 pub struct ApiError {
@@ -57,9 +57,11 @@ impl IntoResponse for ApiError {
     }
 }
 
-pub type RequestTraceLayer = TraceLayer<
+type MakeSpanFn<B> = fn(&Request<B>) -> Span;
+
+pub type RequestTraceLayer<B = axum::body::Body> = TraceLayer<
     SharedClassifier<ServerErrorsAsFailures>,
-    DefaultMakeSpan,
+    MakeSpanFn<B>,
     DefaultOnRequest,
     DefaultOnResponse,
     DefaultOnBodyChunk,
@@ -67,12 +69,33 @@ pub type RequestTraceLayer = TraceLayer<
     DefaultOnFailure,
 >;
 
-/// HTTP trace layer that emits an INFO log per request (method + path) and per
-/// response (status + latency), instead of the tower-http default which only
-/// surfaces failures at ERROR.
-pub fn trace_layer() -> RequestTraceLayer {
+fn make_request_span<B>(request: &Request<B>) -> Span {
+    let xff = request
+        .headers()
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let ua = request
+        .headers()
+        .get("user-agent")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    tracing::info_span!(
+        "request",
+        method = %request.method(),
+        uri = %request.uri(),
+        version = ?request.version(),
+        xff = %xff,
+        ua = %ua,
+    )
+}
+
+/// HTTP trace layer that emits an INFO log per request (method + path,
+/// `X-Forwarded-For`, `User-Agent`) and per response (status + latency),
+/// instead of the tower-http default which only surfaces failures at ERROR.
+pub fn trace_layer<B>() -> RequestTraceLayer<B> {
     TraceLayer::new_for_http()
-        .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
+        .make_span_with(make_request_span as MakeSpanFn<B>)
         .on_request(DefaultOnRequest::new().level(Level::INFO))
         .on_response(
             DefaultOnResponse::new()
