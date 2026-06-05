@@ -1,0 +1,8 @@
+chain_id: 2
+db:
+  connection_string: "postgresql://user:password@localhost:55433/sui-metrom-indexer"
+chain_adapter_url: "http://localhost:3000"
+metrom_package_id: "0x0000000000000000000000000000000000000000000000000000000000000000"
+remote_store_url: "https://checkpoints.testnet.sui.io"
+rpc_api_url: https://fullnode.testnet.sui.io
+start_checkpoint: 1

@@ -1,0 +1,6 @@
+{
+    "rust-analyzer.linkedProjects": [
+        "./Cargo.toml",
+        "./sui_metrom_indexer/Cargo.toml"
+    ]
+}

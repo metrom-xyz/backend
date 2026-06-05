@@ -1,0 +1,22 @@
+[package]
+name = "metrom-sui-indexer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94.1"
+
+[dependencies]
+anyhow = "1.0.102"
+async-trait = "0.1.89"
+chrono = "0.4.44"
+serde = { version = "1.0.228", features = ["derive"] }
+tokio = { version = "1.50.0", features = ["full"] }
+tracing = "0.1.44"
+url = "2.5.8"
+bcs = "0.1.6"
+metrom-commons = { path = "../commons" }
+metrom-chain-adapter-client = { path = "../chain_adapter_client" }
+
+sui-indexer-alt-framework = { git = "https://github.com/MystenLabs/sui", rev = "5445323ef25a8b4d66a8420230abcf8294db9665", features = ["cluster"] }
+diesel = { version = "2.3", features = ["postgres", "chrono"] }
+diesel-async = { version = "0.8", features = ["bb8", "postgres", "async-connection-wrapper"] }
+diesel_migrations = "2.3"
