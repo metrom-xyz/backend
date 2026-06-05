@@ -1,6 +1,6 @@
 chain_adapter_url: http://localhost:1000
 db:
-  connection_string: postgresql://postgres:@localhost:5432/example
+  connection_string: postgresql://user:password@localhost:55433/aptos-aave-v3-indexer
   pool_size: 1
 health_check_port: 8085
 indexers:

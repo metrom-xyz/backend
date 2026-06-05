@@ -1,5 +1,5 @@
 db:
-  connection_string: postgresql://user:password@localhost:5432/metrom
+  connection_string: postgresql://user:password@localhost:55433/metronome
   ca_certificate_path: /foo/bar
 api:
   host: 0.0.0.0

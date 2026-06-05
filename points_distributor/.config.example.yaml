@@ -1,5 +1,5 @@
 db:
-  connection_string: postgresql://user:password@localhost:5432/points-backend
+  connection_string: postgresql://user:password@localhost:55433/points-distributor
   # ca_certificate_path: /foo/bar
 update_schedule: "*/30 * * * * *"
 resolver_url: http://foo.bar

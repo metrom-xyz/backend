@@ -1,5 +1,5 @@
 db:
-  connection_string: postgresql://postgres:@localhost:5432/example
+  connection_string: postgresql://user:password@localhost:55433/aptos-layer-zero-indexer
   pool_size: 1
 health_check_port: 8085
 indexers:
