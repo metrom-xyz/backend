@@ -1,6 +1,5 @@
 use std::{collections::HashSet, sync::Arc};
 
-use alloy::primitives::B256;
 use axum::{
     Json,
     extract::{Path, Query as AxumQuery, State},
@@ -10,7 +9,7 @@ use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_commons::{
     constants::MAX_APR,
     http::ApiError,
-    types::{address::Address, chain_type::ChainType},
+    types::{address::Address, chain_scoped_b256::ChainScopedB256, chain_type::ChainType},
     utils::decode_vector_query,
 };
 use reqwest_middleware::reqwest::StatusCode;
@@ -363,9 +362,15 @@ pub struct CampaignItemsResponse {
 )]
 pub async fn get_reward_campaign_items(
     State(call_context): State<Arc<CallContext>>,
-    Path((chain_type, chain_id, id)): Path<(ChainType, i32, B256)>,
+    Path((chain_type, chain_id, id)): Path<(ChainType, i32, String)>,
     AxumQuery(query): AxumQuery<GetRewardCampaignItemsQuery>,
 ) -> Result<Json<CampaignItemsResponse>, ApiError> {
+    let id = ChainScopedB256::decode(chain_type, &id).map_err(|cause| ApiError {
+        status: StatusCode::BAD_REQUEST,
+        message: format!("Invalid campaign id {id} for chain type {chain_type}"),
+        cause: Some(cause.into()),
+    })?;
+
     if query.page <= 0 {
         return Err(ApiError {
             status: StatusCode::BAD_REQUEST,
