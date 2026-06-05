@@ -5,7 +5,7 @@ CREATE TABLE claim_events (
     metrom_package_id BYTEA NOT NULL,
     campaign_id BYTEA NOT NULL,
     token BYTEA NOT NULL,
-    amount BIGINT NOT NULL,
+    amount NUMERIC NOT NULL,
     receiver BYTEA NOT NULL,
     PRIMARY KEY (chain_id, tx_digest, event_seq),
     CONSTRAINT fk_transaction FOREIGN KEY (chain_id, tx_digest)

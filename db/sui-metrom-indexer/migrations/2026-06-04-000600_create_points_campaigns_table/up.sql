@@ -10,7 +10,7 @@ CREATE TABLE points_campaigns (
     kind INTEGER NOT NULL,
     "data" BYTEA NOT NULL,
     specification_hash BYTEA,
-    points BIGINT NOT NULL,
+    points NUMERIC NOT NULL,
     PRIMARY KEY (chain_id, id),
     CONSTRAINT fk_metrom FOREIGN KEY (chain_id, metrom_package_id)
         REFERENCES metroms(chain_id, package_id),

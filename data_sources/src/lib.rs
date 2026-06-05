@@ -5,6 +5,7 @@ mod gql;
 mod hypersync_indexed_fungible_assets;
 pub mod registry;
 mod safe_api;
+mod sui_indexer;
 mod svm_indexer;
 mod the_graph_token_api;
 pub mod traits;

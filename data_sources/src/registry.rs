@@ -50,6 +50,7 @@ use crate::{
     },
     hypersync_indexed_fungible_assets::HypersyncIndexedFungibleAssetsClient,
     safe_api::SafeApiClient,
+    sui_indexer::metrom::MetromSuiIndexerClient,
     svm_indexer::metrom::MetromSvmIndexerClient,
     the_graph_token_api::TheGraphTokenApiClient,
     traits::{
@@ -253,7 +254,17 @@ impl DataSourcesRegistryBuilder {
                 MetromSvmIndexerClient::new(chain_id, db_connection_string, db_ca_certificate_path)
                     .await?,
             ),
-            (_, DataSourceConfig::Db { .. }) => {
+            (
+                ChainType::Sui,
+                DataSourceConfig::Db {
+                    db_connection_string,
+                    db_ca_certificate_path,
+                },
+            ) => Box::new(
+                MetromSuiIndexerClient::new(chain_id, db_connection_string, db_ca_certificate_path)
+                    .await?,
+            ),
+            (ChainType::Evm, DataSourceConfig::Db { .. }) => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
         };
@@ -805,7 +816,9 @@ impl DataSourcesRegistryBuilder {
                 )
                 .await?,
             ),
-            _ => return Err(DataSourcesRegistryBuilderError::Unsupported),
+            (ChainType::Aptos | ChainType::Svm | ChainType::Sui, _) => {
+                return Err(DataSourcesRegistryBuilderError::Unsupported);
+            }
         };
 
         self.fungible_assets

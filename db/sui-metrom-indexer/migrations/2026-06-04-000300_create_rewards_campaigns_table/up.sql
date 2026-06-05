@@ -10,7 +10,7 @@ CREATE TABLE rewards_campaigns (
     "data" BYTEA NOT NULL,
     specification_hash BYTEA,
     reward_token BYTEA NOT NULL,
-    reward_amount BIGINT NOT NULL,
+    reward_amount NUMERIC NOT NULL,
     PRIMARY KEY (chain_id, id),
     CONSTRAINT fk_metrom FOREIGN KEY (chain_id, metrom_package_id)
         REFERENCES metroms(chain_id, package_id),

@@ -12,8 +12,8 @@ CREATE TABLE create_rewards_campaign_events (
     "data" BYTEA NOT NULL,
     specification_hash BYTEA,
     reward_token BYTEA NOT NULL,
-    reward_amount BIGINT NOT NULL,
-    reward_fee BIGINT NOT NULL,
+    reward_amount NUMERIC NOT NULL,
+    reward_fee NUMERIC NOT NULL,
     PRIMARY KEY (chain_id, tx_digest, event_seq),
     CONSTRAINT fk_transaction FOREIGN KEY (chain_id, tx_digest)
         REFERENCES transactions(chain_id, tx_digest),

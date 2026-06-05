@@ -11,7 +11,7 @@ CREATE TABLE create_points_campaign_events (
     kind INTEGER NOT NULL,
     "data" BYTEA NOT NULL,
     specification_hash BYTEA,
-    points BIGINT NOT NULL,
+    points NUMERIC NOT NULL,
     PRIMARY KEY (chain_id, tx_digest, event_seq),
     CONSTRAINT fk_transaction FOREIGN KEY (chain_id, tx_digest)
         REFERENCES transactions(chain_id, tx_digest),

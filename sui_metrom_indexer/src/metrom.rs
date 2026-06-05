@@ -219,7 +219,7 @@ impl Handler for MetromHandler {
                             reward_token,
                             reward_amount
                         )
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::NUMERIC)
                         ON CONFLICT (chain_id, id) DO NOTHING",
                     )
                     .bind::<Integer, _>(chain_id)
@@ -233,7 +233,7 @@ impl Handler for MetromHandler {
                     .bind::<Bytea, _>(&event.data)
                     .bind::<Nullable<Bytea>, _>(event.specification_hash.as_deref())
                     .bind::<Bytea, _>(&event.reward_token[..])
-                    .bind::<BigInt, _>(event.reward_amount as i64)
+                    .bind::<Text, _>(event.reward_amount.to_string())
                     .execute(conn)
                     .await
                     .context("Could not insert rewards campaign entity")?;
@@ -256,7 +256,7 @@ impl Handler for MetromHandler {
                             reward_amount,
                             reward_fee
                         )
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::NUMERIC, $15::NUMERIC)
                         ON CONFLICT (chain_id, tx_digest, event_seq) DO NOTHING",
                     )
                     .bind::<Integer, _>(chain_id)
@@ -272,8 +272,8 @@ impl Handler for MetromHandler {
                     .bind::<Bytea, _>(&event.data)
                     .bind::<Nullable<Bytea>, _>(event.specification_hash.as_deref())
                     .bind::<Bytea, _>(&event.reward_token[..])
-                    .bind::<BigInt, _>(event.reward_amount as i64)
-                    .bind::<BigInt, _>(event.reward_fee as i64)
+                    .bind::<Text, _>(event.reward_amount.to_string())
+                    .bind::<Text, _>(event.reward_fee.to_string())
                     .execute(conn)
                     .await
                     .context("Could not insert create rewards campaign event entity")?;
@@ -301,7 +301,7 @@ impl Handler for MetromHandler {
                             specification_hash,
                             points
                         )
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::NUMERIC)
                         ON CONFLICT (chain_id, id) DO NOTHING",
                     )
                     .bind::<Integer, _>(chain_id)
@@ -315,7 +315,7 @@ impl Handler for MetromHandler {
                     .bind::<Integer, _>(event.kind as i32)
                     .bind::<Bytea, _>(&event.data)
                     .bind::<Nullable<Bytea>, _>(event.specification_hash.as_deref())
-                    .bind::<BigInt, _>(event.points as i64)
+                    .bind::<Text, _>(event.points.to_string())
                     .execute(conn)
                     .await
                     .context("Could not insert points campaign entity")?;
@@ -336,7 +336,7 @@ impl Handler for MetromHandler {
                             specification_hash,
                             points
                         )
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::NUMERIC)
                         ON CONFLICT (chain_id, tx_digest, event_seq) DO NOTHING",
                     )
                     .bind::<Integer, _>(chain_id)
@@ -351,7 +351,7 @@ impl Handler for MetromHandler {
                     .bind::<Integer, _>(event.kind as i32)
                     .bind::<Bytea, _>(&event.data)
                     .bind::<Nullable<Bytea>, _>(event.specification_hash.as_deref())
-                    .bind::<BigInt, _>(event.points as i64)
+                    .bind::<Text, _>(event.points.to_string())
                     .execute(conn)
                     .await
                     .context("Could not insert create points campaign event entity")?;
@@ -400,7 +400,7 @@ impl Handler for MetromHandler {
                             amount,
                             receiver
                         )
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7::NUMERIC, $8)
                         ON CONFLICT (chain_id, tx_digest, event_seq) DO NOTHING",
                     )
                     .bind::<Integer, _>(chain_id)
@@ -409,7 +409,7 @@ impl Handler for MetromHandler {
                     .bind::<Bytea, _>(package_id)
                     .bind::<Bytea, _>(&event.campaign_id)
                     .bind::<Bytea, _>(&event.token[..])
-                    .bind::<BigInt, _>(event.amount as i64)
+                    .bind::<Text, _>(event.amount.to_string())
                     .bind::<Bytea, _>(&event.receiver[..])
                     .execute(conn)
                     .await
@@ -427,14 +427,14 @@ impl Handler for MetromHandler {
                             token,
                             minimum_rate
                         )
-                        VALUES ($1, $2, $3, $4)
+                        VALUES ($1, $2, $3, $4::NUMERIC)
                         ON CONFLICT (chain_id, metrom_package_id, token)
                         DO UPDATE SET minimum_rate = EXCLUDED.minimum_rate",
                     )
                     .bind::<Integer, _>(chain_id)
                     .bind::<Bytea, _>(package_id)
                     .bind::<Bytea, _>(&event.token[..])
-                    .bind::<BigInt, _>(event.minimum_rate as i64)
+                    .bind::<Text, _>(event.minimum_rate.to_string())
                     .execute(conn)
                     .await
                     .context("Could not upsert whitelisted reward token entity")?;
@@ -451,14 +451,14 @@ impl Handler for MetromHandler {
                             token,
                             minimum_rate
                         )
-                        VALUES ($1, $2, $3, $4)
+                        VALUES ($1, $2, $3, $4::NUMERIC)
                         ON CONFLICT (chain_id, metrom_package_id, token)
                         DO UPDATE SET minimum_rate = EXCLUDED.minimum_rate",
                     )
                     .bind::<Integer, _>(chain_id)
                     .bind::<Bytea, _>(package_id)
                     .bind::<Bytea, _>(&event.token[..])
-                    .bind::<BigInt, _>(event.minimum_rate as i64)
+                    .bind::<Text, _>(event.minimum_rate.to_string())
                     .execute(conn)
                     .await
                     .context("Could not upsert whitelisted fee token entity")?;
