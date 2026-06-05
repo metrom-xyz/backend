@@ -1,4 +1,5 @@
 mod db;
+mod heartbeat;
 mod resolvers;
 mod routes;
 mod types;
@@ -66,8 +67,7 @@ pub async fn start() {
         Duration::from_secs(config.caching.token_total_supply_cache_ttl);
     let tokens_cache_ttl = Duration::from_secs(config.caching.tokens_cache_ttl);
     let non_lp_negative_cache_ttl = Duration::from_secs(config.caching.non_lp_negative_cache_ttl);
-    let token_protocols_cache_ttl =
-        Duration::from_secs(config.caching.token_protocols_cache_ttl);
+    let token_protocols_cache_ttl = Duration::from_secs(config.caching.token_protocols_cache_ttl);
     let odyssey_strategy_assets_cache_ttl =
         Duration::from_secs(config.caching.odyssey_strategy_assets_cache_ttl);
     let erc4626_vaults_cache_ttl = Duration::from_secs(config.caching.erc4626_vaults_cache_ttl);
@@ -156,6 +156,7 @@ pub async fn start() {
         dexscreener_client,
     ));
 
+    let mut heartbeat_urls: Vec<String> = vec![];
     let mut call_context: ByChainTypeAndId<ChainCallContext> = HashMap::new();
     for (chain_type, chains) in config.chains {
         for (chain_id, chain_config) in chains.configs {
@@ -223,6 +224,8 @@ pub async fn start() {
             }
 
             let data_sources = Arc::new(data_sources_builder.build());
+
+            heartbeat_urls.extend(data_sources.subgraph_heartbeat_urls().iter().cloned());
 
             let amm_resolver = AmmResolver::new(
                 chain_type,
@@ -465,6 +468,9 @@ pub async fn start() {
         .layer(DefaultBodyLimit::max(MAX_BODY_SIZE_BYTES))
         .layer(metrom_commons::http::trace_layer())
         .with_state(call_context);
+
+    let heartbeat_interval = Duration::from_secs(config.subgraphs_heartbeat_interval_seconds);
+    tokio::spawn(heartbeat::run(heartbeat_urls, heartbeat_interval));
 
     tracing::info!("Running server");
 

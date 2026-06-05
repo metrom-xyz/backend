@@ -22,7 +22,7 @@ moka = { workspace = true, features = ["future"] }
 reqwest-middleware = { workspace = true, features = ["json"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "time"] }
 tokio-postgres.workspace = true
 tower-http = { workspace = true, features = ["trace"] }
 tracing.workspace = true

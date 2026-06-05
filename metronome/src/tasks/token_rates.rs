@@ -44,8 +44,8 @@ pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> anyhow::
         .await
         .with_context(|| {
             format!(
-                "Could not fetch current rates from chain with id {}",
-                params.chain_id
+                "Could not fetch current rates from chain with type {} and id {}",
+                params.chain_type, params.chain_id
             )
         })?;
 

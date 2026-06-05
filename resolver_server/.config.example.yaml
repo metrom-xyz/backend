@@ -4,6 +4,7 @@ db:
 api:
   host: 0.0.0.0
   port: 10000
+subgraphs_heartbeat_interval_seconds: 86400
 pricing:
   cache_duration_seconds: 30
   minimum_base_token_usd_liquidity: 10

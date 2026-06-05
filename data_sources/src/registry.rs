@@ -219,6 +219,7 @@ pub struct DataSourcesRegistryBuilder {
     erc4626s: ByChainTypeAndId<HashMap<String, Box<dyn Erc4626DataSource>>>,
     odysseys: ByChainTypeAndId<HashMap<String, Box<dyn OdysseyDataSource>>>,
     multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
+    subgraph_heartbeat_urls: Vec<String>,
 }
 
 impl DataSourcesRegistryBuilder {
@@ -229,7 +230,10 @@ impl DataSourcesRegistryBuilder {
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let client: Box<dyn MetromDataSource> = match (chain_type, source) {
-            (_, DataSourceConfig::Api { url, .. }) => Box::new(MetromSubgraphClient::new(url)?),
+            (_, DataSourceConfig::Api { url, .. }) => {
+                self.subgraph_heartbeat_urls.push(url.clone());
+                Box::new(MetromSubgraphClient::new(url)?)
+            }
             (
                 ChainType::Aptos,
                 DataSourceConfig::Db {
@@ -296,8 +300,14 @@ impl DataSourcesRegistryBuilder {
             for (alm, source) in sources.into_iter() {
                 let source: Box<dyn TokenizedVaultDataSource> = match source {
                     DataSourceConfig::Api { url, .. } => match alm {
-                        Alm::Steer => Box::new(SteerSubgraphClient::new(url)?),
-                        Alm::Ichi => Box::new(IchiSubgraphClient::new(url)?),
+                        Alm::Steer => {
+                            self.subgraph_heartbeat_urls.push(url.clone());
+                            Box::new(SteerSubgraphClient::new(url)?)
+                        }
+                        Alm::Ichi => {
+                            self.subgraph_heartbeat_urls.push(url.clone());
+                            Box::new(IchiSubgraphClient::new(url)?)
+                        }
                         _ => return Err(DataSourcesRegistryBuilderError::Unsupported),
                     },
                     DataSourceConfig::Db {
@@ -323,7 +333,7 @@ impl DataSourcesRegistryBuilder {
 
         match source.amm {
             AugmentedAmm::UniswapV3 { variant } => {
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(UniswapV3SubgraphClient::new(
@@ -346,7 +356,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::AlgebraIntegral { variant } => {
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(AlgebraIntegralSubgraphClient::new(
@@ -369,7 +379,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::Croc => {
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes
                     .processable
                     .concentrated_liquidity
@@ -387,7 +397,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::Carbon => {
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes.processable.carbon_liquidity.insert(
                     dex.clone(),
                     Box::new(CarbonSubgraphClient::new(url.clone())?),
@@ -398,7 +408,7 @@ impl DataSourcesRegistryBuilder {
                 );
             }
             AugmentedAmm::Nuri => {
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes
                     .processable
                     .mixed_liquidity
@@ -416,7 +426,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::Velodrome => {
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes.processable.mixed_liquidity.insert(
                     dex.clone(),
                     Box::new(VelodromeSubgraphClient::new(url.clone())?),
@@ -434,7 +444,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::PancakeV3 => {
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(PancakeV3SubgraphClient::new(
@@ -455,7 +465,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::Izumi => {
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(IzumiSubgraphClient::new(
@@ -476,7 +486,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::Curve => {
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes.base_tokens.insert(
                     dex.clone(),
                     Box::new(CurveBaseTokenSubgraphClient::new(dex, url)?),
@@ -491,11 +501,12 @@ impl DataSourcesRegistryBuilder {
                         }
                     };
 
+                    self.subgraph_heartbeat_urls.push(url.clone());
                     tokenized_vault_data_sources
                         .push(Box::new(BalancerV3GaugesSubgraphClient::new(url)?));
                 }
 
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
 
                 dexes.processable.full_range_liquidity.insert(
                     dex.clone(),
@@ -511,7 +522,7 @@ impl DataSourcesRegistryBuilder {
                 );
             }
             AugmentedAmm::Lithos => {
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes.processable.full_range_liquidity.insert(
                     dex.clone(),
                     Box::new(LithosSubgraphClient::new(url.clone())?),
@@ -591,7 +602,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::Stabull => {
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes.processable.full_range_liquidity.insert(
                     dex.clone(),
                     Box::new(StabullSubgraphClient::new(url.clone())?),
@@ -608,7 +619,7 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             AugmentedAmm::UniswapV4 => {
-                let url = extract_api_url_from_data_source(source.source)?;
+                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(UniswapV4SubgraphClient::new(
@@ -647,6 +658,8 @@ impl DataSourcesRegistryBuilder {
             }
         };
 
+        self.subgraph_heartbeat_urls.push(url.clone());
+
         self.dexes
             .entry(chain_type)
             .or_default()
@@ -665,22 +678,22 @@ impl DataSourcesRegistryBuilder {
         brand: String,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
+        let client: Box<dyn LiquityV2DataSource> = match source {
+            DataSourceConfig::Api { url, .. } => {
+                self.subgraph_heartbeat_urls.push(url.clone());
+                Box::new(LiquityV2SubgraphClient::new(url)?)
+            }
+            DataSourceConfig::Db { .. } => {
+                return Err(DataSourcesRegistryBuilderError::Unsupported);
+            }
+        };
+
         self.liquity_v2s
             .entry(chain_type)
             .or_default()
             .entry(chain_id)
             .or_default()
-            .insert(
-                brand.clone(),
-                match source {
-                    DataSourceConfig::Api { url, .. } => {
-                        Box::new(LiquityV2SubgraphClient::new(url)?)
-                    }
-                    DataSourceConfig::Db { .. } => {
-                        return Err(DataSourcesRegistryBuilderError::Unsupported);
-                    }
-                },
-            );
+            .insert(brand, client);
 
         Ok(())
     }
@@ -692,20 +705,22 @@ impl DataSourcesRegistryBuilder {
         brand: String,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
+        let client: Box<dyn GmxV1DataSource> = match source {
+            DataSourceConfig::Api { url, .. } => {
+                self.subgraph_heartbeat_urls.push(url.clone());
+                Box::new(GmxV1SubgraphClient::new(url)?)
+            }
+            DataSourceConfig::Db { .. } => {
+                return Err(DataSourcesRegistryBuilderError::Unsupported);
+            }
+        };
+
         self.gmx_v1s
             .entry(chain_type)
             .or_default()
             .entry(chain_id)
             .or_default()
-            .insert(
-                brand.clone(),
-                match source {
-                    DataSourceConfig::Api { url, .. } => Box::new(GmxV1SubgraphClient::new(url)?),
-                    DataSourceConfig::Db { .. } => {
-                        return Err(DataSourcesRegistryBuilderError::Unsupported);
-                    }
-                },
-            );
+            .insert(brand, client);
 
         Ok(())
     }
@@ -717,28 +732,26 @@ impl DataSourcesRegistryBuilder {
         brand: String,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
+        let client: Box<dyn AaveV3DataSource> = match source {
+            DataSourceConfig::Db {
+                db_connection_string,
+                db_ca_certificate_path,
+            } => Box::new(
+                AaveV3AptosIndexerClient::new(chain_id, db_connection_string, db_ca_certificate_path)
+                    .await?,
+            ),
+            DataSourceConfig::Api { url, .. } => {
+                self.subgraph_heartbeat_urls.push(url.clone());
+                Box::new(AaveV3SubgraphClient::new(url)?)
+            }
+        };
+
         self.aave_v3s
             .entry(chain_type)
             .or_default()
             .entry(chain_id)
             .or_default()
-            .insert(
-                brand,
-                match source {
-                    DataSourceConfig::Db {
-                        db_connection_string,
-                        db_ca_certificate_path,
-                    } => Box::new(
-                        AaveV3AptosIndexerClient::new(
-                            chain_id,
-                            db_connection_string,
-                            db_ca_certificate_path,
-                        )
-                        .await?,
-                    ),
-                    DataSourceConfig::Api { url, .. } => Box::new(AaveV3SubgraphClient::new(url)?),
-                },
-            );
+            .insert(brand, client);
 
         Ok(())
     }
@@ -886,20 +899,22 @@ impl DataSourcesRegistryBuilder {
         brand: String,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
+        let client: Box<dyn OdysseyDataSource> = match source {
+            DataSourceConfig::Api { url, .. } => {
+                self.subgraph_heartbeat_urls.push(url.clone());
+                Box::new(OdysseySubgraphClient::new(url)?)
+            }
+            DataSourceConfig::Db { .. } => {
+                return Err(DataSourcesRegistryBuilderError::Unsupported);
+            }
+        };
+
         self.odysseys
             .entry(chain_type)
             .or_default()
             .entry(chain_id)
             .or_default()
-            .insert(
-                brand,
-                match source {
-                    DataSourceConfig::Api { url, .. } => Box::new(OdysseySubgraphClient::new(url)?),
-                    DataSourceConfig::Db { .. } => {
-                        return Err(DataSourcesRegistryBuilderError::Unsupported);
-                    }
-                },
-            );
+            .insert(brand, client);
 
         Ok(())
     }
@@ -916,6 +931,7 @@ impl DataSourcesRegistryBuilder {
             erc4626s: self.erc4626s,
             multisigs: self.multisigs,
             odysseys: self.odysseys,
+            subgraph_heartbeat_urls: self.subgraph_heartbeat_urls,
         }
     }
 }
@@ -927,6 +943,15 @@ fn extract_api_url_from_data_source(
         DataSourceConfig::Api { url, .. } => Ok(url),
         DataSourceConfig::Db { .. } => Err(DataSourcesRegistryBuilderError::Unsupported),
     }
+}
+
+fn register_subgraph_url(
+    urls: &mut Vec<String>,
+    source: DataSourceConfig,
+) -> Result<String, DataSourcesRegistryBuilderError> {
+    let url = extract_api_url_from_data_source(source)?;
+    urls.push(url.clone());
+    Ok(url)
 }
 
 fn extract_db_config_from_data_source(
@@ -976,6 +1001,7 @@ pub struct DataSourcesRegistry {
     pub erc4626s: ByChainTypeAndId<HashMap<String, Box<dyn Erc4626DataSource>>>,
     pub multisigs: ByChainTypeAndId<Vec<Box<dyn MultisigsDataSource>>>,
     pub odysseys: ByChainTypeAndId<HashMap<String, Box<dyn OdysseyDataSource>>>,
+    subgraph_heartbeat_urls: Vec<String>,
 }
 
 impl DataSourcesRegistry {
@@ -1003,7 +1029,12 @@ impl DataSourcesRegistry {
             erc4626s,
             multisigs,
             odysseys,
+            subgraph_heartbeat_urls: Vec::new(),
         }
+    }
+
+    pub fn subgraph_heartbeat_urls(&self) -> &[String] {
+        &self.subgraph_heartbeat_urls
     }
 
     pub fn builder() -> DataSourcesRegistryBuilder {

@@ -96,6 +96,7 @@ pub struct Config {
     pub coingecko_api_key: String,
     pub covalent_api_key: String,
     pub chains: HashMap<ChainType, ChainTypeConfig>,
+    pub subgraphs_heartbeat_interval_seconds: u64,
 }
 
 pub struct Resolvers {
