@@ -10,6 +10,7 @@ anyhow.workspace = true
 async-trait.workspace = true
 deadpool-postgres.workspace = true
 metrom-commons = { path = "../commons" }
+metrom-solana-indexer-sdk = { path = "../solana_indexer_sdk" }
 metrom-chain-adapter-client = { path = "../chain_adapter_client" }
 serde.workspace = true
 serde_json.workspace = true

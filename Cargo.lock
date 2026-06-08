@@ -6945,8 +6945,31 @@ dependencies = [
  "futures",
  "metrom-chain-adapter-client",
  "metrom-commons",
+ "metrom-solana-indexer-sdk",
  "serde",
  "serde_json",
+ "solana-client",
+ "solana-commitment-config",
+ "solana-pubkey 3.0.0",
+ "solana-signature",
+ "solana-transaction-status",
+ "tokio",
+ "tokio-postgres",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "metrom-solana-indexer-sdk"
+version = "0.1.0"
+dependencies = [
+ "alloy",
+ "anyhow",
+ "async-trait",
+ "carbon-core",
+ "chrono",
+ "deadpool-postgres",
+ "futures",
  "solana-client",
  "solana-commitment-config",
  "solana-pubkey 3.0.0",

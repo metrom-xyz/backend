@@ -1,0 +1,23 @@
+[package]
+name = "metrom-solana-indexer-sdk"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+alloy = { workspace = true, features = ["postgres"] }
+anyhow.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+deadpool-postgres.workspace = true
+tokio-postgres = { workspace = true, features = ["with-chrono-0_4"] }
+futures.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+carbon-core = "0.12.0"
+solana-client = "3.1.12"
+solana-pubkey = "3.0.0"
+solana-signature = "3.0.0"
+solana-commitment-config = "3.0.0"
+solana-transaction-status = "3.1.12"
+tokio-util = "0.7"

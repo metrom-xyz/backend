@@ -27,6 +27,7 @@ members = [
     "resolver_client",
     "resolver_commons",
     "resolver_server",
+    "solana_indexer_sdk",
     "solana_metrom_indexer",
 ]
 
