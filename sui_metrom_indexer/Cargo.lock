@@ -4601,7 +4601,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-sui-indexer"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4610,6 +4610,7 @@ dependencies = [
  "diesel",
  "diesel-async",
  "diesel_migrations",
+ "hex",
  "metrom-chain-adapter-client",
  "metrom-commons",
  "serde",

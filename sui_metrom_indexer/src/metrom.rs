@@ -66,7 +66,8 @@ pub struct MetromHandler {
 }
 
 impl MetromHandler {
-    async fn fetch_token(&self, address: &[u8; 32]) -> Result<Token> {
+    async fn fetch_token(&self, type_name: &str) -> Result<Token> {
+        let address = move_events::coin_address(type_name)?;
         let address = Address::try_from(&address[..]).context("token address from bytes")?;
         let metadata = self
             .chain_adapter_client
@@ -199,7 +200,8 @@ impl Handler for MetromHandler {
                 }
                 MetromRow::CreateRewardsCampaign { tx, event, token } => {
                     upsert_transaction(conn, chain_id, tx).await?;
-                    insert_token(conn, chain_id, &event.reward_token, token).await?;
+                    let reward_token = move_events::coin_address(&event.reward_token)?;
+                    insert_token(conn, chain_id, &reward_token, token).await?;
 
                     let from = to_timestamp(event.from)?;
                     let to = to_timestamp(event.to)?;
@@ -232,7 +234,7 @@ impl Handler for MetromHandler {
                     .bind::<Integer, _>(event.kind as i32)
                     .bind::<Bytea, _>(&event.data)
                     .bind::<Nullable<Bytea>, _>(event.specification_hash.as_deref())
-                    .bind::<Bytea, _>(&event.reward_token[..])
+                    .bind::<Bytea, _>(&reward_token[..])
                     .bind::<Text, _>(event.reward_amount.to_string())
                     .execute(conn)
                     .await
@@ -271,7 +273,7 @@ impl Handler for MetromHandler {
                     .bind::<Integer, _>(event.kind as i32)
                     .bind::<Bytea, _>(&event.data)
                     .bind::<Nullable<Bytea>, _>(event.specification_hash.as_deref())
-                    .bind::<Bytea, _>(&event.reward_token[..])
+                    .bind::<Bytea, _>(&reward_token[..])
                     .bind::<Text, _>(event.reward_amount.to_string())
                     .bind::<Text, _>(event.reward_fee.to_string())
                     .execute(conn)
@@ -388,7 +390,8 @@ impl Handler for MetromHandler {
                 }
                 MetromRow::ClaimReward { tx, event, token } => {
                     upsert_transaction(conn, chain_id, tx).await?;
-                    insert_token(conn, chain_id, &event.token, token).await?;
+                    let token_address = move_events::coin_address(&event.token)?;
+                    insert_token(conn, chain_id, &token_address, token).await?;
                     affected += diesel::sql_query(
                         "INSERT INTO claim_events(
                             chain_id,
@@ -408,7 +411,7 @@ impl Handler for MetromHandler {
                     .bind::<BigInt, _>(tx.event_seq)
                     .bind::<Bytea, _>(package_id)
                     .bind::<Bytea, _>(&event.campaign_id)
-                    .bind::<Bytea, _>(&event.token[..])
+                    .bind::<Bytea, _>(&token_address[..])
                     .bind::<Text, _>(event.amount.to_string())
                     .bind::<Bytea, _>(&event.receiver[..])
                     .execute(conn)
@@ -419,7 +422,8 @@ impl Handler for MetromHandler {
                 }
                 MetromRow::SetMinimumRewardTokenRate { tx, event, token } => {
                     upsert_transaction(conn, chain_id, tx).await?;
-                    insert_token(conn, chain_id, &event.token, token).await?;
+                    let token_address = move_events::coin_address(&event.token)?;
+                    insert_token(conn, chain_id, &token_address, token).await?;
                     affected += diesel::sql_query(
                         "INSERT INTO whitelisted_reward_tokens(
                             chain_id,
@@ -433,7 +437,7 @@ impl Handler for MetromHandler {
                     )
                     .bind::<Integer, _>(chain_id)
                     .bind::<Bytea, _>(package_id)
-                    .bind::<Bytea, _>(&event.token[..])
+                    .bind::<Bytea, _>(&token_address[..])
                     .bind::<Text, _>(event.minimum_rate.to_string())
                     .execute(conn)
                     .await
@@ -443,7 +447,8 @@ impl Handler for MetromHandler {
                 }
                 MetromRow::SetMinimumFeeTokenRate { tx, event, token } => {
                     upsert_transaction(conn, chain_id, tx).await?;
-                    insert_token(conn, chain_id, &event.token, token).await?;
+                    let token_address = move_events::coin_address(&event.token)?;
+                    insert_token(conn, chain_id, &token_address, token).await?;
                     affected += diesel::sql_query(
                         "INSERT INTO whitelisted_fee_tokens(
                             chain_id,
@@ -457,7 +462,7 @@ impl Handler for MetromHandler {
                     )
                     .bind::<Integer, _>(chain_id)
                     .bind::<Bytea, _>(package_id)
-                    .bind::<Bytea, _>(&event.token[..])
+                    .bind::<Bytea, _>(&token_address[..])
                     .bind::<Text, _>(event.minimum_rate.to_string())
                     .execute(conn)
                     .await

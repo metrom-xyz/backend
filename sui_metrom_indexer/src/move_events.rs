@@ -75,7 +75,7 @@ pub struct CreateRewardsCampaign {
     pub kind: u32,
     pub data: Vec<u8>,
     pub specification_hash: Option<Vec<u8>>,
-    pub reward_token: [u8; 32],
+    pub reward_token: String,
     pub reward_amount: u64,
     pub reward_fee: u64,
 }
@@ -91,7 +91,7 @@ pub struct CreatePointsCampaign {
     pub specification_hash: Option<Vec<u8>>,
     pub points: u64,
     // Decoded to consume the BCS payload but intentionally not persisted
-    pub _fee_token: [u8; 32],
+    pub _fee_token: String,
     pub _fee: u64,
 }
 
@@ -104,20 +104,20 @@ pub struct DistributeReward {
 
 #[derive(Deserialize)]
 pub struct SetMinimumRewardTokenRate {
-    pub token: [u8; 32],
+    pub token: String,
     pub minimum_rate: u64,
 }
 
 #[derive(Deserialize)]
 pub struct SetMinimumFeeTokenRate {
-    pub token: [u8; 32],
+    pub token: String,
     pub minimum_rate: u64,
 }
 
 #[derive(Deserialize)]
 pub struct ClaimReward {
     pub campaign_id: Vec<u8>,
-    pub token: [u8; 32],
+    pub token: String,
     pub amount: u64,
     pub receiver: [u8; 32],
 }
@@ -126,4 +126,19 @@ pub struct ClaimReward {
 pub struct AcceptCampaignOwnership {
     pub campaign_id: Vec<u8>,
     pub owner: [u8; 32],
+}
+
+pub fn coin_address(type_name: &str) -> anyhow::Result<[u8; 32]> {
+    let address = type_name
+        .split("::")
+        .next()
+        .ok_or_else(|| anyhow!("empty coin type name"))?;
+    let address = address.strip_prefix("0x").unwrap_or(address);
+    let decoded = hex::decode(address).context("decode coin type address")?;
+    if decoded.len() > 32 {
+        anyhow::bail!("coin type address longer than 32 bytes");
+    }
+    let mut out = [0u8; 32];
+    out[32 - decoded.len()..].copy_from_slice(&decoded);
+    Ok(out)
 }
