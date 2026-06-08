@@ -4,7 +4,7 @@ use chrono::DateTime;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 
-use crate::utils::{get_instruction_id, native_u64_to_wrapped_u64};
+use metrom_solana_indexer_sdk::utils::{get_instruction_id, native_u64_to_wrapped_u64};
 
 use super::BatchDb;
 

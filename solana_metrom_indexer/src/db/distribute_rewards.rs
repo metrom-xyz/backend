@@ -2,7 +2,7 @@ use anyhow::Context;
 use carbon_core::transaction::TransactionMetadata;
 use metrom_commons::types::address::Address;
 
-use crate::utils::get_instruction_id;
+use metrom_solana_indexer_sdk::utils::get_instruction_id;
 
 use super::BatchDb;
 

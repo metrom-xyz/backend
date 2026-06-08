@@ -1,9 +1,7 @@
-mod datasource;
 mod db;
 mod instructions;
 mod processor;
 mod types;
-mod utils;
 
 use std::{sync::Arc, time::Duration};
 
@@ -16,8 +14,9 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, error_span};
 
+use metrom_solana_indexer_sdk::datasource::SignatureDatasource;
+
 use crate::{
-    datasource::MetromIndexerDatasource,
     db::Db,
     processor::{MetromBlockDetailsProcessor, MetromInstructionProcessor},
     types::Config,
@@ -71,7 +70,7 @@ async fn main() -> Result<()> {
             MetromBlockDetailsProcessor::new(chain_id, db, cancel.clone());
 
         let mut pipeline = Pipeline::builder()
-            .datasource(MetromIndexerDatasource::new(
+            .datasource(SignatureDatasource::new(
                 chain_config.rpc_url,
                 PROGRAM_ID,
                 start_slot,

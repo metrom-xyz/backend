@@ -1,7 +1,7 @@
 use carbon_core::transaction::TransactionMetadata;
 use chrono::DateTime;
 
-use crate::utils::native_u64_to_wrapped_u64;
+use metrom_solana_indexer_sdk::utils::native_u64_to_wrapped_u64;
 
 use super::BatchDb;
 

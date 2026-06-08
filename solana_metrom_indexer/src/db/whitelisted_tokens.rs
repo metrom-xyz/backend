@@ -2,7 +2,7 @@ use anyhow::Context;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 
-use crate::utils::native_u64_to_wrapped_u64;
+use metrom_solana_indexer_sdk::utils::native_u64_to_wrapped_u64;
 
 use super::BatchDb;
 
