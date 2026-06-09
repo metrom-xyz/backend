@@ -16,6 +16,7 @@ for db in \
   aptos-thala-indexer \
   aptos-goblin-indexer \
   solana-metrom-indexer \
+  solana-orca-indexer \
   hypersync-fungible-assets-indexer \
   sui-metrom-indexer; do
   psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \

@@ -3039,6 +3039,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "carbon-orca-whirlpool-decoder"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b6fec6a993de566d39bba04b64c6719b4230c1b0bcb107abeec62feec85e514"
+dependencies = [
+ "carbon-core",
+ "serde",
+ "serde-big-array",
+ "solana-account",
+ "solana-instruction",
+ "solana-pubkey 3.0.0",
+]
+
+[[package]]
 name = "carbon-proc-macros"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6970,6 +6984,41 @@ dependencies = [
  "chrono",
  "deadpool-postgres",
  "futures",
+ "governor 0.10.4",
+ "solana-client",
+ "solana-commitment-config",
+ "solana-pubkey 3.0.0",
+ "solana-signature",
+ "solana-transaction-status",
+ "tokio",
+ "tokio-postgres",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "metrom-solana-orca-indexer"
+version = "0.1.0"
+dependencies = [
+ "alloy",
+ "anyhow",
+ "async-trait",
+ "axum 0.8.9",
+ "carbon-core",
+ "carbon-log-metrics",
+ "carbon-orca-whirlpool-decoder",
+ "chrono",
+ "deadpool-postgres",
+ "futures",
+ "governor 0.10.4",
+ "metrom-chain-adapter-client",
+ "metrom-commons",
+ "metrom-solana-indexer-sdk",
+ "reqwest 0.13.2",
+ "serde",
+ "serde_json",
+ "solana-account",
+ "solana-account-decoder-client-types",
  "solana-client",
  "solana-commitment-config",
  "solana-pubkey 3.0.0",

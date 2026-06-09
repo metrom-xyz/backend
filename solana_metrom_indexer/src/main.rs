@@ -14,7 +14,9 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, error_span};
 
-use metrom_solana_indexer_sdk::datasource::SignatureDatasource;
+use metrom_solana_indexer_sdk::{datasource::SignatureDatasource, utils::build_rate_limiter};
+use solana_client::nonblocking::rpc_client::RpcClient;
+use solana_commitment_config::CommitmentConfig;
 
 use crate::{
     db::Db,
@@ -58,6 +60,12 @@ async fn main() -> Result<()> {
             .unwrap_or(chain_config.start_slot);
         tracing::info!("Starting slot: {start_slot}");
 
+        let rpc = Arc::new(RpcClient::new_with_commitment(
+            chain_config.rpc_url,
+            CommitmentConfig::finalized(),
+        ));
+        let rate_limiter = build_rate_limiter(chain_config.max_rps);
+
         let cancel = CancellationToken::new();
 
         let instruction_processor = MetromInstructionProcessor::new(
@@ -71,9 +79,10 @@ async fn main() -> Result<()> {
 
         let mut pipeline = Pipeline::builder()
             .datasource(SignatureDatasource::new(
-                chain_config.rpc_url,
+                rpc,
                 PROGRAM_ID,
                 start_slot,
+                rate_limiter,
             ))
             .instruction(MetromDecoder, instruction_processor)
             .block_details(block_details_processor)

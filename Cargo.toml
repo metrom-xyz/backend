@@ -29,6 +29,7 @@ members = [
     "resolver_server",
     "solana_indexer_sdk",
     "solana_metrom_indexer",
+    "solana_orca_indexer",
 ]
 
 # Isolated from the workspace: sui-indexer-alt-framework's dep tree is

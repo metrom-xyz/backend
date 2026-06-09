@@ -8,6 +8,7 @@ use carbon_core::{
     transformers::transaction_metadata_from_original_meta,
 };
 use futures::stream::{self, StreamExt};
+use governor::DefaultDirectRateLimiter;
 use solana_client::{
     nonblocking::rpc_client::RpcClient, rpc_client::GetConfirmedSignaturesForAddress2Config,
     rpc_client::SerializableTransaction, rpc_config::RpcTransactionConfig,
@@ -20,6 +21,8 @@ use solana_transaction_status::{EncodedConfirmedTransactionWithStatusMeta, UiTra
 use tokio::sync::mpsc::Sender;
 use tokio_util::sync::CancellationToken;
 
+use crate::utils::SharedRateLimiter;
+
 const SIG_PAGE_LIMIT: usize = 1000;
 const CHUNK_SLOTS: u64 = 150;
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -27,19 +30,27 @@ const TX_FETCH_CONCURRENCY: usize = 32;
 const HEAD_LAG_SLOTS: u64 = 32;
 
 /// Polls signatures for a single account and streams its transactions
-/// into the Carbon pipeline (one datasource per indexed account).
+/// into the Carbon pipeline (one datasource per indexed account). All RPC
+/// calls go through the shared per-chain rate limiter.
 pub struct SignatureDatasource {
-    rpc_url: String,
+    rpc: Arc<RpcClient>,
     address: Pubkey,
     start_slot: u64,
+    rate_limiter: SharedRateLimiter,
 }
 
 impl SignatureDatasource {
-    pub fn new(rpc_url: String, address: Pubkey, start_slot: u64) -> Self {
+    pub fn new(
+        rpc: Arc<RpcClient>,
+        address: Pubkey,
+        start_slot: u64,
+        rate_limiter: SharedRateLimiter,
+    ) -> Self {
         Self {
-            rpc_url,
+            rpc,
             address,
             start_slot,
+            rate_limiter,
         }
     }
 }
@@ -53,12 +64,17 @@ impl Datasource for SignatureDatasource {
         cancel: CancellationToken,
         _metrics: Arc<MetricsCollection>,
     ) -> CarbonResult<()> {
-        let rpc = Arc::new(RpcClient::new_with_commitment(
-            self.rpc_url.clone(),
-            CommitmentConfig::finalized(),
-        ));
-
-        if let Err(err) = run(rpc, self.address, self.start_slot, sender, id, cancel).await {
+        if let Err(err) = run(
+            self.rpc.clone(),
+            self.address,
+            self.start_slot,
+            &self.rate_limiter,
+            sender,
+            id,
+            cancel,
+        )
+        .await
+        {
             tracing::error!("signature datasource terminated: {err:?}");
         }
 
@@ -70,10 +86,12 @@ impl Datasource for SignatureDatasource {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run(
     rpc: Arc<RpcClient>,
     address: Pubkey,
     start_slot: u64,
+    limiter: &DefaultDirectRateLimiter,
     sender: Sender<(Update, DatasourceId)>,
     id: DatasourceId,
     cancel: CancellationToken,
@@ -84,17 +102,28 @@ async fn run(
         max_supported_transaction_version: Some(0),
     };
 
+    limiter.until_ready().await;
     let head = rpc.get_slot().await?.saturating_sub(HEAD_LAG_SLOTS);
     tracing::info!(head, start_slot, "Datasource started, fetched head slot");
     let mut last_seen_sig: Option<Signature> = None;
 
     if head >= start_slot {
-        let sigs_in_range = collect_sigs_back_until(&rpc, &address, start_slot, &cancel).await?;
+        let sigs_in_range =
+            collect_sigs_back_until(&rpc, limiter, &address, start_slot, &cancel).await?;
         last_seen_sig = process_chunked_forward(
-            &rpc, tx_cfg, start_slot, head, &sigs_in_range, &sender, &id, &cancel,
+            &rpc, limiter, tx_cfg, start_slot, head, &sigs_in_range, &sender, &id, &cancel,
         )
         .await?
         .or(last_seen_sig);
+    }
+
+    // If backfill didn't run or found nothing (e.g. the account was bootstrapped
+    // at the current slot, so start_slot is ahead of the lagged head), anchor to
+    // the latest signature. Otherwise live polling has no `until` bound and would
+    // replay the account's entire signature history.
+    if last_seen_sig.is_none() {
+        last_seen_sig = latest_signature(&rpc, limiter, &address).await?;
+        tracing::info!(?last_seen_sig, "Anchored live polling to latest signature");
     }
 
     loop {
@@ -102,8 +131,9 @@ async fn run(
             return Ok(());
         }
 
-        let new_sigs = collect_sigs_until(&rpc, &address, last_seen_sig, &cancel).await?;
-        let mut fetched = fetch_transactions_concurrent(&rpc, tx_cfg, &new_sigs, &cancel).await;
+        let new_sigs = collect_sigs_until(&rpc, limiter, &address, last_seen_sig, &cancel).await?;
+        let mut fetched =
+            fetch_transactions_concurrent(&rpc, limiter, tx_cfg, &new_sigs, &cancel).await;
         fetched.sort_by_key(|(slot, _, _)| *slot);
 
         for (slot, block_time, encoded) in fetched {
@@ -120,7 +150,9 @@ async fn run(
             last_seen_sig = Signature::from_str(&last.signature).ok().or(last_seen_sig);
         }
 
+        limiter.until_ready().await;
         let head_now = rpc.get_slot().await?.saturating_sub(HEAD_LAG_SLOTS);
+        limiter.until_ready().await;
         let head_block_time = rpc.get_block_time(head_now).await.ok();
         let watermark = Update::BlockDetails(BlockDetails {
             slot: head_now,
@@ -139,8 +171,50 @@ async fn run(
     }
 }
 
+/// The account's most recent signature, used to anchor live polling so it only
+/// fetches transactions newer than now rather than the whole history.
+async fn latest_signature(
+    rpc: &RpcClient,
+    limiter: &DefaultDirectRateLimiter,
+    address: &Pubkey,
+) -> anyhow::Result<Option<Signature>> {
+    let cfg = GetConfirmedSignaturesForAddress2Config {
+        before: None,
+        until: None,
+        limit: Some(1),
+        commitment: Some(CommitmentConfig::finalized()),
+    };
+    limiter.until_ready().await;
+    let page = rpc
+        .get_signatures_for_address_with_config(address, cfg)
+        .await?;
+    Ok(page
+        .first()
+        .and_then(|entry| Signature::from_str(&entry.signature).ok()))
+}
+
+async fn fetch_sig_page(
+    rpc: &RpcClient,
+    limiter: &DefaultDirectRateLimiter,
+    address: &Pubkey,
+    before: Option<Signature>,
+    until: Option<Signature>,
+) -> anyhow::Result<Vec<RpcConfirmedTransactionStatusWithSignature>> {
+    let cfg = GetConfirmedSignaturesForAddress2Config {
+        before,
+        until,
+        limit: Some(SIG_PAGE_LIMIT),
+        commitment: Some(CommitmentConfig::finalized()),
+    };
+    limiter.until_ready().await;
+    Ok(rpc
+        .get_signatures_for_address_with_config(address, cfg)
+        .await?)
+}
+
 async fn collect_sigs_back_until(
     rpc: &RpcClient,
+    limiter: &DefaultDirectRateLimiter,
     address: &Pubkey,
     floor_slot: u64,
     cancel: &CancellationToken,
@@ -151,15 +225,7 @@ async fn collect_sigs_back_until(
         if cancel.is_cancelled() {
             return Ok(vec![]);
         }
-        let cfg = GetConfirmedSignaturesForAddress2Config {
-            before,
-            until: None,
-            limit: Some(SIG_PAGE_LIMIT),
-            commitment: Some(CommitmentConfig::finalized()),
-        };
-        let page = rpc
-            .get_signatures_for_address_with_config(address, cfg)
-            .await?;
+        let page = fetch_sig_page(rpc, limiter, address, before, None).await?;
         if page.is_empty() {
             break;
         }
@@ -182,6 +248,7 @@ async fn collect_sigs_back_until(
 
 async fn collect_sigs_until(
     rpc: &RpcClient,
+    limiter: &DefaultDirectRateLimiter,
     address: &Pubkey,
     until: Option<Signature>,
     cancel: &CancellationToken,
@@ -192,15 +259,7 @@ async fn collect_sigs_until(
         if cancel.is_cancelled() {
             return Ok(vec![]);
         }
-        let cfg = GetConfirmedSignaturesForAddress2Config {
-            before,
-            until,
-            limit: Some(SIG_PAGE_LIMIT),
-            commitment: Some(CommitmentConfig::finalized()),
-        };
-        let page = rpc
-            .get_signatures_for_address_with_config(address, cfg)
-            .await?;
+        let page = fetch_sig_page(rpc, limiter, address, before, until).await?;
         if page.is_empty() {
             break;
         }
@@ -220,6 +279,7 @@ async fn collect_sigs_until(
 #[allow(clippy::too_many_arguments)]
 async fn process_chunked_forward(
     rpc: &RpcClient,
+    limiter: &DefaultDirectRateLimiter,
     tx_cfg: RpcTransactionConfig,
     start_slot: u64,
     head: u64,
@@ -248,7 +308,7 @@ async fn process_chunked_forward(
             continue;
         }
 
-        let mut fetched = fetch_transactions_concurrent(rpc, tx_cfg, chunk, cancel).await;
+        let mut fetched = fetch_transactions_concurrent(rpc, limiter, tx_cfg, chunk, cancel).await;
         fetched.sort_by_key(|(slot, _, _)| *slot);
 
         for (slot, block_time, encoded) in fetched {
@@ -288,6 +348,7 @@ async fn process_chunked_forward(
 
 async fn fetch_transactions_concurrent(
     rpc: &RpcClient,
+    limiter: &DefaultDirectRateLimiter,
     tx_cfg: RpcTransactionConfig,
     sigs: &[RpcConfirmedTransactionStatusWithSignature],
     cancel: &CancellationToken,
@@ -310,6 +371,7 @@ async fn fetch_transactions_concurrent(
                     return None;
                 }
             };
+            limiter.until_ready().await;
             match rpc.get_transaction_with_config(&sig, tx_cfg).await {
                 Ok(encoded) => Some((slot, block_time, encoded)),
                 Err(err) => {

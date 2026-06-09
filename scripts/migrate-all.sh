@@ -17,6 +17,7 @@ DBS=(
   aptos-thala-indexer
   aptos-goblin-indexer
   solana-metrom-indexer
+  solana-orca-indexer
   hypersync-fungible-assets-indexer
   sui-metrom-indexer
 )

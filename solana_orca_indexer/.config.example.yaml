@@ -1,0 +1,19 @@
+host: 0.0.0.0
+port: 31100
+db:
+  connection_string: postgresql://user:password@localhost:55433/solana-orca-indexer
+  pool_size: 3
+chain_adapter_url: http://localhost:56605
+pool_poll_interval_seconds: 10
+campaign_cooldown_seconds: 900
+index_lead_seconds: 3600
+owner_refresh_interval_seconds: 300
+chains:
+  2:
+    rpc:
+      bootstrap:
+        url: https://devnet.helius-rpc.com/?api-key=YOUR_KEY
+        max_rps: 10
+      datasource:
+        url: https://api.devnet.solana.com
+        max_rps: 10
