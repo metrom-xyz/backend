@@ -42,8 +42,8 @@ struct OrcaPool {
 #[derive(Deserialize)]
 struct OrcaToken {
     address: SerdeAddress,
-    symbol: String,
-    name: String,
+    symbol: Option<String>,
+    name: Option<String>,
     decimals: i32,
 }
 
@@ -169,6 +169,15 @@ impl OrcaPriceableSvmIndexerClient {
         for pool in pools {
             let id: AmmPoolId = pool.address.0.into();
 
+            let (Some(symbol_a), Some(name_a), Some(symbol_b), Some(name_b)) = (
+                pool.token_a.symbol,
+                pool.token_a.name,
+                pool.token_b.symbol,
+                pool.token_b.name,
+            ) else {
+                continue;
+            };
+
             // Orca `price` is the amount of token B per unit of token A; token0_price
             // is inverted for token B (token A per unit of token B), and 1 for token A.
             let price = pool.price.0;
@@ -186,16 +195,16 @@ impl OrcaPriceableSvmIndexerClient {
                         PriceableToken {
                             address: pool.token_a.address.0,
                             decimals: pool.token_a.decimals,
-                            symbol: pool.token_a.symbol,
-                            name: pool.token_a.name,
+                            symbol: symbol_a,
+                            name: name_a,
                             tvl: pool.token_balance_a.0,
                             token0_price: 1.0,
                         },
                         PriceableToken {
                             address: pool.token_b.address.0,
                             decimals: pool.token_b.decimals,
-                            symbol: pool.token_b.symbol,
-                            name: pool.token_b.name,
+                            symbol: symbol_b,
+                            name: name_b,
                             tvl: pool.token_balance_b.0,
                             token0_price: if price == 0.0 { 0.0 } else { 1.0 / price },
                         },
