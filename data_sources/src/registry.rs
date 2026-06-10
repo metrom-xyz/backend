@@ -51,7 +51,10 @@ use crate::{
     hypersync_indexed_fungible_assets::HypersyncIndexedFungibleAssetsClient,
     safe_api::SafeApiClient,
     sui_indexer::metrom::MetromSuiIndexerClient,
-    svm_indexer::metrom::MetromSvmIndexerClient,
+    svm_indexer::{
+        metrom::MetromSvmIndexerClient,
+        orca::{OrcaPriceableSvmIndexerClient, OrcaSvmIndexerClient},
+    },
     the_graph_token_api::TheGraphTokenApiClient,
     traits::{
         aave_v3::AaveV3DataSource,
@@ -138,6 +141,10 @@ pub enum AugmentedAmm {
     Thala,
     Stabull,
     UniswapV4,
+    Orca {
+        indexer_endpoint: String,
+        api_url: String,
+    },
 }
 
 impl Display for AugmentedAmm {
@@ -158,6 +165,7 @@ impl Display for AugmentedAmm {
             Self::Thala { .. } => write!(f, "thala"),
             Self::Stabull { .. } => write!(f, "stabull"),
             Self::UniswapV4 { .. } => write!(f, "uniswap-v4"),
+            Self::Orca { .. } => write!(f, "orca"),
         }
     }
 }
@@ -564,6 +572,42 @@ impl DataSourcesRegistryBuilder {
                                 config.supports_get_all_pools_with_tvl,
                                 config.fee_unit,
                                 dex,
+                            )
+                            .await?,
+                        ),
+                    );
+                }
+            }
+            AugmentedAmm::Orca {
+                indexer_endpoint,
+                api_url,
+            } => {
+                let (db_connection_string, db_ca_certificate_path) =
+                    extract_db_config_from_data_source(source.source)?;
+                dexes.processable.concentrated_liquidity.insert(
+                    dex.clone(),
+                    Box::new(
+                        OrcaSvmIndexerClient::new(
+                            chain_id,
+                            db_connection_string.clone(),
+                            db_ca_certificate_path.clone(),
+                            indexer_endpoint,
+                        )
+                        .await?,
+                    ),
+                );
+                if let Some(config) = source.priceable {
+                    dexes.priceable.insert(
+                        dex.clone(),
+                        Box::new(
+                            OrcaPriceableSvmIndexerClient::new(
+                                chain_id,
+                                db_connection_string,
+                                db_ca_certificate_path,
+                                api_url,
+                                dex,
+                                config.fee_unit,
+                                config.supports_get_all_pools_with_tvl,
                             )
                             .await?,
                         ),

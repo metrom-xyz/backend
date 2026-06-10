@@ -66,6 +66,10 @@ impl Address {
             Self::B256(address) => address.as_slice(),
         }
     }
+
+    pub fn to_base58(&self) -> String {
+        bs58::encode(self.as_slice()).into_string()
+    }
 }
 
 impl<'de> Deserialize<'de> for Address {

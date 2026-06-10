@@ -14,7 +14,7 @@ use metrom_commons::types::{
 use crate::{
     gql::{
         PAGE_SIZE, algebra_integral_amm_official_subgraph_schema as schema,
-        utils::subgraph_fee_to_f64,
+        utils::resolve_fee_to_f64,
     },
     traits::amm::{PriceableAmmDataSource, PriceableAmmPool, PriceableToken},
 };
@@ -422,6 +422,6 @@ fn convert_priceable_amm_pool(
                 pool.token_0_price.0,
             )?,
         ],
-        fee: subgraph_fee_to_f64(fee_tier, fee_unit),
+        fee: resolve_fee_to_f64(fee_tier, fee_unit),
     })
 }

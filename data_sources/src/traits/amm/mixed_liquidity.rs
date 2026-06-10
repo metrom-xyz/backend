@@ -83,6 +83,16 @@ mockall::mock! {
 
     #[async_trait::async_trait]
     impl ConcentratedLiquidityProcessableAmmDataSource for MixedLiquidityAmm {
+        fn supports_jit_indexing(&self) -> bool;
+
+        async fn register_jit_indexing_task(
+            &self,
+            pool_id: AmmPoolId,
+            campaign_id: alloy::primitives::B256,
+            from_time: NaiveDateTime,
+            to_time: NaiveDateTime,
+        ) -> anyhow::Result<()>;
+
         async fn fetch_concentrated_pool_at_block(
             &self,
             block_number: i64,

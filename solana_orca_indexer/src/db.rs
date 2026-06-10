@@ -388,7 +388,6 @@ impl BatchDb {
         tick_spacing: i32,
         tick: i32,
         sqrt_price: U256,
-        liquidity: U256,
     ) -> anyhow::Result<()> {
         self.ensure_tokens_exist(chain_adapter_client, chain_id, vec![token_a, token_b])
             .await?;
@@ -396,8 +395,8 @@ impl BatchDb {
         self.0
             .execute(
                 "INSERT INTO pools(
-                    chain_id, id, token_a, token_b, fee, tick_spacing, tick, sqrt_price, liquidity
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                    chain_id, id, token_a, token_b, fee, tick_spacing, tick, sqrt_price
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                 ON CONFLICT (chain_id, id) DO NOTHING",
                 &[
                     &chain_id,
@@ -408,13 +407,12 @@ impl BatchDb {
                     &tick_spacing,
                     &tick,
                     &sqrt_price,
-                    &liquidity,
                 ],
             )
             .await
             .context("Could not insert pool")?;
 
-        self.insert_pool_version(chain_id, slot, timestamp, id, tick, sqrt_price, liquidity)
+        self.insert_pool_version(chain_id, slot, timestamp, id, tick, sqrt_price)
             .await
     }
 
@@ -439,22 +437,10 @@ impl BatchDb {
             return Ok(());
         }
 
-        let liquidity: U256 = self
-            .0
-            .query_one(
-                "SELECT liquidity FROM pools WHERE chain_id = $1 AND id = $2",
-                &[&chain_id, &pool_id],
-            )
-            .await?
-            .try_get("liquidity")?;
-
-        self.insert_pool_version(
-            chain_id, slot, timestamp, pool_id, tick, sqrt_price, liquidity,
-        )
-        .await
+        self.insert_pool_version(chain_id, slot, timestamp, pool_id, tick, sqrt_price)
+            .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn insert_pool_version(
         &self,
         chain_id: i32,
@@ -463,18 +449,16 @@ impl BatchDb {
         pool_id: Address,
         tick: i32,
         sqrt_price: U256,
-        liquidity: U256,
     ) -> anyhow::Result<()> {
         self.0
             .execute(
                 "INSERT INTO pool_versions(
-                    chain_id, pool_id, slot, \"timestamp\", tick, sqrt_price, liquidity
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+                    chain_id, pool_id, slot, \"timestamp\", tick, sqrt_price
+                ) VALUES ($1, $2, $3, $4, $5, $6)
                 ON CONFLICT (chain_id, pool_id, slot) DO UPDATE SET
                     \"timestamp\" = EXCLUDED.\"timestamp\",
                     tick = EXCLUDED.tick,
-                    sqrt_price = EXCLUDED.sqrt_price,
-                    liquidity = EXCLUDED.liquidity",
+                    sqrt_price = EXCLUDED.sqrt_price",
                 &[
                     &chain_id,
                     &pool_id,
@@ -482,7 +466,6 @@ impl BatchDb {
                     &timestamp,
                     &tick,
                     &sqrt_price,
-                    &liquidity,
                 ],
             )
             .await

@@ -1,4 +1,4 @@
-use alloy::primitives::{Bytes, I256, U256};
+use alloy::primitives::{B256, Bytes, I256, U256};
 use chrono::NaiveDateTime;
 
 use crate::traits::{
@@ -51,6 +51,16 @@ pub enum ConcentratedAmmPoolUpdateEvent {
 
 #[async_trait::async_trait]
 pub trait ConcentratedLiquidityProcessableAmmDataSource: DataSource + TicksAmmDataSource {
+    fn supports_jit_indexing(&self) -> bool;
+
+    async fn register_jit_indexing_task(
+        &self,
+        pool_id: AmmPoolId,
+        campaign_id: B256,
+        from_time: NaiveDateTime,
+        to_time: NaiveDateTime,
+    ) -> anyhow::Result<()>;
+
     async fn fetch_concentrated_pool_at_block(
         &self,
         block_number: i64,
@@ -78,6 +88,16 @@ mockall::mock! {
 
     #[async_trait::async_trait]
     impl ConcentratedLiquidityProcessableAmmDataSource for ConcentratedLiquidityAmm {
+        fn supports_jit_indexing(&self) -> bool;
+
+        async fn register_jit_indexing_task(
+            &self,
+            pool_id: AmmPoolId,
+            campaign_id: B256,
+            from_time: NaiveDateTime,
+            to_time: NaiveDateTime,
+        ) -> anyhow::Result<()>;
+
         async fn fetch_concentrated_pool_at_block(
             &self,
             block_number: i64,

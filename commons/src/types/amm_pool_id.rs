@@ -31,6 +31,12 @@ use crate::types::address::{Address, AddressFromStrError, B256Address};
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct AmmPoolId(pub(crate) Address);
 
+impl AmmPoolId {
+    pub fn to_base58(&self) -> String {
+        self.0.to_base58()
+    }
+}
+
 macro_rules! impl_to_hex_ext_item {
     ($name:ident) => {
         fn $name(&self) -> String {

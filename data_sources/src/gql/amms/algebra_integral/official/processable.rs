@@ -118,6 +118,20 @@ struct PositionsAtBlockQuery {
 
 #[async_trait::async_trait]
 impl ConcentratedLiquidityProcessableAmmDataSource for AlgebraIntegralOfficialSubgraphClient {
+    fn supports_jit_indexing(&self) -> bool {
+        false
+    }
+
+    async fn register_jit_indexing_task(
+        &self,
+        _pool_id: AmmPoolId,
+        _campaign_id: alloy::primitives::B256,
+        _from_time: NaiveDateTime,
+        _to_time: NaiveDateTime,
+    ) -> anyhow::Result<()> {
+        anyhow::bail!("This data source does not support JIT indexing")
+    }
+
     async fn fetch_concentrated_pool_at_block(
         &self,
         block_number: i64,

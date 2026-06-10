@@ -17,7 +17,7 @@ use metrom_commons::types::{
 use crate::{
     gql::{
         PAGE_SIZE, uniswap_v3_amm_official_subgraph_schema as schema,
-        utils::{serde_i256_to_i32, subgraph_fee_to_f64},
+        utils::{serde_i256_to_i32, resolve_fee_to_f64},
     },
     traits::amm::{PriceableAmmDataSource, PriceableAmmPool, PriceableToken},
 };
@@ -400,7 +400,7 @@ fn convert_priceable_amm_pool(
         .try_into()
         .with_context(|| format!("Could not parse fee tier {} to i32", pool.fee_tier.0))?;
 
-    let fee = subgraph_fee_to_f64(fee_tier, fee_unit);
+    let fee = resolve_fee_to_f64(fee_tier, fee_unit);
 
     Ok(PriceableAmmPool {
         dex,

@@ -76,6 +76,15 @@ specs, intentional `unimplemented!()` / `unsafe` reasoning). Never explain
 what the code does — the code says that already. No banner comments, no
 restating signatures, no "this function does X" headers.
 
+## Logging
+
+Inline as much context as possible directly into the log message string rather
+than passing it as `tracing` span/field arguments. Prefer
+`tracing::error!("No data source for dex {dex} on chain {chain_id}; campaign
+{campaign_id} skipped")` over `tracing::error!(%dex, %chain_id, %campaign_id,
+"No data source")`. The rendered message should be self-contained and readable
+without a structured-log viewer.
+
 ## Big-picture architecture
 
 Three runnable services plus a constellation of supporting crates:

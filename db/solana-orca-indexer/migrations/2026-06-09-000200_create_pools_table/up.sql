@@ -7,7 +7,6 @@ CREATE TABLE pools (
     tick_spacing INTEGER NOT NULL,
     tick INTEGER NOT NULL,
     sqrt_price NUMERIC NOT NULL,
-    liquidity NUMERIC NOT NULL,
     PRIMARY KEY (chain_id, id),
     CONSTRAINT fk_token_a FOREIGN KEY (chain_id, token_a) REFERENCES tokens(chain_id, "address"),
     CONSTRAINT fk_token_b FOREIGN KEY (chain_id, token_b) REFERENCES tokens(chain_id, "address")

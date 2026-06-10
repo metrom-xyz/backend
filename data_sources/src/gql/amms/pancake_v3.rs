@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use alloy::primitives::U256;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    address::Address, amm::Amm, amm_pool_id::AmmPoolId, positions::ConcentratedAmmPoolLiquidityPositions,
+    address::Address, amm::Amm, amm_pool_id::AmmPoolId,
+    positions::ConcentratedAmmPoolLiquidityPositions,
 };
 
 use crate::{
@@ -54,6 +55,20 @@ impl DataSource for PancakeV3SubgraphClient {
 
 #[async_trait::async_trait]
 impl ConcentratedLiquidityProcessableAmmDataSource for PancakeV3SubgraphClient {
+    fn supports_jit_indexing(&self) -> bool {
+        false
+    }
+
+    async fn register_jit_indexing_task(
+        &self,
+        _pool_id: AmmPoolId,
+        _campaign_id: alloy::primitives::B256,
+        _from_time: NaiveDateTime,
+        _to_time: NaiveDateTime,
+    ) -> anyhow::Result<()> {
+        anyhow::bail!("This data source does not support JIT indexing")
+    }
+
     async fn fetch_concentrated_pool_at_block(
         &self,
         block_number: i64,

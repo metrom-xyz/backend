@@ -215,7 +215,6 @@ async fn seed(
             whirlpool.tick_spacing as i32,
             whirlpool.tick_current_index,
             U256::from(whirlpool.sqrt_price),
-            U256::from(whirlpool.liquidity),
         )
         .await?;
 

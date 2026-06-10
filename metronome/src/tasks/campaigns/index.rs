@@ -1,15 +1,19 @@
 mod validate;
 
+use alloy::primitives::B256;
 use anyhow::Context;
+use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    BlockNumberAndTimestamp, address::Address, campaign_target::CampaignTarget,
-    chain_type::ChainType,
+    BlockNumberAndTimestamp, address::Address, amm_pool_id::AmmPoolId,
+    campaign_target::CampaignTarget, chain_type::ChainType,
 };
 use metrom_data_sources::{registry::DataSourcesRegistry, traits::metrom::MetromDataSource};
 use metrom_resolver_client::ResolverClient;
 use std::sync::Arc;
 use tokio::task::JoinSet;
 use tracing::Instrument;
+
+use crate::db::indexing::IndexingBundle;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
@@ -83,40 +87,14 @@ pub async fn index_campaigns(
         };
     }
 
-    let registrations: Vec<(Address, alloy::primitives::B256, chrono::NaiveDateTime, chrono::NaiveDateTime)> =
-        indexed_campaigns
-            .iter()
-            .filter(|b| b.campaign.valid)
-            .filter_map(|b| {
-                let asset = match b.target.as_ref()? {
-                    CampaignTarget::HoldFungibleAsset(t) => t.asset,
-                    CampaignTarget::Erc4626Vault(t) => t.vault,
-                    _ => return None,
-                };
-                Some((asset, b.campaign.id, b.campaign.from, b.campaign.to))
-            })
-            .collect();
+    let registrations = collect_indexing_registrations(&indexed_campaigns);
 
     let (valid, invalid) = db
         .advance_indexing(chain_type, chain_id, to_block.number, indexed_campaigns)
         .await
         .context("Could not advance indexing in the database")?;
 
-    if let Ok(fungible_assets) = data_sources_registry.try_get_fungible_asset(chain_type, chain_id) {
-        for (asset, campaign_id, from, to) in registrations {
-            if let Err(err) = fungible_assets
-                .register_indexing_task(asset, campaign_id, from, to)
-                .await
-            {
-                tracing::error!(
-                    %asset,
-                    %campaign_id,
-                    ?err,
-                    "Could not register fungible asset indexing task; manual recovery may be required"
-                );
-            }
-        }
-    }
+    register_indexing_tasks(&data_sources_registry, chain_type, chain_id, registrations).await;
 
     if valid + invalid == 0 {
         tracing::info!(
@@ -160,6 +138,126 @@ pub async fn resolve_from_block_number(
     };
 
     Ok(from_block)
+}
+
+enum IndexingRegistration {
+    FungibleAsset {
+        asset: Address,
+        campaign_id: B256,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    },
+    AmmPool {
+        dex: String,
+        pool: AmmPoolId,
+        campaign_id: B256,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    },
+}
+
+fn collect_indexing_registrations(bundles: &[IndexingBundle]) -> Vec<IndexingRegistration> {
+    bundles
+        .iter()
+        .filter(|bundle| bundle.campaign.valid)
+        .filter_map(|bundle| {
+            let campaign_id = bundle.campaign.id;
+            let from = bundle.campaign.from;
+            let to = bundle.campaign.to;
+            match bundle.target.as_ref()? {
+                CampaignTarget::HoldFungibleAsset(target) => {
+                    Some(IndexingRegistration::FungibleAsset {
+                        asset: target.asset,
+                        campaign_id,
+                        from,
+                        to,
+                    })
+                }
+                CampaignTarget::Erc4626Vault(target) => Some(IndexingRegistration::FungibleAsset {
+                    asset: target.vault,
+                    campaign_id,
+                    from,
+                    to,
+                }),
+                CampaignTarget::AmmPoolLiquidity(target) => Some(IndexingRegistration::AmmPool {
+                    dex: target.dex.clone(),
+                    pool: target.pool,
+                    campaign_id,
+                    from,
+                    to,
+                }),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+async fn register_indexing_tasks(
+    registry: &DataSourcesRegistry,
+    chain_type: ChainType,
+    chain_id: i32,
+    registrations: Vec<IndexingRegistration>,
+) {
+    for registration in registrations {
+        let result = match &registration {
+            IndexingRegistration::FungibleAsset {
+                asset,
+                campaign_id,
+                from,
+                to,
+            } => {
+                let Ok(data_source) = registry.try_get_fungible_asset(chain_type, chain_id) else {
+                    tracing::error!(
+                        "No fungible asset data source for chain type {chain_type} and id {chain_id}; campaign {campaign_id} (asset {asset}) will not be indexed, manual recovery may be required"
+                    );
+                    continue;
+                };
+                data_source
+                    .register_indexing_task(*asset, *campaign_id, *from, *to)
+                    .await
+            }
+            IndexingRegistration::AmmPool {
+                dex,
+                pool,
+                campaign_id,
+                from,
+                to,
+            } => {
+                let Ok(data_source) = registry
+                    .try_get_concentrated_liquidity_processable_dex(chain_type, chain_id, dex)
+                else {
+                    tracing::error!(
+                        "No concentrated-liquidity data source for dex {dex} on chain type {chain_type} and id {chain_id}; campaign {campaign_id} (pool {pool}) will not be indexed, manual recovery may be required"
+                    );
+                    continue;
+                };
+                if !data_source.supports_jit_indexing() {
+                    continue;
+                }
+                data_source
+                    .register_jit_indexing_task(*pool, *campaign_id, *from, *to)
+                    .await
+            }
+        };
+
+        if let Err(err) = result {
+            match &registration {
+                IndexingRegistration::FungibleAsset {
+                    asset, campaign_id, ..
+                } => tracing::error!(
+                    "Could not register fungible asset indexing task for campaign {campaign_id} (asset {asset}); manual recovery may be required: {err:?}"
+                ),
+                IndexingRegistration::AmmPool {
+                    dex,
+                    pool,
+                    campaign_id,
+                    ..
+                } => tracing::error!(
+                    "Could not register AMM pool JIT indexing task for campaign {campaign_id} (dex {dex}, pool {pool}); manual recovery may be required: {err:?}"
+                ),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
