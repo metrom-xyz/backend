@@ -2,12 +2,15 @@ use std::collections::HashMap;
 
 use alloy::primitives::U256;
 use anyhow::Context;
-use metrom_commons::types::{
-    address::Address,
-    amm::Amm,
-    amm_pool_id::AmmPoolId,
-    amm_pool_liquidity_type::AmmPoolLiquidityType,
-    serde::{SerdeAddress, SerdeF64, SerdeU256},
+use metrom_commons::{
+    types::{
+        address::Address,
+        amm::Amm,
+        amm_pool_id::AmmPoolId,
+        amm_pool_liquidity_type::AmmPoolLiquidityType,
+        serde::{SerdeAddress, SerdeF64, SerdeU256},
+    },
+    utils::humanize_u256,
 };
 use serde::Deserialize;
 use tokio_postgres::types::Type;
@@ -44,8 +47,8 @@ struct OrcaPool {
     fee_rate: u32,
     liquidity: SerdeU256,
     price: SerdeF64,
-    token_balance_a: SerdeF64,
-    token_balance_b: SerdeF64,
+    token_balance_a: SerdeU256,
+    token_balance_b: SerdeU256,
     token_a: OrcaToken,
     token_b: OrcaToken,
 }
@@ -216,7 +219,13 @@ impl OrcaPriceableSvmIndexerClient {
                             decimals: pool.token_a.decimals,
                             symbol: symbol_a,
                             name: name_a,
-                            tvl: pool.token_balance_a.0,
+                            tvl: humanize_u256(pool.token_balance_a.0, pool.token_a.decimals as u8)
+                                .with_context(|| {
+                                    format!(
+                                        "Could not humanize token 0 amount {} with decimals {}",
+                                        pool.token_balance_a.0, pool.token_a.decimals
+                                    )
+                                })?,
                             token0_price: 1.0,
                         },
                         PriceableToken {
@@ -224,7 +233,13 @@ impl OrcaPriceableSvmIndexerClient {
                             decimals: pool.token_b.decimals,
                             symbol: symbol_b,
                             name: name_b,
-                            tvl: pool.token_balance_b.0,
+                            tvl: humanize_u256(pool.token_balance_b.0, pool.token_b.decimals as u8)
+                                .with_context(|| {
+                                    format!(
+                                        "Could not humanize token 1 amount {} with decimals {}",
+                                        pool.token_balance_b.0, pool.token_b.decimals
+                                    )
+                                })?,
                             token0_price: if price == 0.0 { 0.0 } else { 1.0 / price },
                         },
                     ],
