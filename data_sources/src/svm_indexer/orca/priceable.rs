@@ -19,11 +19,22 @@ use crate::{
 };
 
 const ADDRESSES_PER_REQUEST: usize = 100;
-const SEARCH_PAGE_SIZE: u32 = 50;
+const PAGE_SIZE: u32 = 100;
 
 #[derive(Deserialize)]
 struct PoolsEnvelope {
     data: Vec<OrcaPool>,
+    meta: PoolsMeta,
+}
+
+#[derive(Deserialize)]
+struct PoolsMeta {
+    cursor: PoolsCursor,
+}
+
+#[derive(Deserialize)]
+struct PoolsCursor {
+    next: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -69,20 +80,10 @@ impl PriceableAmmDataSource for OrcaPriceableSvmIndexerClient {
                 .collect::<Vec<_>>()
                 .join(",");
             let url = format!(
-                "{}/v2/solana/pools?addresses={addresses}&size={}",
-                self.api_url,
-                chunk.len()
+                "{}/v2/solana/pools?addresses={addresses}&size={PAGE_SIZE}",
+                self.api_url
             );
-            let envelope: PoolsEnvelope = self
-                .http
-                .get(&url)
-                .send()
-                .await
-                .with_context(|| format!("Could not fetch Orca pools at {url}"))?
-                .json()
-                .await
-                .with_context(|| format!("Could not decode Orca pools at {url}"))?;
-            pools.extend(envelope.data);
+            pools.extend(self.fetch_all_pages(&url).await?);
         }
 
         self.to_priceable_pools(pools)
@@ -102,20 +103,12 @@ impl PriceableAmmDataSource for OrcaPriceableSvmIndexerClient {
             .collect::<Vec<_>>()
             .join(",");
         let url = format!(
-            "{}/v2/solana/pools/search?userTokens={user_tokens}&size={SEARCH_PAGE_SIZE}",
+            "{}/v2/solana/pools/search?userTokens={user_tokens}&size={PAGE_SIZE}",
             self.api_url
         );
-        let envelope: PoolsEnvelope = self
-            .http
-            .get(&url)
-            .send()
-            .await
-            .with_context(|| format!("Could not search Orca pools at {url}"))?
-            .json()
-            .await
-            .with_context(|| format!("Could not decode Orca pool search at {url}"))?;
+        let pools = self.fetch_all_pages(&url).await?;
 
-        self.to_priceable_pools(envelope.data)
+        self.to_priceable_pools(pools)
     }
 
     async fn fetch_active_liquidity_by_addresses(
@@ -161,6 +154,32 @@ impl PriceableAmmDataSource for OrcaPriceableSvmIndexerClient {
 }
 
 impl OrcaPriceableSvmIndexerClient {
+    async fn fetch_all_pages(&self, url: &str) -> anyhow::Result<Vec<OrcaPool>> {
+        let mut pools = vec![];
+        let mut next: Option<String> = None;
+        loop {
+            let page_url = match &next {
+                Some(cursor) => format!("{url}&next={cursor}"),
+                None => url.to_string(),
+            };
+            let envelope: PoolsEnvelope = self
+                .http
+                .get(&page_url)
+                .send()
+                .await
+                .with_context(|| format!("Could not fetch Orca pools at {page_url}"))?
+                .json()
+                .await
+                .with_context(|| format!("Could not decode Orca pools at {page_url}"))?;
+            pools.extend(envelope.data);
+            match envelope.meta.cursor.next {
+                Some(cursor) => next = Some(cursor),
+                None => break,
+            }
+        }
+        Ok(pools)
+    }
+
     fn to_priceable_pools(
         &self,
         pools: Vec<OrcaPool>,
