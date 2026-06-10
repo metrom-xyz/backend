@@ -144,7 +144,7 @@ pub async fn fetch_whitelisted_token_rates(
         .await
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
-            message: "Could not fetch current rates using multicall".into(),
+            message: format!("Could not fetch current rates using multicall on chain {chain_id}"),
             cause: Some(cause.into()),
         })?;
     let mut raw_current_rates = raw_current_rates.into_iter();
@@ -254,7 +254,9 @@ pub async fn fetch_circulating_supplies(
         .await
         .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
-            message: "Could not fetch circulating supplies using multicall".into(),
+            message: format!(
+                "Could not fetch circulating supplies using multicall on chain {chain_id}"
+            ),
             cause: Some(cause.into()),
         })?;
 
