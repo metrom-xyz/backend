@@ -6677,7 +6677,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-evm-chain-adapter"
-version = "1.12.1"
+version = "1.12.2"
 dependencies = [
  "alloy",
  "anyhow",
