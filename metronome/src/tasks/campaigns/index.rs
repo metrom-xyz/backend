@@ -212,8 +212,14 @@ async fn register_indexing_tasks(
                     );
                     continue;
                 };
+                if !data_source.supports_jit_indexing() {
+                    tracing::error!(
+                        "Tried to register an indexing task on a fungible asset data source that does not support it on chain type {chain_type} and id {chain_id}; campaign {campaign_id} will not be indexed, manual recovery may be required"
+                    );
+                    continue;
+                }
                 data_source
-                    .register_indexing_task(*asset, *campaign_id, *from, *to)
+                    .register_jit_indexing_task(*asset, *campaign_id, *from, *to)
                     .await
             }
             IndexingRegistration::AmmPool {

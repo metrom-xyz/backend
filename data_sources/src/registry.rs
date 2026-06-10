@@ -106,7 +106,7 @@ pub enum FungibleAssetsDataSourceConfig {
     HypersyncIndexed {
         db_connection_string: String,
         db_ca_certificate_path: Option<String>,
-        indexer_endpoint: Option<String>,
+        indexer_endpoint: String,
     },
 }
 

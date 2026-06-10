@@ -69,7 +69,7 @@ impl PriceableAmmDataSource for OrcaPriceableSvmIndexerClient {
                 .collect::<Vec<_>>()
                 .join(",");
             let url = format!(
-                "{}/pools?addresses={addresses}&size={}",
+                "{}/v2/solana/pools?addresses={addresses}&size={}",
                 self.api_url,
                 chunk.len()
             );
@@ -102,7 +102,7 @@ impl PriceableAmmDataSource for OrcaPriceableSvmIndexerClient {
             .collect::<Vec<_>>()
             .join(",");
         let url = format!(
-            "{}/pools/search?userTokens={user_tokens}&size={SEARCH_PAGE_SIZE}",
+            "{}/v2/solana/pools/search?userTokens={user_tokens}&size={SEARCH_PAGE_SIZE}",
             self.api_url
         );
         let envelope: PoolsEnvelope = self

@@ -36,28 +36,24 @@ pub trait FungibleAssetsDataSource: DataSource {
 
     async fn is_asset_supported(&self, asset: Address) -> anyhow::Result<bool>;
 
-    fn supports_fungible_asset_updates(&self) -> bool {
-        false
-    }
+    fn supports_fungible_asset_updates(&self) -> bool;
 
     async fn fetch_transfers(
         &self,
-        _asset: Address,
-        _from_block: i64,
-        _to_block: i64,
-    ) -> anyhow::Result<Vec<Update<FungibleAssetUpdateEvent>>> {
-        anyhow::bail!("This data source does not support fungible asset transfer updates")
-    }
+        asset: Address,
+        from_block: i64,
+        to_block: i64,
+    ) -> anyhow::Result<Vec<Update<FungibleAssetUpdateEvent>>>;
 
-    async fn register_indexing_task(
+    fn supports_jit_indexing(&self) -> bool;
+
+    async fn register_jit_indexing_task(
         &self,
-        _asset: Address,
-        _campaign_id: B256,
-        _from_time: NaiveDateTime,
-        _to_time: NaiveDateTime,
-    ) -> anyhow::Result<()> {
-        Ok(())
-    }
+        asset: Address,
+        campaign_id: B256,
+        from_time: NaiveDateTime,
+        to_time: NaiveDateTime,
+    ) -> anyhow::Result<()>;
 }
 
 mockall::mock! {
@@ -82,7 +78,9 @@ mockall::mock! {
             to_block: i64,
         ) -> anyhow::Result<Vec<Update<FungibleAssetUpdateEvent>>>;
 
-        async fn register_indexing_task(
+        fn supports_jit_indexing(&self) -> bool;
+
+        async fn register_jit_indexing_task(
             &self,
             asset: Address,
             campaign_id: B256,

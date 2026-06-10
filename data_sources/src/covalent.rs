@@ -1,6 +1,6 @@
 use std::{collections::HashMap, num::NonZeroU32, time::Duration};
 
-use alloy::primitives::U256;
+use alloy::primitives::{B256, U256};
 use anyhow::{Context, anyhow};
 use chrono::NaiveDateTime;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
@@ -14,8 +14,10 @@ use metrom_commons::{
 use serde::Deserialize;
 
 use crate::traits::{
-    DataSource,
-    fungible_assets::{DEFAULT_BLACKLISTED_ADDRESSES, FungibleAssetsDataSource},
+    DataSource, Update,
+    fungible_assets::{
+        DEFAULT_BLACKLISTED_ADDRESSES, FungibleAssetUpdateEvent, FungibleAssetsDataSource,
+    },
 };
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -192,6 +194,33 @@ impl FungibleAssetsDataSource for CovalentApiClient {
         };
 
         Ok(!envelope.items.is_empty())
+    }
+
+    fn supports_fungible_asset_updates(&self) -> bool {
+        false
+    }
+
+    async fn fetch_transfers(
+        &self,
+        _asset: Address,
+        _from_block: i64,
+        _to_block: i64,
+    ) -> anyhow::Result<Vec<Update<FungibleAssetUpdateEvent>>> {
+        anyhow::bail!("This data source does not support fungible asset updates")
+    }
+
+    fn supports_jit_indexing(&self) -> bool {
+        false
+    }
+
+    async fn register_jit_indexing_task(
+        &self,
+        _asset: Address,
+        _campaign_id: B256,
+        _from_time: NaiveDateTime,
+        _to_time: NaiveDateTime,
+    ) -> anyhow::Result<()> {
+        anyhow::bail!("This data source does not support JIT indexing")
     }
 }
 

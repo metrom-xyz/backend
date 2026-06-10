@@ -21,7 +21,7 @@ const REGISTER_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct HypersyncIndexedFungibleAssetsClient {
     chain_id: i32,
     pool: Pool,
-    indexer_endpoint: Option<String>,
+    indexer_endpoint: String,
     http: RetryableReqwestClient,
 }
 
@@ -39,14 +39,14 @@ impl HypersyncIndexedFungibleAssetsClient {
         chain_id: i32,
         connection_string: String,
         ca_certificate_path: Option<String>,
-        indexer_endpoint: Option<String>,
+        indexer_endpoint: String,
     ) -> anyhow::Result<Self> {
         let pool = metrom_commons::db::connect(connection_string, ca_certificate_path, 1).await?;
         let http = get_retryable_http_client(REGISTER_TIMEOUT)?;
         Ok(Self {
             chain_id,
             pool,
-            indexer_endpoint: indexer_endpoint.map(|s| s.trim_end_matches('/').into()),
+            indexer_endpoint: indexer_endpoint.trim_end_matches('/').into(),
             http,
         })
     }
@@ -180,25 +180,18 @@ impl FungibleAssetsDataSource for HypersyncIndexedFungibleAssetsClient {
         Ok(out)
     }
 
-    async fn register_indexing_task(
+    fn supports_jit_indexing(&self) -> bool {
+        true
+    }
+
+    async fn register_jit_indexing_task(
         &self,
         asset: Address,
         campaign_id: B256,
         from_time: NaiveDateTime,
         to_time: NaiveDateTime,
     ) -> anyhow::Result<()> {
-        let Some(endpoint) = self.indexer_endpoint.as_deref() else {
-            tracing::warn!(
-                chain_id = self.chain_id,
-                %asset,
-                %campaign_id,
-                "indexer_endpoint not configured; skipping push registration. \
-                 The indexer will not learn about this task until manual registration."
-            );
-            return Ok(());
-        };
-
-        let url = format!("{endpoint}/v1/register");
+        let url = format!("{}/v1/register", self.indexer_endpoint);
         let payload = RegisterPayload {
             chain_id: self.chain_id,
             token: asset,
