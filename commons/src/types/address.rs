@@ -137,7 +137,7 @@ impl Serialize for Address {
     where
         S: Serializer,
     {
-        serializer.serialize_str(&self.to_string())
+        serializer.serialize_str(&self.encode_hex_with_prefix())
     }
 }
 
@@ -514,5 +514,15 @@ mod test {
                 .unwrap();
         let prefixed: Address = "0x2::sui::SUI".parse().unwrap();
         assert_eq!(bare, prefixed);
+    }
+
+    #[test]
+    fn test_b160_serialize_unchanged() {
+        let inner: alloy::primitives::Address =
+            "0xae53a3f010e832cc4d11ac32cbe8edaea6e97749".parse().unwrap();
+        let addr = Address::B160(inner);
+        let addr_json = serde_json::to_string(&addr).unwrap();
+        let inner_json = serde_json::to_string(&inner).unwrap();
+        assert_eq!(addr_json, inner_json, "Address::B160 serialize must match inner alloy Address");
     }
 }
