@@ -128,17 +128,8 @@ pub struct AcceptCampaignOwnership {
     pub owner: [u8; 32],
 }
 
-pub fn coin_address(type_name: &str) -> anyhow::Result<[u8; 32]> {
-    let address = type_name
-        .split("::")
-        .next()
-        .ok_or_else(|| anyhow!("empty coin type name"))?;
-    let address = address.strip_prefix("0x").unwrap_or(address);
-    let decoded = hex::decode(address).context("decode coin type address")?;
-    if decoded.len() > 32 {
-        anyhow::bail!("coin type address longer than 32 bytes");
-    }
-    let mut out = [0u8; 32];
-    out[32 - decoded.len()..].copy_from_slice(&decoded);
-    Ok(out)
+pub fn coin_address(type_name: &str) -> anyhow::Result<Address> {
+    type_name
+        .parse::<Address>()
+        .with_context(|| format!("Could not parse coin type {type_name} to address"))
 }

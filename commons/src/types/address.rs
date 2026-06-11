@@ -8,28 +8,59 @@ use alloy::{
     primitives::{Address as B160Address, B256, Bytes, FixedBytes, wrap_fixed_bytes},
 };
 use postgres_types::{FromSql, ToSql};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
 
 use crate::types::amm_pool_id::AmmPoolId;
 
 wrap_fixed_bytes!(pub struct B256Address<32>;);
 
+/// Max length of a `B256Tagged` type specifier (the `module::NAME` suffix), in
+/// bytes. Move identifiers are short in practice; encoding rejects (never
+/// truncates) anything longer.
+const SPECIFIER_MAX_LEN: usize = 64;
+/// Contiguous buffer for a tagged address: 32-byte package + specifier.
+const TAGGED_BUF_LEN: usize = 32 + SPECIFIER_MAX_LEN;
+
 // this is a generalized version of an on-chain "address" representation,
 // to accomodate for non-EVM chains
 
-#[derive(Debug, Serialize, Copy, Clone, Eq, PartialEq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-#[serde(rename_all = "kebab-case")]
-#[serde(untagged)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, PartialOrd, Ord, Hash)]
 pub enum Address {
-    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "0x0000000000000000000000000000000000000001"))]
     /// EVM-style 160 bits address
     B160(B160Address),
-    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "0x0000000000000000000000000000000000000000000000000000000000000001"))]
     /// Generic 256 bits address (compatible with the Aptos format, for example)
     B256(B256Address),
+    /// Sui-style identity carrying a Move type specifier: a 32-byte package
+    /// address plus a UTF-8 `module::NAME` suffix. Stored contiguously as
+    /// `package (32 bytes) ++ specifier`, so on the wire its length is always
+    /// `> 32`, which distinguishes it from a plain address. `len` is the total
+    /// used length (`33..=TAGGED_BUF_LEN`).
+    B256Tagged {
+        bytes: [u8; TAGGED_BUF_LEN],
+        len: u8,
+    },
 }
+
+#[cfg(feature = "utoipa")]
+impl utoipa::PartialSchema for Address {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{ObjectBuilder, SchemaType, Type};
+        ObjectBuilder::new()
+            .schema_type(SchemaType::Type(Type::String))
+            .examples([
+                "0x0000000000000000000000000000000000000001".to_string(),
+                "0x0000000000000000000000000000000000000000000000000000000000000001".to_string(),
+                "0x0000000000000000000000000000000000000000000000000000000000000002::sui::SUI"
+                    .to_string(),
+            ])
+            .build()
+            .into()
+    }
+}
+
+#[cfg(feature = "utoipa")]
+impl utoipa::ToSchema for Address {}
 
 impl Address {
     pub const ZERO_B160: Self = Self::B160(B160Address::ZERO);
@@ -39,6 +70,7 @@ impl Address {
         match self {
             Self::B160(value) => value.is_zero(),
             Self::B256(value) => value.is_zero(),
+            Self::B256Tagged { bytes, .. } => bytes[..32].iter().all(|byte| *byte == 0),
         }
     }
 
@@ -57,6 +89,10 @@ impl Address {
         match self {
             Self::B160(address) => Ok(address.0.0.as_slice().try_into()?),
             Self::B256(address) => Ok(*address),
+            Self::B256Tagged { bytes, .. } => {
+                let package: [u8; 32] = bytes[..32].try_into().unwrap();
+                Ok(B256Address(package.into()))
+            }
         }
     }
 
@@ -64,11 +100,44 @@ impl Address {
         match self {
             Self::B160(address) => address.as_slice(),
             Self::B256(address) => address.as_slice(),
+            Self::B256Tagged { bytes, len } => &bytes[..*len as usize],
         }
     }
 
     pub fn to_base58(&self) -> String {
         bs58::encode(self.as_slice()).into_string()
+    }
+
+    fn from_tagged_bytes(value: &[u8]) -> Self {
+        let mut bytes = [0u8; TAGGED_BUF_LEN];
+        bytes[..value.len()].copy_from_slice(value);
+        Self::B256Tagged {
+            bytes,
+            len: value.len() as u8,
+        }
+    }
+
+    fn tagged_hex(bytes: &[u8], len: u8, upper: bool, prefix: bool) -> String {
+        let package = if upper {
+            alloy::hex::encode_upper(&bytes[..32])
+        } else {
+            alloy::hex::encode(&bytes[..32])
+        };
+        let specifier = String::from_utf8_lossy(&bytes[32..len as usize]);
+        if prefix {
+            format!("0x{package}::{specifier}")
+        } else {
+            format!("{package}::{specifier}")
+        }
+    }
+}
+
+impl Serialize for Address {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&self.to_string())
     }
 }
 
@@ -82,22 +151,38 @@ impl<'de> Deserialize<'de> for Address {
     }
 }
 
-macro_rules! impl_to_hex_ext_item {
-    ($name:ident) => {
-        fn $name(&self) -> String {
-            match self {
-                Self::B160(value) => value.$name(),
-                Self::B256(value) => value.$name(),
-            }
-        }
-    };
-}
-
 impl ToHexExt for Address {
-    impl_to_hex_ext_item!(encode_hex);
-    impl_to_hex_ext_item!(encode_hex_with_prefix);
-    impl_to_hex_ext_item!(encode_hex_upper);
-    impl_to_hex_ext_item!(encode_hex_upper_with_prefix);
+    fn encode_hex(&self) -> String {
+        match self {
+            Self::B160(value) => value.encode_hex(),
+            Self::B256(value) => value.encode_hex(),
+            Self::B256Tagged { bytes, len } => Self::tagged_hex(bytes, *len, false, false),
+        }
+    }
+
+    fn encode_hex_with_prefix(&self) -> String {
+        match self {
+            Self::B160(value) => value.encode_hex_with_prefix(),
+            Self::B256(value) => value.encode_hex_with_prefix(),
+            Self::B256Tagged { bytes, len } => Self::tagged_hex(bytes, *len, false, true),
+        }
+    }
+
+    fn encode_hex_upper(&self) -> String {
+        match self {
+            Self::B160(value) => value.encode_hex_upper(),
+            Self::B256(value) => value.encode_hex_upper(),
+            Self::B256Tagged { bytes, len } => Self::tagged_hex(bytes, *len, true, false),
+        }
+    }
+
+    fn encode_hex_upper_with_prefix(&self) -> String {
+        match self {
+            Self::B160(value) => value.encode_hex_upper_with_prefix(),
+            Self::B256(value) => value.encode_hex_upper_with_prefix(),
+            Self::B256Tagged { bytes, len } => Self::tagged_hex(bytes, *len, true, true),
+        }
+    }
 }
 
 impl From<B160Address> for Address {
@@ -167,7 +252,7 @@ impl From<B256> for Address {
 
 #[derive(Error, Debug)]
 pub enum AddressTryFromBytesError {
-    #[error("{0} bytes provided, expected a maximum oif 32")]
+    #[error("{0} bytes provided, expected a maximum of {TAGGED_BUF_LEN}")]
     TooLong(usize),
     #[error("Invalid hex provided: cannot convert to address")]
     Invalid,
@@ -178,16 +263,18 @@ impl TryFrom<&[u8]> for Address {
 
     fn try_from(value: &[u8]) -> Result<Self, AddressTryFromBytesError> {
         let value_len = value.len();
-        if value_len > 32 {
-            Err(AddressTryFromBytesError::TooLong(value_len))
-        } else if value_len == 20 {
+        if value_len == 20 {
             let b160: [u8; 20] = value.try_into().unwrap();
             Ok(Self::B160(B160Address(b160.into())))
-        } else {
+        } else if value_len <= 32 {
             let start_index = 32 - value_len;
             let mut b256 = [0u8; 32];
             b256[start_index..].copy_from_slice(value);
             Ok(Self::B256(B256Address(b256.into())))
+        } else if value_len <= TAGGED_BUF_LEN {
+            Ok(Self::from_tagged_bytes(value))
+        } else {
+            Err(AddressTryFromBytesError::TooLong(value_len))
         }
     }
 }
@@ -197,6 +284,7 @@ impl From<Address> for Bytes {
         match value {
             Address::B160(value) => value.0.into(),
             Address::B256(value) => value.0.into(),
+            Address::B256Tagged { .. } => Bytes::copy_from_slice(value.as_slice()),
         }
     }
 }
@@ -231,6 +319,10 @@ pub enum AddressFromStrError {
     Parse(#[from] FromHexError),
     #[error("Invalid hex value provided: cannot convert to address")]
     InvalidHex(#[from] AddressTryFromBytesError),
+    #[error("Empty type specifier")]
+    EmptySpecifier,
+    #[error("Type specifier of {0} bytes exceeds the maximum of {SPECIFIER_MAX_LEN}")]
+    SpecifierTooLong(usize),
     #[error("Invalid format provided: cannot convert to address from neither hex nor base58")]
     InvalidFormat,
 }
@@ -239,6 +331,31 @@ impl FromStr for Address {
     type Err = AddressFromStrError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if let Some((package, specifier)) = s.split_once("::") {
+            let mut package_hex = package.strip_prefix("0x").unwrap_or(package).to_string();
+            if !package_hex.len().is_multiple_of(2) {
+                package_hex.insert(0, '0');
+            }
+            let package_bytes = Vec::from_hex(package_hex)?;
+            if package_bytes.len() > 32 {
+                return Err(AddressTryFromBytesError::TooLong(package_bytes.len()).into());
+            }
+            let specifier = specifier.as_bytes();
+            if specifier.is_empty() {
+                return Err(AddressFromStrError::EmptySpecifier);
+            }
+            if specifier.len() > SPECIFIER_MAX_LEN {
+                return Err(AddressFromStrError::SpecifierTooLong(specifier.len()));
+            }
+            let mut bytes = [0u8; TAGGED_BUF_LEN];
+            bytes[32 - package_bytes.len()..32].copy_from_slice(&package_bytes);
+            bytes[32..32 + specifier.len()].copy_from_slice(specifier);
+            return Ok(Self::B256Tagged {
+                bytes,
+                len: (32 + specifier.len()) as u8,
+            });
+        }
+
         let normalized = if let Some(stripped) = s.strip_prefix("0x") {
             Some(stripped)
         } else if let Some(stripped) = s.strip_prefix("\\x") {
@@ -269,13 +386,23 @@ impl Display for Address {
         match self {
             Self::B160(value) => write!(f, "{value}"),
             Self::B256(value) => write!(f, "{value}"),
+            Self::B256Tagged { bytes, len } => {
+                write!(
+                    f,
+                    "{}::{}",
+                    alloy::hex::encode_prefixed(&bytes[..32]),
+                    String::from_utf8_lossy(&bytes[32..*len as usize])
+                )
+            }
         }
     }
 }
 
 #[derive(Error, Debug)]
 pub enum AddressFromSql {
-    #[error("Invalid bytes length {0} for pool id, expected 20 or 32")]
+    #[error(
+        "Invalid bytes length {0} for address, expected 20, 32 or a tagged 33..={TAGGED_BUF_LEN}"
+    )]
     InvalidBytesLength(usize),
 }
 
@@ -288,6 +415,7 @@ impl<'a> FromSql<'a> for Address {
         match bytes.len() {
             20 => Ok(Self::B160(B160Address(bytes[..20].try_into().unwrap()))),
             32 => Ok(Self::B256(bytes[..32].try_into().unwrap())),
+            33..=TAGGED_BUF_LEN => Ok(Self::from_tagged_bytes(&bytes)),
             length => Err(AddressFromSql::InvalidBytesLength(length).into()),
         }
     }
@@ -307,6 +435,10 @@ impl ToSql for Address {
         match self {
             Self::B160(value) => value.to_sql(ty, out),
             Self::B256(value) => value.to_sql(ty, out),
+            Self::B256Tagged { .. } => {
+                out.extend_from_slice(self.as_slice());
+                Ok(tokio_postgres::types::IsNull::No)
+            }
         }
     }
 
@@ -349,5 +481,38 @@ mod test {
                 .parse::<Address>()
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn test_tagged_round_trip() {
+        let tag = "0x0000000000000000000000000000000000000000000000000000000000000002::sui::SUI";
+        let parsed: Address = tag.parse().unwrap();
+        assert!(matches!(parsed, Address::B256Tagged { .. }));
+        assert_eq!(parsed.to_string(), tag);
+
+        let bytes = parsed.as_slice().to_vec();
+        assert!(bytes.len() > 32);
+        let from_bytes: Address = bytes.as_slice().try_into().unwrap();
+        assert_eq!(parsed, from_bytes);
+    }
+
+    #[test]
+    fn test_tagged_short_package() {
+        let parsed: Address = "0x2::sui::SUI".parse().unwrap();
+        assert_eq!(
+            parsed.to_string(),
+            "0x0000000000000000000000000000000000000000000000000000000000000002::sui::SUI"
+        );
+    }
+
+    #[test]
+    fn test_tagged_bare_hex_package() {
+        // Sui's canonical type tag omits the `0x` package prefix
+        let bare: Address =
+            "0000000000000000000000000000000000000000000000000000000000000002::sui::SUI"
+                .parse()
+                .unwrap();
+        let prefixed: Address = "0x2::sui::SUI".parse().unwrap();
+        assert_eq!(bare, prefixed);
     }
 }

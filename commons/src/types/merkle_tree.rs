@@ -1,4 +1,5 @@
 use alloy::{
+    hex::ToHexExt,
     primitives::{B256, Bytes, U256, keccak256, ruint::FromUintError},
     sol_types::{
         SolType,
@@ -126,14 +127,51 @@ fn svm_encode_reward_assignment(
     Ok(encoded.to_vec())
 }
 
+#[derive(Error, Debug)]
+pub enum SuiEncodeRewardAssignmentError {
+    #[error("Asset {0} is not a tagged Sui coin type")]
+    AssetNotTagged(Address),
+    #[error("Invalid owner address for Sui chain")]
+    OwnerFormat(#[source] anyhow::Error),
+    #[error("Could not convert amount {0} to u64")]
+    AmountToU64(U256, #[source] FromUintError<u64>),
+    #[error("Could not BCS encode data")]
+    ToBytes(#[source] bcs::Error),
+}
+
+fn sui_encode_reward_assignment(
+    reward_assignment: &RewardAssignment,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Sync + Send>> {
+    if !matches!(reward_assignment.asset, Address::B256Tagged { .. }) {
+        return Err(SuiEncodeRewardAssignmentError::AssetNotTagged(reward_assignment.asset).into());
+    }
+
+    let owner = reward_assignment
+        .account
+        .as_b256()
+        .map_err(SuiEncodeRewardAssignmentError::OwnerFormat)?
+        .0
+        .0;
+    let token = reward_assignment.asset.encode_hex();
+    let amount: u64 = reward_assignment.amount.try_into().map_err(|err| {
+        SuiEncodeRewardAssignmentError::AmountToU64(reward_assignment.amount, err)
+    })?;
+
+    let mut out = to_bytes(&owner).map_err(SuiEncodeRewardAssignmentError::ToBytes)?;
+    out.extend(to_bytes(&token).map_err(SuiEncodeRewardAssignmentError::ToBytes)?);
+    out.extend(to_bytes(&amount).map_err(SuiEncodeRewardAssignmentError::ToBytes)?);
+    Ok(out)
+}
+
 fn encode_reward_assignment(
     target_chain_type: ChainType,
     reward_assignment: &RewardAssignment,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error + Sync + Send>> {
     match target_chain_type {
         ChainType::Evm => abi_encode_reward_assignment(reward_assignment),
-        ChainType::Aptos | ChainType::Sui => bcs_encode_reward_assignment(reward_assignment),
+        ChainType::Aptos => bcs_encode_reward_assignment(reward_assignment),
         ChainType::Svm => svm_encode_reward_assignment(reward_assignment),
+        ChainType::Sui => sui_encode_reward_assignment(reward_assignment),
     }
 }
 

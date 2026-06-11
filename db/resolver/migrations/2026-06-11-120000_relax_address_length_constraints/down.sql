@@ -1,0 +1,2 @@
+-- Irreversible: re-adding fixed-length CHECKs would reject already-stored
+-- non-EVM (Solana/Aptos/Sui) addresses. No-op down migration.

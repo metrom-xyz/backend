@@ -40,10 +40,7 @@ impl AmmPoolId {
 macro_rules! impl_to_hex_ext_item {
     ($name:ident) => {
         fn $name(&self) -> String {
-            match self.0 {
-                Address::B160(value) => value.$name(),
-                Address::B256(value) => value.$name(),
-            }
+            self.0.$name()
         }
     };
 }

@@ -68,7 +68,6 @@ pub struct MetromHandler {
 impl MetromHandler {
     async fn fetch_token(&self, type_name: &str) -> Result<Token> {
         let address = move_events::coin_address(type_name)?;
-        let address = Address::try_from(&address[..]).context("token address from bytes")?;
         let metadata = self
             .chain_adapter_client
             .fetch_tokens_metadata(HashSet::from([address]))
@@ -234,7 +233,7 @@ impl Handler for MetromHandler {
                     .bind::<Integer, _>(event.kind as i32)
                     .bind::<Bytea, _>(&event.data)
                     .bind::<Nullable<Bytea>, _>(event.specification_hash.as_deref())
-                    .bind::<Bytea, _>(&reward_token[..])
+                    .bind::<Bytea, _>(reward_token.as_slice())
                     .bind::<Text, _>(event.reward_amount.to_string())
                     .execute(conn)
                     .await
@@ -273,7 +272,7 @@ impl Handler for MetromHandler {
                     .bind::<Integer, _>(event.kind as i32)
                     .bind::<Bytea, _>(&event.data)
                     .bind::<Nullable<Bytea>, _>(event.specification_hash.as_deref())
-                    .bind::<Bytea, _>(&reward_token[..])
+                    .bind::<Bytea, _>(reward_token.as_slice())
                     .bind::<Text, _>(event.reward_amount.to_string())
                     .bind::<Text, _>(event.reward_fee.to_string())
                     .execute(conn)
@@ -411,7 +410,7 @@ impl Handler for MetromHandler {
                     .bind::<BigInt, _>(tx.event_seq)
                     .bind::<Bytea, _>(package_id)
                     .bind::<Bytea, _>(&event.campaign_id)
-                    .bind::<Bytea, _>(&token_address[..])
+                    .bind::<Bytea, _>(token_address.as_slice())
                     .bind::<Text, _>(event.amount.to_string())
                     .bind::<Bytea, _>(&event.receiver[..])
                     .execute(conn)
@@ -437,7 +436,7 @@ impl Handler for MetromHandler {
                     )
                     .bind::<Integer, _>(chain_id)
                     .bind::<Bytea, _>(package_id)
-                    .bind::<Bytea, _>(&token_address[..])
+                    .bind::<Bytea, _>(token_address.as_slice())
                     .bind::<Text, _>(event.minimum_rate.to_string())
                     .execute(conn)
                     .await
@@ -462,7 +461,7 @@ impl Handler for MetromHandler {
                     )
                     .bind::<Integer, _>(chain_id)
                     .bind::<Bytea, _>(package_id)
-                    .bind::<Bytea, _>(&token_address[..])
+                    .bind::<Bytea, _>(token_address.as_slice())
                     .bind::<Text, _>(event.minimum_rate.to_string())
                     .execute(conn)
                     .await
@@ -516,7 +515,7 @@ async fn upsert_transaction(conn: &mut Connection<'_>, chain_id: i32, tx: &TxMet
 async fn insert_token(
     conn: &mut Connection<'_>,
     chain_id: i32,
-    address: &[u8; 32],
+    address: &Address,
     token: &Token,
 ) -> Result<()> {
     diesel::sql_query(
@@ -524,7 +523,7 @@ async fn insert_token(
          VALUES ($1, $2, $3, $4, $5) ON CONFLICT (chain_id, \"address\") DO NOTHING",
     )
     .bind::<Integer, _>(chain_id)
-    .bind::<Bytea, _>(&address[..])
+    .bind::<Bytea, _>(address.as_slice())
     .bind::<Text, _>(&token.symbol)
     .bind::<Text, _>(&token.name)
     .bind::<Integer, _>(token.decimals)

@@ -12,7 +12,7 @@ const DEAD_ADDRESS_B160: AlloyAddress = address!("000000000000000000000000000000
 fn is_blacklisted(addr: &Address) -> bool {
     match addr {
         Address::B160(a) => *a.0 == *ZERO_ADDRESS_B160 || *a.0 == *DEAD_ADDRESS_B160,
-        Address::B256(_) => false,
+        Address::B256(_) | Address::B256Tagged { .. } => false,
     }
 }
 
