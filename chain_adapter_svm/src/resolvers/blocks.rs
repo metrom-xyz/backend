@@ -6,12 +6,10 @@ use moka::future::Cache;
 use solana_client::nonblocking::rpc_client::RpcClient;
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
-const AVERAGE_SLOT_TIME_MILLIS_RANGE: u64 = 1000;
-// `getBlocks` rejects ranges wider than 500k slots; keep each half-window below
-// half of that so a centered window never trips the limit.
-const SEARCH_HALF_WINDOW_SLOTS: u64 = 50_000;
-const MAX_SEARCH_HALF_WINDOW_SLOTS: u64 = 250_000;
-const MAX_WINDOW_EXPANSIONS: u32 = 4;
+const NOMINAL_SLOTS_PER_SECOND: f64 = 3.0;
+const LOWER_ANCHOR_BACKOFF_SLOTS: u64 = 50_000;
+const MAX_LOWER_ANCHOR_BACKOFFS: u32 = 8;
+const MAX_SEARCH_STEPS: u32 = 32;
 
 pub struct BlocksResolver {
     chain_id: i32,
@@ -52,122 +50,108 @@ impl BlocksResolver {
             return Ok(block);
         }
 
-        let (latest_safe_block, average_block_time_millis) = self
-            .fetch_latest_safe_block_and_calculate_average_block_time_millis()
-            .await?;
+        let target = timestamp.and_utc().timestamp();
 
-        let timestamp_unix = timestamp.and_utc().timestamp();
+        self.rate_limiter.until_ready().await;
+        let head_slot = self
+            .rpc_client
+            .get_slot()
+            .await
+            .context("Could not fetch latest slot")?;
+        let safe_slot = head_slot.saturating_sub(self.safe_slot_offset);
+        let (mut hi, mut t_hi) = self.confirmed_block_at_or_after(safe_slot).await?;
 
-        if timestamp_unix >= latest_safe_block.timestamp.and_utc().timestamp() {
-            self.block_at_timestamp_cache
-                .insert(timestamp, latest_safe_block)
-                .await;
-            return Ok(latest_safe_block);
-        }
-
-        let delta_millis =
-            (latest_safe_block.timestamp.and_utc().timestamp() - timestamp_unix) as f64 * 1000.0;
-        let estimated_slot = (latest_safe_block.number as f64
-            - delta_millis / average_block_time_millis as f64)
-            .max(0.0) as u64;
-
-        let mut half_window = SEARCH_HALF_WINDOW_SLOTS;
-        for _ in 0..=MAX_WINDOW_EXPANSIONS {
-            let from = estimated_slot.saturating_sub(half_window);
-            let to = (estimated_slot + half_window).min(latest_safe_block.number as u64);
-            if from >= to {
-                break;
-            }
-
-            let slots = self.fetch_confirmed_slots(from, to).await?;
-            let (Some(&first_slot), Some(&last_slot)) = (slots.first(), slots.last()) else {
-                half_window = (half_window * 2).min(MAX_SEARCH_HALF_WINDOW_SLOTS);
-                continue;
-            };
-
-            let first_time = self.fetch_slot_time(first_slot).await?;
-            let last_time = self.fetch_slot_time(last_slot).await?;
-
-            if timestamp_unix < first_time || timestamp_unix > last_time {
-                half_window = (half_window * 2).min(MAX_SEARCH_HALF_WINDOW_SLOTS);
-                continue;
-            }
-
-            let mut lo = 0usize;
-            let mut hi = slots.len() - 1;
-            let mut best_slot = first_slot;
-            let mut best_time = first_time;
-            while lo <= hi {
-                let mid = lo + (hi - lo) / 2;
-                let mid_time = self.fetch_slot_time(slots[mid]).await?;
-                if mid_time <= timestamp_unix {
-                    best_slot = slots[mid];
-                    best_time = mid_time;
-                    lo = mid + 1;
-                } else if mid == 0 {
-                    break;
-                } else {
-                    hi = mid - 1;
-                }
-            }
-
+        if target >= t_hi {
             let block = BlockNumberAndTimestamp {
-                number: best_slot as i64,
-                timestamp: DateTime::from_timestamp(best_time, 0).unwrap().naive_utc(),
+                number: hi as i64,
+                timestamp: DateTime::from_timestamp(t_hi, 0).unwrap().naive_utc(),
             };
             self.block_at_timestamp_cache.insert(timestamp, block).await;
             return Ok(block);
         }
 
-        anyhow::bail!(
-            "Could not resolve block at timestamp {timestamp}: target not bracketed within {half_window} slots of estimated slot {estimated_slot}"
-        );
-    }
+        let estimated_slot =
+            (hi as f64 - (t_hi - target) as f64 * NOMINAL_SLOTS_PER_SECOND).max(0.0) as u64;
+        let (mut lo, mut t_lo) = self.confirmed_block_at_or_after(estimated_slot).await?;
+        let mut guess = estimated_slot;
+        let mut backoff = LOWER_ANCHOR_BACKOFF_SLOTS;
+        let mut backoffs = 0;
+        while t_lo > target {
+            if guess == 0 || backoffs >= MAX_LOWER_ANCHOR_BACKOFFS {
+                anyhow::bail!(
+                    "Could not bracket a block at or before timestamp {timestamp} on chain with id {}",
+                    self.chain_id
+                );
+            }
+            guess = guess.saturating_sub(backoff);
+            backoff = backoff.saturating_mul(2);
+            backoffs += 1;
+            (lo, t_lo) = self.confirmed_block_at_or_after(guess).await?;
+        }
 
-    async fn fetch_latest_safe_block_and_calculate_average_block_time_millis(
-        &self,
-    ) -> anyhow::Result<(BlockNumberAndTimestamp, u64)> {
-        self.rate_limiter.until_ready().await;
-        let latest_fetched_slot = self
-            .rpc_client
-            .get_slot()
-            .await
-            .context("Could not fetch latest slot")?;
+        let mut best_slot = lo;
+        let mut best_time = t_lo;
 
-        self.rate_limiter.until_ready().await;
-        let latest_slot_timestamp = self
-            .rpc_client
-            .get_block_time(latest_fetched_slot)
-            .await
-            .context("Could not fetch latest slot timestamp")?;
+        for _ in 0..MAX_SEARCH_STEPS {
+            if hi <= lo + 1 || t_hi - t_lo <= 1 {
+                break;
+            }
 
-        let previous_slot_number = latest_fetched_slot - AVERAGE_SLOT_TIME_MILLIS_RANGE;
+            let frac = ((target - t_lo) as f64 / (t_hi - t_lo) as f64).clamp(0.0, 1.0);
+            let interpolated = (lo + ((hi - lo) as f64 * frac) as u64).clamp(lo + 1, hi - 1);
 
-        self.rate_limiter.until_ready().await;
-        let previous_slot_timestamp = self
-            .rpc_client
-            .get_block_time(previous_slot_number)
-            .await
-            .with_context(|| format!("Could not fetch slot with number {previous_slot_number}"))?;
+            let (slot, time) = self.confirmed_block_at_or_after(interpolated).await?;
+            let (slot, time) = if slot >= hi {
+                let mid = lo + (hi - lo) / 2;
+                let (slot, time) = self.confirmed_block_at_or_after(mid).await?;
+                if slot >= hi {
+                    break;
+                }
+                (slot, time)
+            } else {
+                (slot, time)
+            };
 
-        let latest_block = BlockNumberAndTimestamp {
-            number: latest_fetched_slot as i64,
-            timestamp: DateTime::from_timestamp(latest_slot_timestamp, 0)
-                .unwrap()
-                .naive_utc(),
+            if time <= target {
+                best_slot = slot;
+                best_time = time;
+                lo = slot;
+                t_lo = time;
+            } else {
+                hi = slot;
+                t_hi = time;
+            }
+        }
+
+        if hi > best_slot + 1 {
+            self.rate_limiter.until_ready().await;
+            let candidates = self
+                .rpc_client
+                .get_blocks(best_slot + 1, Some(hi - 1))
+                .await
+                .with_context(|| {
+                    format!(
+                        "Could not fetch confirmed slots in range {} to {}",
+                        best_slot + 1,
+                        hi - 1
+                    )
+                })?;
+            for &slot in candidates.iter().rev() {
+                let time = self.fetch_block_time(slot).await?;
+                if time <= target {
+                    best_slot = slot;
+                    best_time = time;
+                    break;
+                }
+            }
+        }
+
+        let block = BlockNumberAndTimestamp {
+            number: best_slot as i64,
+            timestamp: DateTime::from_timestamp(best_time, 0).unwrap().naive_utc(),
         };
-
-        let previous_block = BlockNumberAndTimestamp {
-            number: previous_slot_number as i64,
-            timestamp: DateTime::from_timestamp(previous_slot_timestamp, 0)
-                .unwrap()
-                .naive_utc(),
-        };
-
-        let average_block_time_millis =
-            calculate_average_block_time_millis(&previous_block, &latest_block);
-
-        Ok((latest_block, average_block_time_millis))
+        self.block_at_timestamp_cache.insert(timestamp, block).await;
+        Ok(block)
     }
 
     async fn fetch_latest_safe_block(&self) -> anyhow::Result<BlockNumberAndTimestamp> {
@@ -199,34 +183,31 @@ impl BlocksResolver {
         })
     }
 
-    async fn fetch_confirmed_slots(&self, from: u64, to: u64) -> anyhow::Result<Vec<u64>> {
+    async fn confirmed_block_at_or_after(&self, slot: u64) -> anyhow::Result<(u64, i64)> {
         self.rate_limiter.until_ready().await;
-        self.rpc_client
-            .get_blocks(from, Some(to))
+        if let Ok(time) = self.rpc_client.get_block_time(slot).await {
+            return Ok((slot, time));
+        }
+
+        self.rate_limiter.until_ready().await;
+        let slots = self
+            .rpc_client
+            .get_blocks_with_limit(slot, 1)
             .await
-            .with_context(|| format!("Could not fetch confirmed slots in range {from} to {to}"))
+            .with_context(|| format!("Could not fetch confirmed slot at or after {slot}"))?;
+        let found = *slots
+            .first()
+            .with_context(|| format!("No confirmed slot at or after {slot}"))?;
+        Ok((found, self.fetch_block_time(found).await?))
     }
 
-    async fn fetch_slot_time(&self, slot: u64) -> anyhow::Result<i64> {
+    async fn fetch_block_time(&self, slot: u64) -> anyhow::Result<i64> {
         self.rate_limiter.until_ready().await;
         self.rpc_client
             .get_block_time(slot)
             .await
             .with_context(|| format!("Could not fetch block time for slot {slot}"))
     }
-}
-
-fn calculate_average_block_time_millis(
-    block0: &BlockNumberAndTimestamp,
-    block1: &BlockNumberAndTimestamp,
-) -> u64 {
-    let blocks_amount = block0.number.abs_diff(block1.number) as f64;
-    let seconds_amount = block0
-        .timestamp
-        .and_utc()
-        .timestamp()
-        .abs_diff(block1.timestamp.and_utc().timestamp()) as f64;
-    ((seconds_amount / blocks_amount) * 1000.0).round() as u64
 }
 
 // Uncomment to run quick tests
