@@ -49,7 +49,7 @@ impl BatchDb {
                     $6,
                     $7,
                     $8
-                )",
+                ) ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,
                     &get_instruction_id(transaction.slot, instruction_index),
