@@ -8,6 +8,8 @@ use solana_client::nonblocking::rpc_client::RpcClient;
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
 const AVERAGE_SLOT_TIME_MILLIS_RANGE: u64 = 1000;
+const BLOCKS_BATCH_SIZE: u64 = 20;
+const BLOCK_AT_TIMESTAMP_MAX_ATTEMPTS: u32 = 15;
 
 pub struct BlocksResolver {
     chain_id: i32,
@@ -55,7 +57,7 @@ impl BlocksResolver {
         let mut reference_block = latest_safe_block;
         let timestamp_unix = timestamp.and_utc().timestamp();
 
-        loop {
+        for _ in 0..BLOCK_AT_TIMESTAMP_MAX_ATTEMPTS {
             let delta_millis = (timestamp_unix as f64
                 - reference_block.timestamp.and_utc().timestamp() as f64)
                 * 1000.0;
@@ -64,9 +66,9 @@ impl BlocksResolver {
                 + (delta_millis / average_block_time_millis as f64).round();
             let predicted_block_number = predicted_block_number as u64;
 
-            let range_lower_bound = predicted_block_number - 10 / 2;
+            let range_lower_bound = predicted_block_number - BLOCKS_BATCH_SIZE / 2;
             let range_upper_bound =
-                (predicted_block_number + 10 / 2).min(latest_safe_block.number as u64);
+                (predicted_block_number + BLOCKS_BATCH_SIZE / 2).min(latest_safe_block.number as u64);
 
             let blocks = self
                 .fetch_blocks_in_range(range_lower_bound, range_upper_bound)
@@ -109,6 +111,10 @@ impl BlocksResolver {
                 calculate_average_block_time_millis(&last_block, &reference_block);
             reference_block = last_block;
         }
+
+        anyhow::bail!(
+            "Could not resolve block at timestamp {timestamp} after {BLOCK_AT_TIMESTAMP_MAX_ATTEMPTS} attempts"
+        );
     }
 
     async fn fetch_latest_safe_block_and_calculate_average_block_time_millis(
