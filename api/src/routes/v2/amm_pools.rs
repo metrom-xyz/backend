@@ -38,8 +38,8 @@ pub struct GetPoolsResponse {
 #[utoipa::path(
     get,
     operation_id = "get-amm-pools-v2",
-    path = "/amm-pools/{chainType}/{chainId}/{dex}",
-    tag = "AMM pools",
+    path = "/amms/{chainType}/{chainId}/{dex}/pools",
+    tag = "AMMs",
     params(
         ("chainType" = ChainType, Path, description = "The type of the targeted chain."),
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
@@ -54,10 +54,8 @@ pub struct GetPoolsResponse {
     )
 )]
 pub async fn get_amm_pools(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    dex: String,
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, dex)): Path<(ChainType, i32, String)>,
 ) -> Result<Json<GetPoolsResponse>, ApiError> {
     let pools_minimum_usd_tvl = call_context
         .chain_context_by_type_and_id(chain_type, chain_id)
@@ -112,8 +110,8 @@ pub struct GetPoolResponse {
 #[utoipa::path(
     get,
     operation_id = "get-amm-pool-v2",
-    path = "/amm-pools/{chainType}/{chainId}/{id}",
-    tag = "AMM pools",
+    path = "/amms/{chainType}/{chainId}/pools/{id}",
+    tag = "AMMs",
     params(
         ("chainType" = ChainType, Path, description = "The type of the targeted chain."),
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
@@ -129,10 +127,8 @@ pub struct GetPoolResponse {
     )
 )]
 pub async fn get_amm_pool(
-    call_context: Arc<CallContext>,
-    chain_type: ChainType,
-    chain_id: i32,
-    id: AmmPoolId,
+    State(call_context): State<Arc<CallContext>>,
+    Path((chain_type, chain_id, id)): Path<(ChainType, i32, AmmPoolId)>,
 ) -> Result<Json<GetPoolResponse>, ApiError> {
     let pools_minimum_usd_tvl = call_context
         .chain_context_by_type_and_id(chain_type, chain_id)
@@ -212,8 +208,8 @@ pub struct GetPoolLiquiditiesByAddressesResponse {
 #[utoipa::path(
     get,
     operation_id = "get-amm-pool-liquidities-by-addresses-v2",
-    path = "/amm-pools/{chainType}/{chainId}/{id}/liquidities-by-addresses",
-    tag = "AMM pools",
+    path = "/amms/{chainType}/{chainId}/pools/{id}/liquidities-by-addresses",
+    tag = "AMMs",
     params(
         ("chainType" = ChainType, Path, description = "The type of the targeted chain."),
         ("chainId" = i32, Path, description = "The id of the targeted chain."),

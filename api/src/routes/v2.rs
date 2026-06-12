@@ -18,16 +18,7 @@ pub mod ticks;
 
 use std::sync::Arc;
 
-use axum::{
-    Router,
-    extract::{Path, State},
-    response::{IntoResponse, Response},
-    routing::get,
-};
-use metrom_commons::{
-    http::ApiError,
-    types::{amm_pool_id::AmmPoolId, chain_type::ChainType},
-};
+use axum::{Router, routing::get};
 use utoipa::OpenApi;
 
 use crate::types::call_context::CallContext;
@@ -63,31 +54,6 @@ use crate::types::call_context::CallContext;
 ))]
 pub struct ApiDoc;
 
-async fn amm_pools_or_pool(
-    State(call_context): State<Arc<CallContext>>,
-    Path((chain_type, chain_id, seg)): Path<(ChainType, i32, String)>,
-) -> Result<Response, ApiError> {
-    // `Address::FromStr` falls back to base58 decoding when the input has no
-    // `0x`/`\x` hex prefix, which means most lowercase ASCII strings (like
-    // dex slugs `carbon`, `solidly`, etc.) successfully parse as a zero-padded
-    // `Address`/`AmmPoolId`. Require the explicit hex prefix to disambiguate.
-    let parsed_pool_id = if seg.starts_with("0x") || seg.starts_with("\\x") {
-        seg.parse::<AmmPoolId>().ok()
-    } else {
-        None
-    };
-
-    if let Some(pool_id) = parsed_pool_id {
-        amm_pools::get_amm_pool(call_context, chain_type, chain_id, pool_id)
-            .await
-            .map(IntoResponse::into_response)
-    } else {
-        amm_pools::get_amm_pools(call_context, chain_type, chain_id, seg)
-            .await
-            .map(IntoResponse::into_response)
-    }
-}
-
 pub fn router() -> Router<Arc<CallContext>> {
     Router::new()
         .route(
@@ -107,11 +73,15 @@ pub fn router() -> Router<Arc<CallContext>> {
             get(campaigns::get_campaign),
         )
         .route(
-            "/amm-pools/{chain_type}/{chain_id}/{seg}",
-            get(amm_pools_or_pool),
+            "/amms/{chain_type}/{chain_id}/{dex}/pools",
+            get(amm_pools::get_amm_pools),
         )
         .route(
-            "/amm-pools/{chain_type}/{chain_id}/{pool_id}/liquidities-by-addresses",
+            "/amms/{chain_type}/{chain_id}/pools/{id}",
+            get(amm_pools::get_amm_pool),
+        )
+        .route(
+            "/amms/{chain_type}/{chain_id}/pools/{id}/liquidities-by-addresses",
             get(amm_pools::get_amm_pool_liquidities_by_addresses),
         )
         .route(
