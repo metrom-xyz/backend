@@ -1,6 +1,5 @@
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime};
-use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use metrom_commons::types::BlockNumberAndTimestamp;
 use moka::future::Cache;
@@ -8,8 +7,11 @@ use solana_client::nonblocking::rpc_client::RpcClient;
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
 const AVERAGE_SLOT_TIME_MILLIS_RANGE: u64 = 1000;
-const BLOCKS_BATCH_SIZE: u64 = 20;
-const BLOCK_AT_TIMESTAMP_MAX_ATTEMPTS: u32 = 15;
+// `getBlocks` rejects ranges wider than 500k slots; keep each half-window below
+// half of that so a centered window never trips the limit.
+const SEARCH_HALF_WINDOW_SLOTS: u64 = 50_000;
+const MAX_SEARCH_HALF_WINDOW_SLOTS: u64 = 250_000;
+const MAX_WINDOW_EXPANSIONS: u32 = 4;
 
 pub struct BlocksResolver {
     chain_id: i32,
@@ -50,70 +52,75 @@ impl BlocksResolver {
             return Ok(block);
         }
 
-        let (latest_safe_block, mut average_block_time_millis) = self
+        let (latest_safe_block, average_block_time_millis) = self
             .fetch_latest_safe_block_and_calculate_average_block_time_millis()
             .await?;
 
-        let mut reference_block = latest_safe_block;
         let timestamp_unix = timestamp.and_utc().timestamp();
 
-        for _ in 0..BLOCK_AT_TIMESTAMP_MAX_ATTEMPTS {
-            let delta_millis = (timestamp_unix as f64
-                - reference_block.timestamp.and_utc().timestamp() as f64)
-                * 1000.0;
+        if timestamp_unix >= latest_safe_block.timestamp.and_utc().timestamp() {
+            self.block_at_timestamp_cache
+                .insert(timestamp, latest_safe_block)
+                .await;
+            return Ok(latest_safe_block);
+        }
 
-            let predicted_block_number = reference_block.number as f64
-                + (delta_millis / average_block_time_millis as f64).round();
-            let predicted_block_number = predicted_block_number as u64;
+        let delta_millis =
+            (latest_safe_block.timestamp.and_utc().timestamp() - timestamp_unix) as f64 * 1000.0;
+        let estimated_slot = (latest_safe_block.number as f64
+            - delta_millis / average_block_time_millis as f64)
+            .max(0.0) as u64;
 
-            let range_lower_bound = predicted_block_number - BLOCKS_BATCH_SIZE / 2;
-            let range_upper_bound =
-                (predicted_block_number + BLOCKS_BATCH_SIZE / 2).min(latest_safe_block.number as u64);
-
-            let blocks = self
-                .fetch_blocks_in_range(range_lower_bound, range_upper_bound)
-                .await?;
-
-            if blocks.is_empty() {
-                anyhow::bail!(
-                    "No blocks fetched in range {range_lower_bound} to {range_upper_bound}"
-                );
+        let mut half_window = SEARCH_HALF_WINDOW_SLOTS;
+        for _ in 0..=MAX_WINDOW_EXPANSIONS {
+            let from = estimated_slot.saturating_sub(half_window);
+            let to = (estimated_slot + half_window).min(latest_safe_block.number as u64);
+            if from >= to {
+                break;
             }
 
-            let first_block_in_range_timestamp = blocks
-                .first()
-                .map(|block| block.timestamp.and_utc().timestamp())
-                .unwrap();
-            let last_block_in_range_timestamp = blocks
-                .last()
-                .map(|block| block.timestamp.and_utc().timestamp())
-                .unwrap();
+            let slots = self.fetch_confirmed_slots(from, to).await?;
+            let (Some(&first_slot), Some(&last_slot)) = (slots.first(), slots.last()) else {
+                half_window = (half_window * 2).min(MAX_SEARCH_HALF_WINDOW_SLOTS);
+                continue;
+            };
 
-            if first_block_in_range_timestamp <= timestamp_unix
-                && last_block_in_range_timestamp >= timestamp_unix
-            {
-                for block in blocks.iter().rev() {
-                    if block.timestamp.and_utc().timestamp() > timestamp_unix {
-                        continue;
-                    }
+            let first_time = self.fetch_slot_time(first_slot).await?;
+            let last_time = self.fetch_slot_time(last_slot).await?;
 
-                    let block = BlockNumberAndTimestamp {
-                        number: block.number,
-                        timestamp: block.timestamp,
-                    };
-                    self.block_at_timestamp_cache.insert(timestamp, block).await;
-                    return Ok(block);
+            if timestamp_unix < first_time || timestamp_unix > last_time {
+                half_window = (half_window * 2).min(MAX_SEARCH_HALF_WINDOW_SLOTS);
+                continue;
+            }
+
+            let mut lo = 0usize;
+            let mut hi = slots.len() - 1;
+            let mut best_slot = first_slot;
+            let mut best_time = first_time;
+            while lo <= hi {
+                let mid = lo + (hi - lo) / 2;
+                let mid_time = self.fetch_slot_time(slots[mid]).await?;
+                if mid_time <= timestamp_unix {
+                    best_slot = slots[mid];
+                    best_time = mid_time;
+                    lo = mid + 1;
+                } else if mid == 0 {
+                    break;
+                } else {
+                    hi = mid - 1;
                 }
             }
 
-            let last_block = blocks.last().cloned().unwrap();
-            average_block_time_millis =
-                calculate_average_block_time_millis(&last_block, &reference_block);
-            reference_block = last_block;
+            let block = BlockNumberAndTimestamp {
+                number: best_slot as i64,
+                timestamp: DateTime::from_timestamp(best_time, 0).unwrap().naive_utc(),
+            };
+            self.block_at_timestamp_cache.insert(timestamp, block).await;
+            return Ok(block);
         }
 
         anyhow::bail!(
-            "Could not resolve block at timestamp {timestamp} after {BLOCK_AT_TIMESTAMP_MAX_ATTEMPTS} attempts"
+            "Could not resolve block at timestamp {timestamp}: target not bracketed within {half_window} slots of estimated slot {estimated_slot}"
         );
     }
 
@@ -192,41 +199,20 @@ impl BlocksResolver {
         })
     }
 
-    async fn fetch_blocks_in_range(
-        &self,
-        from_number: u64,
-        to_number: u64,
-    ) -> anyhow::Result<Vec<BlockNumberAndTimestamp>> {
-        if from_number >= to_number {
-            anyhow::bail!("Invalid range: from ({from_number}) >= to ({to_number})");
-        }
+    async fn fetch_confirmed_slots(&self, from: u64, to: u64) -> anyhow::Result<Vec<u64>> {
+        self.rate_limiter.until_ready().await;
+        self.rpc_client
+            .get_blocks(from, Some(to))
+            .await
+            .with_context(|| format!("Could not fetch confirmed slots in range {from} to {to}"))
+    }
 
-        let mut futures = FuturesUnordered::<_>::new();
-        for slot in from_number..to_number {
-            self.rate_limiter.until_ready().await;
-            futures.push(
-                self.rpc_client
-                    .get_block_time(slot)
-                    .map_ok(move |timestamp| {
-                        (
-                            slot,
-                            DateTime::from_timestamp(timestamp, 0).unwrap().naive_utc(),
-                        )
-                    }),
-            );
-        }
-
-        let mut blocks = Vec::with_capacity((to_number - from_number) as usize);
-        while let Some(result) = futures.next().await {
-            if let Ok((slot, timestamp)) = result {
-                blocks.push(BlockNumberAndTimestamp {
-                    number: slot as i64,
-                    timestamp,
-                });
-            }
-        }
-
-        Ok(blocks)
+    async fn fetch_slot_time(&self, slot: u64) -> anyhow::Result<i64> {
+        self.rate_limiter.until_ready().await;
+        self.rpc_client
+            .get_block_time(slot)
+            .await
+            .with_context(|| format!("Could not fetch block time for slot {slot}"))
     }
 }
 
