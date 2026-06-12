@@ -17,10 +17,7 @@ use axum::{
     routing::{get, post},
 };
 use solana_keypair::Keypair;
-use tower_http::{
-    cors::{Any, CorsLayer},
-    trace::TraceLayer,
-};
+use tower_http::cors::{Any, CorsLayer};
 
 use crate::{
     resolvers::{addresses::AddressesResolver, blocks::BlocksResolver, tokens::TokensResolver},
@@ -154,7 +151,7 @@ pub async fn start() {
     let app = Router::new()
         .nest("/v1/{chain_id}", v1_router)
         .layer(DefaultBodyLimit::max(MAX_BODY_SIZE_BYTES))
-        .layer(TraceLayer::new_for_http())
+        .layer(metrom_commons::http::trace_layer())
         .layer(cors)
         .with_state(call_context);
 
