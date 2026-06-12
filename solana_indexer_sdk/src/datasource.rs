@@ -237,6 +237,10 @@ async fn collect_sigs_back_until(
                 collected.push(s);
             }
         }
+        tracing::info!(
+            "Backfill signature scan: reached slot {oldest_slot} (floor {floor_slot}), {} signatures collected so far",
+            collected.len()
+        );
         if oldest_slot < floor_slot {
             break;
         }
@@ -291,6 +295,8 @@ async fn process_chunked_forward(
     let mut last_seen: Option<Signature> = None;
     let mut sig_idx = 0;
     let mut cursor = start_slot;
+    let span = head.saturating_sub(start_slot).max(1);
+    let mut last_logged_pct = u64::MAX;
     while cursor <= head {
         if cancel.is_cancelled() {
             return Ok(last_seen);
@@ -302,6 +308,20 @@ async fn process_chunked_forward(
             sig_idx += 1;
         }
         let chunk = &sigs[chunk_start_idx..sig_idx];
+
+        let pct = chunk_end.saturating_sub(start_slot).saturating_mul(100) / span;
+        if pct != last_logged_pct || !chunk.is_empty() {
+            last_logged_pct = pct;
+            tracing::info!(
+                "Backfill {pct}% — slot {chunk_end}/{head}, {} signatures in chunk{}",
+                chunk.len(),
+                chunk
+                    .last()
+                    .and_then(|s| s.block_time)
+                    .map(|t| format!(", block time {t}"))
+                    .unwrap_or_default(),
+            );
+        }
 
         if chunk.is_empty() {
             cursor = chunk_end.saturating_add(1);
