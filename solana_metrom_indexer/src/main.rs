@@ -83,6 +83,7 @@ async fn main() -> Result<()> {
                 PROGRAM_ID,
                 start_slot,
                 rate_limiter,
+                Duration::from_secs(chain_config.poll_interval_seconds),
             ))
             .instruction(MetromDecoder, instruction_processor)
             .block_details(block_details_processor)

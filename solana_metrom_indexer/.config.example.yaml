@@ -7,3 +7,4 @@ chains:
     rpc_url: https://api.devnet.solana.com
     start_slot: 400668550
     max_rps: 10
+    poll_interval_seconds: 2

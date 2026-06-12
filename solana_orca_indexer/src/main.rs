@@ -74,6 +74,9 @@ async fn main() -> Result<()> {
             ChainState {
                 datasource_rpc,
                 datasource_limiter,
+                datasource_poll_interval: std::time::Duration::from_secs(
+                    chain_config.poll_interval_seconds,
+                ),
                 reads_rpc,
                 reads_limiter,
                 chain_adapter_client,

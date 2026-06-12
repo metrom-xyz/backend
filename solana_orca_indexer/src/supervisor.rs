@@ -26,6 +26,7 @@ use crate::{
 pub struct ChainState {
     pub datasource_rpc: Arc<RpcClient>,
     pub datasource_limiter: SharedRateLimiter,
+    pub datasource_poll_interval: Duration,
     pub reads_rpc: Arc<RpcClient>,
     pub reads_limiter: SharedRateLimiter,
     pub chain_adapter_client: ChainAdapterClient,
@@ -167,6 +168,7 @@ impl Supervisor {
                 pubkey,
                 start_slot,
                 state.datasource_limiter.clone(),
+                state.datasource_poll_interval,
             ))
             .instruction(
                 OrcaWhirlpoolDecoder,

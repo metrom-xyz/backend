@@ -25,7 +25,6 @@ use crate::utils::SharedRateLimiter;
 
 const SIG_PAGE_LIMIT: usize = 1000;
 const CHUNK_SLOTS: u64 = 150;
-const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const TX_FETCH_CONCURRENCY: usize = 32;
 const HEAD_LAG_SLOTS: u64 = 32;
 
@@ -37,6 +36,7 @@ pub struct SignatureDatasource {
     address: Pubkey,
     start_slot: u64,
     rate_limiter: SharedRateLimiter,
+    poll_interval: Duration,
 }
 
 impl SignatureDatasource {
@@ -45,12 +45,14 @@ impl SignatureDatasource {
         address: Pubkey,
         start_slot: u64,
         rate_limiter: SharedRateLimiter,
+        poll_interval: Duration,
     ) -> Self {
         Self {
             rpc,
             address,
             start_slot,
             rate_limiter,
+            poll_interval,
         }
     }
 }
@@ -72,6 +74,7 @@ impl Datasource for SignatureDatasource {
             sender,
             id,
             cancel,
+            self.poll_interval,
         )
         .await
         {
@@ -95,6 +98,7 @@ async fn run(
     sender: Sender<(Update, DatasourceId)>,
     id: DatasourceId,
     cancel: CancellationToken,
+    poll_interval: Duration,
 ) -> anyhow::Result<()> {
     let tx_cfg = RpcTransactionConfig {
         encoding: Some(UiTransactionEncoding::Base64),
@@ -167,7 +171,7 @@ async fn run(
             return Ok(());
         }
 
-        tokio::time::sleep(POLL_INTERVAL).await;
+        tokio::time::sleep(poll_interval).await;
     }
 }
 

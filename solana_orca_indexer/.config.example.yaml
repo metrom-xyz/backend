@@ -10,6 +10,7 @@ index_lead_seconds: 3600
 owner_refresh_interval_seconds: 300
 chains:
   2:
+    poll_interval_seconds: 2
     rpc:
       bootstrap:
         url: https://devnet.helius-rpc.com/?api-key=YOUR_KEY

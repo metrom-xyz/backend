@@ -24,6 +24,7 @@ pub struct RpcConfig {
 #[derive(Deserialize, Clone)]
 pub struct ChainConfig {
     pub rpc: RpcConfig,
+    pub poll_interval_seconds: u64,
 }
 
 #[derive(Deserialize)]

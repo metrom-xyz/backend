@@ -14,6 +14,7 @@ pub struct ChainConfig {
     pub rpc_url: String,
     pub start_slot: u64,
     pub max_rps: u32,
+    pub poll_interval_seconds: u64,
 }
 
 #[derive(Deserialize)]
