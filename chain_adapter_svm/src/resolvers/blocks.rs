@@ -10,6 +10,7 @@ const NOMINAL_SLOTS_PER_SECOND: f64 = 3.0;
 const LOWER_ANCHOR_BACKOFF_SLOTS: u64 = 50_000;
 const MAX_LOWER_ANCHOR_BACKOFFS: u32 = 8;
 const MAX_SEARCH_STEPS: u32 = 32;
+const MAX_GET_BLOCKS_RANGE: u64 = 490_000;
 
 pub struct BlocksResolver {
     chain_id: i32,
@@ -62,9 +63,12 @@ impl BlocksResolver {
         let (mut hi, mut t_hi) = self.confirmed_block_at_or_after(safe_slot).await?;
 
         if target >= t_hi {
+            let (slot, time) = self
+                .largest_confirmed_at_or_before(hi, t_hi, head_slot, target)
+                .await?;
             let block = BlockNumberAndTimestamp {
-                number: hi as i64,
-                timestamp: DateTime::from_timestamp(t_hi, 0).unwrap().naive_utc(),
+                number: slot as i64,
+                timestamp: DateTime::from_timestamp(time, 0).unwrap().naive_utc(),
             };
             self.block_at_timestamp_cache.insert(timestamp, block).await;
             return Ok(block);
@@ -101,16 +105,10 @@ impl BlocksResolver {
             let interpolated = (lo + ((hi - lo) as f64 * frac) as u64).clamp(lo + 1, hi - 1);
 
             let (slot, time) = self.confirmed_block_at_or_after(interpolated).await?;
-            let (slot, time) = if slot >= hi {
-                let mid = lo + (hi - lo) / 2;
-                let (slot, time) = self.confirmed_block_at_or_after(mid).await?;
-                if slot >= hi {
-                    break;
-                }
-                (slot, time)
-            } else {
-                (slot, time)
-            };
+            if slot >= hi {
+                hi = interpolated;
+                continue;
+            }
 
             if time <= target {
                 best_slot = slot;
@@ -123,28 +121,9 @@ impl BlocksResolver {
             }
         }
 
-        if hi > best_slot + 1 {
-            self.rate_limiter.until_ready().await;
-            let candidates = self
-                .rpc_client
-                .get_blocks(best_slot + 1, Some(hi - 1))
-                .await
-                .with_context(|| {
-                    format!(
-                        "Could not fetch confirmed slots in range {} to {}",
-                        best_slot + 1,
-                        hi - 1
-                    )
-                })?;
-            for &slot in candidates.iter().rev() {
-                let time = self.fetch_block_time(slot).await?;
-                if time <= target {
-                    best_slot = slot;
-                    best_time = time;
-                    break;
-                }
-            }
-        }
+        (best_slot, best_time) = self
+            .largest_confirmed_at_or_before(best_slot, best_time, hi - 1, target)
+            .await?;
 
         let block = BlockNumberAndTimestamp {
             number: best_slot as i64,
@@ -201,6 +180,50 @@ impl BlocksResolver {
         Ok((found, self.fetch_block_time(found).await?))
     }
 
+    async fn largest_confirmed_at_or_before(
+        &self,
+        anchor_slot: u64,
+        anchor_time: i64,
+        upper_slot: u64,
+        target: i64,
+    ) -> anyhow::Result<(u64, i64)> {
+        let mut best_slot = anchor_slot;
+        let mut best_time = anchor_time;
+        if upper_slot <= anchor_slot {
+            return Ok((best_slot, best_time));
+        }
+
+        let mut upper = upper_slot;
+        loop {
+            let from = upper
+                .saturating_sub(MAX_GET_BLOCKS_RANGE - 1)
+                .max(anchor_slot + 1);
+            self.rate_limiter.until_ready().await;
+            let slots = self
+                .rpc_client
+                .get_blocks(from, Some(upper))
+                .await
+                .with_context(|| {
+                    format!("Could not fetch confirmed slots in range {from} to {upper}")
+                })?;
+            let mut found = false;
+            for &slot in slots.iter().rev() {
+                let time = self.fetch_block_time(slot).await?;
+                if time <= target {
+                    best_slot = slot;
+                    best_time = time;
+                    found = true;
+                    break;
+                }
+            }
+            if found || from <= anchor_slot + 1 {
+                break;
+            }
+            upper = from - 1;
+        }
+        Ok((best_slot, best_time))
+    }
+
     async fn fetch_block_time(&self, slot: u64) -> anyhow::Result<i64> {
         self.rate_limiter.until_ready().await;
         self.rpc_client
@@ -211,20 +234,20 @@ impl BlocksResolver {
 }
 
 // Uncomment to run quick tests
-// #[cfg(test)]
-// mod test {
-//     use super::*;
+#[cfg(test)]
+mod test {
+    use super::*;
 
-//     #[tokio::test]
-//     async fn test_fetch_block_at() {
-//         let rpc_client = Arc::new(RpcClient::new("https://api.mainnet.solana.com".to_string()));
-//         let resolver = BlocksResolver::new(100, rpc_client.clone(), 5, 10);
+    #[tokio::test]
+    async fn test_fetch_block_at() {
+        let rpc_client = Arc::new(RpcClient::new("https://api.mainnet.solana.com".to_string()));
+        let resolver = BlocksResolver::new(100, rpc_client.clone(), 5, 10);
 
-//         let block = resolver
-//             .resolve_at_timestamp(DateTime::from_timestamp(1775719325, 0).unwrap().naive_utc())
-//             .await
-//             .unwrap();
+        let block = resolver
+            .resolve_at_timestamp(DateTime::from_timestamp(1775719325, 0).unwrap().naive_utc())
+            .await
+            .unwrap();
 
-//         assert_eq!(block.number, 412023106);
-//     }
-// }
+        assert_eq!(block.number, 412023106);
+    }
+}
