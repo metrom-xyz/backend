@@ -325,7 +325,9 @@ impl Db {
                     AND c.chain_id = t.chain_id
                     AND c.id = t.campaign_id
                 JOIN group_key_of_campaign gk ON gk.group_key = t.group_key
-            WHERE {where_clause}"
+            WHERE c.chain_type = $1
+                AND c.chain_id = $2
+                AND {where_clause}"
         );
 
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
