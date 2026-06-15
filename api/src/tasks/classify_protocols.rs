@@ -26,9 +26,9 @@ pub async fn classify_protocols(params: Arc<ClassifyProtocolsParams>) -> anyhow:
 
     let unresolved = params
         .db
-        .get_unresolved_fungible_asset_targets()
+        .get_unresolved_classifiable_targets()
         .await
-        .context("Could not fetch unresolved fungible asset targets")?;
+        .context("Could not fetch unresolved classifiable targets")?;
     if unresolved.is_empty() {
         return Ok(());
     }
@@ -42,18 +42,17 @@ pub async fn classify_protocols(params: Arc<ClassifyProtocolsParams>) -> anyhow:
         .resolver
         .resolve_token_details(selector)
         .await
-        .context("Could not resolve token details for fungible asset classification")?;
+        .context("Could not resolve token details for protocol classification")?;
 
     let mut classified = 0;
     let mut resolved = Vec::with_capacity(unresolved.len());
     for target in unresolved {
-        let slug =
-            get_nested!(details, target.chain_type, target.chain_id, target.asset).map(|details| {
-                match details {
-                    TokenDetails::Lp(lp) => lp.dex.clone(),
-                    TokenDetails::Protocol(protocol) => protocol.slug.clone(),
-                }
-            });
+        let slug = get_nested!(details, target.chain_type, target.chain_id, target.asset)
+            .map(|details| match details {
+                TokenDetails::Lp(lp) => lp.dex.clone(),
+                TokenDetails::Protocol(protocol) => protocol.slug.clone(),
+            })
+            .or_else(|| target.fallback_slug.clone());
 
         if slug.is_some() {
             classified += 1;
@@ -63,11 +62,11 @@ pub async fn classify_protocols(params: Arc<ClassifyProtocolsParams>) -> anyhow:
 
     params
         .db
-        .set_fungible_target_protocols(resolved)
+        .set_target_protocols(resolved)
         .await
-        .context("Could not persist fungible asset campaign protocols")?;
+        .context("Could not persist campaign protocols")?;
 
-    tracing::info!("Classified {classified} fungible asset campaigns by protocol");
+    tracing::info!("Classified {classified} token-based campaigns by protocol");
 
     Ok(())
 }

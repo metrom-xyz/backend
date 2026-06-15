@@ -5,13 +5,14 @@ use metrom_commons::types::{address::Address, chain_type::ChainType};
 
 use crate::db::Db;
 
-pub struct UnresolvedFungibleTarget {
+pub struct UnresolvedClassifiableTarget {
     pub campaign_chain_type: ChainType,
     pub campaign_chain_id: i32,
     pub campaign_id: Vec<u8>,
     pub chain_type: ChainType,
     pub chain_id: i32,
     pub asset: Address,
+    pub fallback_slug: Option<String>,
 }
 
 impl Db {
@@ -24,16 +25,16 @@ impl Db {
                 SET protocol_slug = COALESCE(body->>'dex', body->>'brand'),
                     protocol_resolved = TRUE
                 WHERE protocol_resolved = FALSE
-                    AND body->>'type' <> 'hold-fungible-asset'",
+                    AND body->>'type' NOT IN ('hold-fungible-asset', 'erc4626-vault')",
                 &[],
             )
             .await
             .context("Could not resolve intrinsic campaign protocols")
     }
 
-    pub async fn get_unresolved_fungible_asset_targets(
+    pub async fn get_unresolved_classifiable_targets(
         &self,
-    ) -> anyhow::Result<Vec<UnresolvedFungibleTarget>> {
+    ) -> anyhow::Result<Vec<UnresolvedClassifiableTarget>> {
         let rows = self
             .metronome
             .get()
@@ -45,34 +46,37 @@ impl Db {
                     campaign_id,
                     chain_type,
                     chain_id,
-                    body->>'asset' AS asset
+                    COALESCE(body->>'asset', body->>'vault') AS asset,
+                    body->>'brand' AS fallback_slug
                 FROM campaign_targets
-                WHERE protocol_resolved = FALSE AND body->>'type' = 'hold-fungible-asset'",
+                WHERE protocol_resolved = FALSE
+                    AND body->>'type' IN ('hold-fungible-asset', 'erc4626-vault')",
                 &[],
             )
             .await
-            .context("Could not fetch unresolved fungible asset targets")?;
+            .context("Could not fetch unresolved classifiable targets")?;
 
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             let asset: String = row.try_get("asset")?;
-            out.push(UnresolvedFungibleTarget {
+            out.push(UnresolvedClassifiableTarget {
                 campaign_chain_type: row.try_get("campaign_chain_type")?,
                 campaign_chain_id: row.try_get("campaign_chain_id")?,
                 campaign_id: row.try_get("campaign_id")?,
                 chain_type: row.try_get("chain_type")?,
                 chain_id: row.try_get("chain_id")?,
-                asset: asset
-                    .parse()
-                    .with_context(|| format!("Could not parse fungible asset address {asset}"))?,
+                asset: asset.parse().with_context(|| {
+                    format!("Could not parse classifiable asset address {asset}")
+                })?,
+                fallback_slug: row.try_get("fallback_slug")?,
             });
         }
         Ok(out)
     }
 
-    pub async fn set_fungible_target_protocols(
+    pub async fn set_target_protocols(
         &self,
-        resolved: Vec<(UnresolvedFungibleTarget, Option<String>)>,
+        resolved: Vec<(UnresolvedClassifiableTarget, Option<String>)>,
     ) -> anyhow::Result<()> {
         #[derive(Default)]
         struct ProtocolUpdateParams {
