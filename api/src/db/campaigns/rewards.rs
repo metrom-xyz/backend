@@ -61,9 +61,10 @@ impl Db {
         if let Some(ref protocols) = filters.protocols {
             write!(
                 where_clause,
-                " AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = ANY(${})",
+                " AND t.protocol_slug = ANY(${})",
                 params.len() + 1
-            ).unwrap();
+            )
+            .unwrap();
             params.push((protocols, Type::VARCHAR_ARRAY));
         }
 

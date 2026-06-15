@@ -5,6 +5,9 @@ api:
   host: 0.0.0.0
   port: 10000
 resolver_endpoint: http://localhost:10000
+schedules:
+  refresh_api_data: "0 */5 * * * *"
+  classify_protocols: "0 * * * * *"
 chains:
   17000:
     pools_minimum_usd_tvl: 1

@@ -1,3 +1,4 @@
+mod classify_protocols;
 mod refresh_api_data;
 
 use std::sync::Arc;
@@ -10,7 +11,10 @@ use tracing::Instrument;
 
 use crate::{
     db::Db,
-    tasks::refresh_api_data::{RefreshApiDataParams, refresh_api_data},
+    tasks::{
+        classify_protocols::{ClassifyProtocolsParams, classify_protocols},
+        refresh_api_data::{RefreshApiDataParams, refresh_api_data},
+    },
     types::config::SchedulesConfig,
 };
 
@@ -41,6 +45,29 @@ pub async fn start(
             },
         )
         .expect("Could not setup cron-scheduled API data refresh task")
+        .in_current_span(),
+    );
+
+    tasks.spawn(
+        CronScheduler::start(
+            schedules.classify_protocols,
+            ClassifyProtocolsParams {
+                db: db.clone(),
+                resolver: resolver.clone(),
+            },
+            |_, params| {
+                async move {
+                    if let Err(err) = classify_protocols(params).await {
+                        tracing::error!(
+                            "An error occurred while executing a protocol classification task: {err:?}"
+                        )
+                    }
+                }
+                .in_current_span()
+                .boxed()
+            },
+        )
+        .expect("Could not setup cron-scheduled protocol classification task")
         .in_current_span(),
     );
 

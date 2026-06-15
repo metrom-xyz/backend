@@ -100,7 +100,6 @@ pub async fn start() {
         resolver: resolver.clone(),
         turtle,
         yield_seeker,
-        projects: config.projects,
         chain_context,
     });
 

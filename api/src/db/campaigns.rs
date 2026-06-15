@@ -289,7 +289,7 @@ impl Db {
                         AND c.chain_id = t.chain_id
                         AND c.id = t.campaign_id
                 WHERE c.valid = TRUE
-                    AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = $1
+                    AND t.protocol_slug = $1
                 GROUP BY c.chain_type",
                 &[(&protocol, Type::VARCHAR)],
             )

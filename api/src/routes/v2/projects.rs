@@ -44,10 +44,6 @@ pub struct GetProjectsResponse {
 pub async fn get_projects(
     State(call_context): State<Arc<CallContext>>,
 ) -> Result<Json<GetProjectsResponse>, ApiError> {
-    if call_context.projects.is_empty() {
-        return Ok(Json(GetProjectsResponse { projects: vec![] }));
-    }
-
     let mut projects = if let Some(ref turtle) = call_context.turtle {
         match turtle.fetch_projects().await {
             Ok(projects) => projects,
@@ -69,13 +65,23 @@ pub async fn get_projects(
         }
     }
 
+    let slugs = call_context
+        .db
+        .list_protocols()
+        .await
+        .map_err(|cause| ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: "Could not list campaign protocols".into(),
+            cause: Some(cause),
+        })?;
+
     let mut futures = FuturesUnordered::<_>::new();
-    for project in &call_context.projects {
+    for slug in slugs {
         futures.push(
             call_context
                 .db
-                .count_campaigns_by_protocol(project.clone())
-                .map_ok(|count| (project.clone(), count)),
+                .count_campaigns_by_protocol(slug.clone())
+                .map_ok(move |count| (slug, count)),
         )
     }
 

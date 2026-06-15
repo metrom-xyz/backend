@@ -25,6 +25,7 @@ pub struct ApiConfig {
 #[derive(Deserialize)]
 pub struct SchedulesConfig {
     pub refresh_api_data: String,
+    pub classify_protocols: String,
 }
 
 #[derive(Deserialize)]
@@ -53,5 +54,4 @@ pub struct Config {
     pub chains: ByChainTypeAndId<ChainConfig>,
     pub turtle: Option<TurtleConfig>,
     pub yield_seeker: Option<YieldSeekerConfig>,
-    pub projects: Vec<String>,
 }
