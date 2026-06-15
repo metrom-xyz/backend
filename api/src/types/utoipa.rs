@@ -262,10 +262,18 @@ pub struct ApiErc4626Vault {
     pub total_assets: SerdeU256,
     /// USD value of the vault's total assets.
     pub usd_tvl: f64,
+    /// The vault share token's protocol classification, if any (overrides the
+    /// brand for protocol purposes).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<ApiTokenDetails>,
 }
 
 impl ApiErc4626Vault {
-    pub fn from_resolver(chain_type: ChainType, vault: Erc4626Vault) -> Self {
+    pub fn from_resolver(
+        chain_type: ChainType,
+        vault: Erc4626Vault,
+        details: Option<TokenDetails>,
+    ) -> Self {
         Self {
             address: ChainScopedAddress::new(chain_type, vault.address),
             name: vault.name,
@@ -274,6 +282,7 @@ impl ApiErc4626Vault {
             asset_decimals: vault.asset_decimals,
             total_assets: vault.total_assets.into(),
             usd_tvl: vault.usd_tvl,
+            details: details.map(ApiTokenDetails::from_resolver),
         }
     }
 }

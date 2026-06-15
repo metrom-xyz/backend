@@ -37,8 +37,7 @@ use crate::{
     types::{
         call_context::CallContext,
         utoipa::{
-            AmmPoolWithId, ApiAmmPool, ApiErc4626Vault, ApiTokenDetails,
-            ApiTokenWithAddress,
+            AmmPoolWithId, ApiAmmPool, ApiErc4626Vault, ApiTokenDetails, ApiTokenWithAddress,
         },
     },
 };
@@ -541,6 +540,8 @@ pub async fn process_campaigns(
                         target.brand.clone()
                     )
                     .insert(target.vault);
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.vault);
                 }
             },
             ExtendedCampaignTarget::AmmPoolNetSwapVolume {
@@ -835,7 +836,11 @@ fn process_target(
                 ))?;
                 ProcessedCampaignTargetPayload::Erc4626Vault {
                     brand: target.brand,
-                    vault: ApiErc4626Vault::from_resolver(chain_type, resolved.clone()),
+                    vault: ApiErc4626Vault::from_resolver(
+                        chain_type,
+                        resolved.clone(),
+                        get_nested!(token_details, chain_type, chain_id, target.vault).cloned(),
+                    ),
                 }
             }
         },

@@ -62,7 +62,7 @@ pub async fn get_vaults(
 
     let mut vaults: Vec<ApiErc4626Vault> = resolved
         .into_values()
-        .map(|vault| ApiErc4626Vault::from_resolver(chain_type, vault))
+        .map(|vault| ApiErc4626Vault::from_resolver(chain_type, vault, None))
         .collect();
     vaults.sort_by(|a, b| {
         b.usd_tvl
@@ -140,6 +140,6 @@ pub async fn get_vault(
     };
 
     Ok(Json(GetVaultResponse {
-        vault: ApiErc4626Vault::from_resolver(chain_type, resolved),
+        vault: ApiErc4626Vault::from_resolver(chain_type, resolved, None),
     }))
 }
