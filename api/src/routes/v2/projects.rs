@@ -1,7 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
 use axum::{Json, extract::State};
-use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{http::ApiError, types::chain_type::ChainType};
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Serialize;
@@ -14,20 +13,21 @@ use crate::{db::campaigns::CountedCampaigns, types::call_context::CallContext};
 pub struct Project {
     /// The project's slug
     pub slug: String,
-    /// The campaigns count metadata
+    /// The campaigns count metadata, by chain type.
     pub campaigns: HashMap<ChainType, CountedCampaigns>,
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GetProjectsResponse {
-    /// The projects metadata
+    /// The projects with their campaign counts.
     pub projects: Vec<Project>,
 }
 
 /// Gets projects.
 ///
-/// Gets metadata about all the projects supported by Metrom.
+/// Gets the slug and per-chain campaign counts of every protocol that currently
+/// has campaigns, plus external (Turtle, YieldSeeker) projects.
 #[utoipa::path(
     get,
     operation_id = "get-projects-v2",
@@ -36,7 +36,7 @@ pub struct GetProjectsResponse {
     responses(
         (
             status = 200,
-            description = "Projects metadata.",
+            description = "Projects with campaign counts.",
             body = GetProjectsResponse
         )
     )
@@ -65,7 +65,7 @@ pub async fn get_projects(
         }
     }
 
-    let slugs = call_context
+    let slugs: Vec<String> = call_context
         .db
         .list_protocols()
         .await
@@ -73,28 +73,23 @@ pub async fn get_projects(
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message: "Could not list campaign protocols".into(),
             cause: Some(cause),
-        })?;
+        })?
+        .into_iter()
+        .collect();
 
-    let mut futures = FuturesUnordered::<_>::new();
-    for slug in slugs {
-        futures.push(
-            call_context
-                .db
-                .count_campaigns_by_protocol(slug.clone())
-                .map_ok(move |count| (slug, count)),
-        )
-    }
-
-    while let Some(result) = futures.next().await {
-        let (slug, count) = result.map_err(|cause| ApiError {
+    let mut counts = call_context
+        .db
+        .count_campaigns_grouped_by_protocols(&slugs)
+        .await
+        .map_err(|cause| ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
-            message: "Could not count campaigns for protocol".into(),
+            message: "Could not count campaigns for protocols".into(),
             cause: Some(cause),
         })?;
-        projects.push(Project {
-            slug,
-            campaigns: count,
-        });
+
+    for slug in slugs {
+        let campaigns = counts.remove(&slug).unwrap_or_default();
+        projects.push(Project { slug, campaigns });
     }
 
     Ok(Json(GetProjectsResponse { projects }))

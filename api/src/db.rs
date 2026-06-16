@@ -3,6 +3,7 @@ pub mod assignments;
 pub mod campaigns;
 pub mod claims;
 pub mod kpi_measurements;
+pub mod projects;
 pub mod protocols;
 
 use metrom_commons::db::{self, DbConnectError};

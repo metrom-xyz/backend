@@ -40,7 +40,10 @@ const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
         description = "Metrom API",
         contact(name = "Metrom team", email = "tech@metrom.xyz",)
     ),
-    nest((path = "/v2", api = routes::v2::ApiDoc)),
+    nest(
+        (path = "/v2", api = routes::v2::ApiDoc),
+        (path = "/v3", api = routes::v3::ApiDoc),
+    ),
 )]
 struct ApiDoc;
 
@@ -111,6 +114,7 @@ pub async fn start() {
 
     let app = Router::new()
         .nest("/v2", routes::v2::router())
+        .nest("/v3", routes::v3::router())
         .merge(SwaggerUi::new("/swagger-ui").url("/api-doc.json", ApiDoc::openapi()))
         .layer(CompressionLayer::new())
         .layer(metrom_commons::http::trace_layer())
