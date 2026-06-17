@@ -49,10 +49,6 @@ pub struct ProjectMetadata {
     pub description: String,
     /// The project's website URL.
     pub url: String,
-    /// URL of the project's icon.
-    pub icon_url: String,
-    /// URL of the project's illustration.
-    pub illustration_url: String,
     /// The project's branding colors.
     pub branding: Branding,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -88,8 +84,6 @@ impl Db {
                     p.types,
                     p.description,
                     p.url,
-                    p.icon_url,
-                    p.illustration_url,
                     p.branding_main,
                     p.branding_light,
                     p.branding_contrast_light,
@@ -121,8 +115,6 @@ impl Db {
                     types: row.try_get("types")?,
                     description: row.try_get("description")?,
                     url: row.try_get("url")?,
-                    icon_url: row.try_get("icon_url")?,
-                    illustration_url: row.try_get("illustration_url")?,
                     branding: Branding {
                         main: row.try_get("branding_main")?,
                         light: row.try_get("branding_light")?,
