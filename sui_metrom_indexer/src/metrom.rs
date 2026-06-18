@@ -1,7 +1,7 @@
 use std::{collections::HashSet, sync::Arc};
 
 use anyhow::{Context, Result, anyhow};
-use chrono::{DateTime, NaiveDateTime};
+use chrono::NaiveDateTime;
 use diesel::sql_types::{BigInt, Bytea, Integer, Nullable, Text, Timestamp};
 use diesel_async::RunQueryDsl;
 use metrom_chain_adapter_client::{ChainAdapterClient, Token};
@@ -12,7 +12,11 @@ use sui_indexer_alt_framework::{
     types::full_checkpoint_content::Checkpoint,
 };
 
-use crate::move_events::{self, MetromEvent};
+use metrom_sui_indexer_sdk::utils::{
+    MoveEvent, coin_address, iter_package_events, seconds_to_timestamp,
+};
+
+use crate::move_events;
 
 pub struct TxMeta {
     pub tx_digest: Vec<u8>,
@@ -67,7 +71,7 @@ pub struct MetromHandler {
 
 impl MetromHandler {
     async fn fetch_token(&self, type_name: &str) -> Result<Token> {
-        let address = move_events::coin_address(type_name)?;
+        let address = coin_address(type_name)?;
         let metadata = self
             .chain_adapter_client
             .fetch_tokens_metadata(HashSet::from([address]))
@@ -88,8 +92,11 @@ impl Processor for MetromHandler {
 
     async fn process(&self, checkpoint: &Arc<Checkpoint>) -> Result<Vec<Self::Value>> {
         let mut rows = Vec::new();
-        for event in move_events::iter_metrom_events(checkpoint, &self.metrom_package_id)? {
-            let MetromEvent {
+        for event in iter_package_events(checkpoint, &self.metrom_package_id)?
+            .into_iter()
+            .filter(|event| event.module == move_events::METROM_MODULE)
+        {
+            let MoveEvent {
                 tx_digest,
                 checkpoint_sequence_number,
                 timestamp,
@@ -199,11 +206,11 @@ impl Handler for MetromHandler {
                 }
                 MetromRow::CreateRewardsCampaign { tx, event, token } => {
                     upsert_transaction(conn, chain_id, tx).await?;
-                    let reward_token = move_events::coin_address(&event.reward_token)?;
+                    let reward_token = coin_address(&event.reward_token)?;
                     insert_token(conn, chain_id, &reward_token, token).await?;
 
-                    let from = to_timestamp(event.from)?;
-                    let to = to_timestamp(event.to)?;
+                    let from = seconds_to_timestamp(event.from)?;
+                    let to = seconds_to_timestamp(event.to)?;
 
                     diesel::sql_query(
                         "INSERT INTO rewards_campaigns(
@@ -284,8 +291,8 @@ impl Handler for MetromHandler {
                 MetromRow::CreatePointsCampaign { tx, event } => {
                     upsert_transaction(conn, chain_id, tx).await?;
 
-                    let from = to_timestamp(event.from)?;
-                    let to = to_timestamp(event.to)?;
+                    let from = seconds_to_timestamp(event.from)?;
+                    let to = seconds_to_timestamp(event.to)?;
 
                     diesel::sql_query(
                         "INSERT INTO points_campaigns(
@@ -389,7 +396,7 @@ impl Handler for MetromHandler {
                 }
                 MetromRow::ClaimReward { tx, event, token } => {
                     upsert_transaction(conn, chain_id, tx).await?;
-                    let token_address = move_events::coin_address(&event.token)?;
+                    let token_address = coin_address(&event.token)?;
                     insert_token(conn, chain_id, &token_address, token).await?;
                     affected += diesel::sql_query(
                         "INSERT INTO claim_events(
@@ -421,7 +428,7 @@ impl Handler for MetromHandler {
                 }
                 MetromRow::SetMinimumRewardTokenRate { tx, event, token } => {
                     upsert_transaction(conn, chain_id, tx).await?;
-                    let token_address = move_events::coin_address(&event.token)?;
+                    let token_address = coin_address(&event.token)?;
                     insert_token(conn, chain_id, &token_address, token).await?;
                     affected += diesel::sql_query(
                         "INSERT INTO whitelisted_reward_tokens(
@@ -446,7 +453,7 @@ impl Handler for MetromHandler {
                 }
                 MetromRow::SetMinimumFeeTokenRate { tx, event, token } => {
                     upsert_transaction(conn, chain_id, tx).await?;
-                    let token_address = move_events::coin_address(&event.token)?;
+                    let token_address = coin_address(&event.token)?;
                     insert_token(conn, chain_id, &token_address, token).await?;
                     affected += diesel::sql_query(
                         "INSERT INTO whitelisted_fee_tokens(
@@ -531,10 +538,4 @@ async fn insert_token(
     .await
     .context("Could not insert token")?;
     Ok(())
-}
-
-fn to_timestamp(seconds: u64) -> Result<NaiveDateTime> {
-    Ok(DateTime::from_timestamp(seconds as i64, 0)
-        .ok_or_else(|| anyhow!("Timestamp {seconds} out of range"))?
-        .naive_utc())
 }

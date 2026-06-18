@@ -1,12 +1,6 @@
 use metrom_commons::types::address::Address;
+use metrom_sui_indexer_sdk::config::DbConfig;
 use serde::Deserialize;
-
-#[derive(Deserialize)]
-pub struct DbConfig {
-    pub connection_string: String,
-    pub pool_size: Option<u32>,
-    pub ca_certificate_path: Option<String>,
-}
 
 #[derive(Deserialize)]
 pub struct Config {

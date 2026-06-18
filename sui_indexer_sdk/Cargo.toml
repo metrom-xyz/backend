@@ -1,0 +1,22 @@
+[package]
+name = "metrom-sui-indexer-sdk"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94.1"
+
+[dependencies]
+anyhow = "1.0.102"
+chrono = "0.4.44"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0"
+bcs = "0.1.6"
+url = "2.5.8"
+reqwest = { version = "0.12", default-features = false, features = [
+    "json",
+    "rustls-tls",
+] }
+metrom-commons = { path = "../commons" }
+sui-indexer-alt-framework = { git = "https://github.com/MystenLabs/sui", rev = "5445323ef25a8b4d66a8420230abcf8294db9665", features = [
+    "cluster",
+] }
+diesel_migrations = "2.3"

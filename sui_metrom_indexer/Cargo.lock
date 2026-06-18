@@ -4613,10 +4613,27 @@ dependencies = [
  "hex",
  "metrom-chain-adapter-client",
  "metrom-commons",
+ "metrom-sui-indexer-sdk",
  "serde",
  "sui-indexer-alt-framework",
  "tokio",
  "tracing",
+ "url",
+]
+
+[[package]]
+name = "metrom-sui-indexer-sdk"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bcs 0.1.6",
+ "chrono",
+ "diesel_migrations",
+ "metrom-commons",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sui-indexer-alt-framework",
  "url",
 ]
 
