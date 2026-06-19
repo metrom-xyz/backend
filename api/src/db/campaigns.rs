@@ -17,6 +17,7 @@ use metrom_commons::types::{
         AmmPoolLiquidityTarget, CampaignTarget, GmxV1Target, LiquityV2BaseTarget,
         LiquityV2DebtTarget, LiquityV2StabilityPoolTarget, OdysseyTarget,
     },
+    chain_scoped_address::ChainScopedAddress,
     chain_scoped_b256::ChainScopedB256,
     chain_type::ChainType,
     specification::{Distribution, FixedDistribution, KpiGoal, PriceRange, Weighting},
@@ -168,15 +169,15 @@ pub enum ExtendedCampaignTarget {
     YieldSeeker,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
+#[derive(Serialize, Debug, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AugmentedSpecification {
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Vec<String>, max_items = 20, pattern = "^0x[a-fA-F0-9]{40}$")]
-    pub whitelist: Option<Vec<Address>>,
+    #[schema(value_type = Vec<String>, max_items = 20)]
+    pub whitelist: Option<Vec<ChainScopedAddress>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Vec<String>, max_items = 20, pattern = "^0x[a-fA-F0-9]{40}$")]
-    pub blacklist: Option<Vec<Address>>,
+    #[schema(value_type = Vec<String>, max_items = 20)]
+    pub blacklist: Option<Vec<ChainScopedAddress>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price_range: Option<PriceRange>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -719,8 +720,18 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                     apr: row.try_get("apr")?,
                     usd_tvl: row.try_get("usd_tvl")?,
                     specification: specification.map(|specification| AugmentedSpecification {
-                        blacklist: specification.blacklist,
-                        whitelist: specification.whitelist,
+                        blacklist: specification.blacklist.map(|addresses| {
+                            addresses
+                                .into_iter()
+                                .map(|address| ChainScopedAddress::new(chain_type, address))
+                                .collect()
+                        }),
+                        whitelist: specification.whitelist.map(|addresses| {
+                            addresses
+                                .into_iter()
+                                .map(|address| ChainScopedAddress::new(chain_type, address))
+                                .collect()
+                        }),
                         price_range: specification.price_range,
                         weighting: specification.weighting,
                         distribution: specification.distribution.map(|distribution| {
@@ -817,8 +828,18 @@ pub fn sorted_metronome_item_campaigns_from_rows(
                 distributables,
                 apr: row.try_get("apr")?,
                 specification: specification.map(|specification| AugmentedSpecification {
-                    blacklist: specification.blacklist,
-                    whitelist: specification.whitelist,
+                    blacklist: specification.blacklist.map(|addresses| {
+                        addresses
+                            .into_iter()
+                            .map(|address| ChainScopedAddress::new(chain_type, address))
+                            .collect()
+                    }),
+                    whitelist: specification.whitelist.map(|addresses| {
+                        addresses
+                            .into_iter()
+                            .map(|address| ChainScopedAddress::new(chain_type, address))
+                            .collect()
+                    }),
                     price_range: specification.price_range,
                     weighting: specification.weighting,
                     distribution: specification.distribution.map(
@@ -991,8 +1012,18 @@ pub fn sorted_points_distributor_campaigns_from_rows(
             apr: None,
             usd_tvl: row.try_get("usd_tvl")?,
             specification: specification.map(|specification| AugmentedSpecification {
-                blacklist: specification.blacklist,
-                whitelist: specification.whitelist,
+                blacklist: specification.blacklist.map(|addresses| {
+                    addresses
+                        .into_iter()
+                        .map(|address| ChainScopedAddress::new(chain_type, address))
+                        .collect()
+                }),
+                whitelist: specification.whitelist.map(|addresses| {
+                    addresses
+                        .into_iter()
+                        .map(|address| ChainScopedAddress::new(chain_type, address))
+                        .collect()
+                }),
                 price_range: specification.price_range,
                 weighting: specification.weighting,
                 distribution: specification
