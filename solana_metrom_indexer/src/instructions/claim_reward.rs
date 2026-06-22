@@ -1,13 +1,21 @@
 use anyhow::Context;
 use carbon_metrom_decoder::instructions::ClaimReward;
 
-use crate::processor::ProcessorContext;
+use crate::{instructions::utils::transferred_amount, processor::ProcessorContext};
 
 pub async fn handle_claim_reward<'a>(
     context: ProcessorContext<'a>,
     instruction: ClaimReward,
 ) -> anyhow::Result<()> {
     tracing::info!("Processing claim reward event");
+
+    let amount = transferred_amount(&context.nested_instructions).unwrap_or_else(|| {
+        tracing::warn!(
+            "No SPL transfer found in claim reward; falling back to instruction amount {}",
+            instruction.amount
+        );
+        instruction.amount
+    });
 
     context
         .db
@@ -19,7 +27,7 @@ pub async fn handle_claim_reward<'a>(
             context.program_id,
             context.instruction.accounts[2].pubkey.to_bytes(),
             context.instruction.accounts[4].pubkey.to_bytes(),
-            instruction.amount,
+            amount,
             context.instruction.accounts[0].pubkey.to_bytes(),
         )
         .await

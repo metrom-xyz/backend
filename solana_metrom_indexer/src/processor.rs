@@ -4,7 +4,9 @@ use anyhow::Context;
 use carbon_core::{
     datasource::BlockDetails,
     error::{CarbonResult, Error},
-    instruction::{DecodedInstruction, InstructionMetadata, InstructionProcessorInputType},
+    instruction::{
+        DecodedInstruction, InstructionMetadata, InstructionProcessorInputType, NestedInstructions,
+    },
     metrics::MetricsCollection,
     processor::Processor,
 };
@@ -31,6 +33,7 @@ pub struct ProcessorContext<'a> {
     pub chain_adapter_client: &'a ChainAdapterClient,
     pub metadata: InstructionMetadata,
     pub instruction: DecodedInstruction<MetromInstruction>,
+    pub nested_instructions: NestedInstructions,
     pub program_id: Address,
 }
 
@@ -60,7 +63,7 @@ impl MetromInstructionProcessor {
         &self,
         input: InstructionProcessorInputType<MetromInstruction>,
     ) -> anyhow::Result<()> {
-        let (metadata, instruction, _nested_instructions, _) = input;
+        let (metadata, instruction, nested_instructions, _) = input;
 
         let slot = metadata.transaction_metadata.slot;
         let block_time = metadata
@@ -78,6 +81,7 @@ impl MetromInstructionProcessor {
                 chain_adapter_client: &self.chain_adapter_client,
                 metadata,
                 instruction: instruction.clone(),
+                nested_instructions,
                 program_id: Address::B256(instruction.program_id.to_bytes().into()),
             };
 
