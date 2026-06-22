@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use anyhow::Result;
 use diesel_migrations::{EmbeddedMigrations, embed_migrations};
 use metrom_chain_adapter_client::ChainAdapterClient;
-use metrom_sui_indexer_sdk::graphql::SuiGraphqlClient;
+use metrom_sui_indexer_sdk::{graphql::SuiGraphqlClient, indexer::build_db};
 use tokio::net::TcpListener;
 
 use crate::{
@@ -31,38 +31,19 @@ pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("../db/sui-cetus-in
 const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(20);
 const GRAPHQL_TIMEOUT: Duration = Duration::from_secs(30);
 
-async fn run_migrations(connection_string: &str) -> Result<()> {
-    use diesel_async::{
-        AsyncConnection, AsyncPgConnection, async_connection_wrapper::AsyncConnectionWrapper,
-    };
-    use diesel_migrations::MigrationHarness;
-
-    let connection = AsyncPgConnection::establish(connection_string)
-        .await
-        .map_err(|err| anyhow::anyhow!("Could not connect for migrations: {err}"))?;
-    let mut connection = AsyncConnectionWrapper::<AsyncPgConnection>::from(connection);
-    tokio::task::spawn_blocking(move || {
-        connection
-            .run_pending_migrations(MIGRATIONS)
-            .map(|_| ())
-            .map_err(|err| anyhow::anyhow!("Could not run migrations: {err}"))
-    })
-    .await
-    .map_err(|err| anyhow::anyhow!("Migration task panicked: {err}"))?
-}
-
 #[tokio::main]
 async fn main() -> Result<()> {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
     let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
-    run_migrations(&config.db.connection_string)
-        .await
-        .expect("Could not run migrations");
-
-    let db = Db::connect(&config.db.connection_string, config.db.pool_size)
+    let db_pool = build_db(&config.db)
         .await
         .expect("Could not connect to the database");
+    db_pool
+        .run_migrations(Some(&MIGRATIONS))
+        .await
+        .expect("Could not run migrations");
+    let db = Db::new(db_pool);
     let client = Arc::new(
         SuiGraphqlClient::new(config.graphql_url, GRAPHQL_TIMEOUT, config.graphql_max_rps)
             .expect("Could not build Sui GraphQL client"),

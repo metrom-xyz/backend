@@ -7,15 +7,12 @@ use diesel::{
     sql_query,
     sql_types::{BigInt, Bytea, Double, Integer, Nullable, Numeric, Timestamp},
 };
-use diesel_async::{
-    AsyncPgConnection, RunQueryDsl,
-    pooled_connection::{AsyncDieselConnectionManager, bb8},
-};
+use diesel_async::RunQueryDsl;
 use metrom_commons::types::{
     address::Address,
     serde::{SerdeI256, SerdeU256},
 };
-use sui_indexer_alt_framework::postgres::Connection;
+use sui_indexer_alt_framework::postgres::{Connection, Db as PgDb};
 
 pub struct TokenSnapshot {
     pub address: Address,
@@ -46,7 +43,7 @@ pub struct PoolSnapshot {
 
 #[derive(Clone)]
 pub struct Db {
-    pool: bb8::Pool<AsyncPgConnection>,
+    inner: PgDb,
 }
 
 #[derive(QueryableByName)]
@@ -74,18 +71,8 @@ pub struct ResolvablePosition {
 }
 
 impl Db {
-    pub async fn connect(connection_string: &str, pool_size: Option<u32>) -> Result<Self> {
-        let manager = AsyncDieselConnectionManager::<AsyncPgConnection>::new(connection_string);
-        let mut builder = bb8::Pool::builder();
-        if let Some(pool_size) = pool_size {
-            builder = builder.max_size(pool_size);
-        }
-        Ok(Self {
-            pool: builder
-                .build(manager)
-                .await
-                .context("Could not build control-plane connection pool")?,
-        })
+    pub fn new(inner: PgDb) -> Self {
+        Self { inner }
     }
 
     pub async fn upsert_indexing_task(
@@ -96,7 +83,7 @@ impl Db {
         from_time: NaiveDateTime,
         to_time: NaiveDateTime,
     ) -> Result<()> {
-        let mut conn = self.pool.get().await?;
+        let mut conn = self.inner.connect().await?;
         sql_query(
             "INSERT INTO indexing_tasks(chain_id, pool_id, campaign_id, from_time, to_time)
             VALUES ($1, $2, $3, $4, $5)
@@ -120,7 +107,7 @@ impl Db {
         chain_id: i32,
         lead_seconds: f64,
     ) -> Result<Vec<Address>> {
-        let mut conn = self.pool.get().await?;
+        let mut conn = self.inner.connect().await?;
         let rows: Vec<PoolIdRow> = sql_query(
             "SELECT DISTINCT t.pool_id FROM indexing_tasks t
             LEFT JOIN pools p ON p.chain_id = t.chain_id AND p.id = t.pool_id
@@ -138,7 +125,7 @@ impl Db {
     }
 
     pub async fn active_pools(&self, chain_id: i32, lead_seconds: f64) -> Result<HashSet<Address>> {
-        let mut conn = self.pool.get().await?;
+        let mut conn = self.inner.connect().await?;
         let rows: Vec<PoolIdRow> = sql_query(
             "SELECT DISTINCT t.pool_id FROM indexing_tasks t
             JOIN pools p ON p.chain_id = t.chain_id AND p.id = t.pool_id
@@ -155,7 +142,7 @@ impl Db {
     }
 
     pub async fn snapshot_floors(&self, chain_id: i32) -> Result<HashMap<Address, i64>> {
-        let mut conn = self.pool.get().await?;
+        let mut conn = self.inner.connect().await?;
         let rows: Vec<FloorRow> =
             sql_query("SELECT id, snapshot_checkpoint FROM pools WHERE chain_id = $1")
                 .bind::<Integer, _>(chain_id)
@@ -173,7 +160,7 @@ impl Db {
         chain_id: i32,
         lead_seconds: f64,
     ) -> Result<Vec<ResolvablePosition>> {
-        let mut conn = self.pool.get().await?;
+        let mut conn = self.inner.connect().await?;
         sql_query(
             "SELECT DISTINCT p.pool_id, p.id, p.owner FROM positions p
             JOIN indexing_tasks t ON t.chain_id = p.chain_id AND t.pool_id = p.pool_id
@@ -195,7 +182,7 @@ impl Db {
         id: Address,
         owner: Address,
     ) -> Result<()> {
-        let mut conn = self.pool.get().await?;
+        let mut conn = self.inner.connect().await?;
         sql_query(
             "UPDATE positions SET owner = $4 WHERE chain_id = $1 AND pool_id = $2 AND id = $3",
         )
@@ -210,7 +197,7 @@ impl Db {
     }
 
     pub async fn save_pool_snapshot(&self, chain_id: i32, snapshot: PoolSnapshot) -> Result<()> {
-        let mut conn = self.pool.get().await?;
+        let mut conn = self.inner.connect().await?;
 
         for token in [&snapshot.token_a, &snapshot.token_b] {
             sql_query(

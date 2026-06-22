@@ -19,15 +19,36 @@ pub struct IndexerConfig<'a> {
     pub start_checkpoint: Option<u64>,
 }
 
+fn database_url_and_args(config: &DbConfig) -> Result<(Url, DbArgs)> {
+    let database_url: Url = config
+        .connection_string
+        .parse()
+        .context("Could not parse database connection string")?;
+
+    let mut db_args = DbArgs::default();
+    if let Some(pool_size) = config.pool_size {
+        db_args.db_connection_pool_size = pool_size;
+    }
+    if let Some(ca_certificate_path) = &config.ca_certificate_path {
+        db_args.tls_ca_cert_path = Some(PathBuf::from(ca_certificate_path));
+        db_args.tls_verify_cert = true;
+    }
+
+    Ok((database_url, db_args))
+}
+
+pub async fn build_db(config: &DbConfig) -> Result<Db> {
+    let (database_url, db_args) = database_url_and_args(config)?;
+    Db::for_write(database_url, db_args)
+        .await
+        .context("Could not build database connection pool")
+}
+
 pub async fn build_indexer(
     config: IndexerConfig<'_>,
     migrations: &'static EmbeddedMigrations,
 ) -> Result<Indexer<Db>> {
-    let database_url: Url = config
-        .db
-        .connection_string
-        .parse()
-        .context("Could not parse database connection string")?;
+    let (database_url, db_args) = database_url_and_args(config.db)?;
 
     let client_args = ClientArgs {
         ingestion: IngestionClientArgs {
@@ -50,15 +71,6 @@ pub async fn build_indexer(
         first_checkpoint: config.start_checkpoint,
         ..Default::default()
     };
-
-    let mut db_args = DbArgs::default();
-    if let Some(pool_size) = config.db.pool_size {
-        db_args.db_connection_pool_size = pool_size;
-    }
-    if let Some(ca_certificate_path) = &config.db.ca_certificate_path {
-        db_args.tls_ca_cert_path = Some(PathBuf::from(ca_certificate_path));
-        db_args.tls_verify_cert = true;
-    }
 
     Indexer::<Db>::new_from_pg(
         database_url,
