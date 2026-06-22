@@ -1,5 +1,8 @@
+use std::net::SocketAddr;
+
 use axum::{
     Json,
+    extract::ConnectInfo,
     http::{Request, StatusCode},
     response::{IntoResponse, Response},
 };
@@ -70,6 +73,13 @@ pub type RequestTraceLayer<B = axum::body::Body> = TraceLayer<
 >;
 
 fn make_request_span<B>(request: &Request<B>) -> Span {
+    // The connection peer (set when the service is served with connect-info).
+    // Behind a reverse proxy this is the proxy; `xff` carries the real client.
+    let peer_ip = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(address)| address.ip().to_string())
+        .unwrap_or_default();
     let xff = request
         .headers()
         .get("x-forwarded-for")
@@ -85,6 +95,7 @@ fn make_request_span<B>(request: &Request<B>) -> Span {
         method = %request.method(),
         uri = %request.uri(),
         version = ?request.version(),
+        peer_ip = %peer_ip,
         xff = %xff,
         ua = %ua,
     )
