@@ -1,0 +1,52 @@
+# This must be run from the root of the workspace as the context.
+#
+# Note: metrom-sui-cetus-indexer is excluded from the Cargo workspace (its
+# sui-indexer-alt-framework dep tree conflicts with the workspace on `jemalloc`
+# and diesel), so it carries its own Cargo.lock and is built via --manifest-path
+# rather than `-p`. cargo-chef is intentionally not used: it operates on the
+# workspace at the root and would not cook this crate's (separate) dep tree.
+
+FROM rust:latest AS builder
+
+# Heavy native deps of the sui framework tree: rocksdb (clang/libclang),
+# aws-lc-sys + zstd (cmake), tonic/prost (protoc).
+RUN apt-get update && apt-get install -y \
+    cmake \
+    clang \
+    libclang-dev \
+    protobuf-compiler \
+    libdw-dev \
+    pkg-config \
+    libssl-dev \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY . .
+RUN cargo build --release --manifest-path sui_cetus_indexer/Cargo.toml
+
+FROM debian:latest AS runner
+
+RUN apt-get update && apt-get install -y \
+    openssl \
+    ca-certificates \
+    libdw1 \
+ && update-ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /app/sui_cetus_indexer/target/release/metrom-sui-cetus-indexer /metrom-sui-cetus-indexer
+
+ARG CONFIG_PATH
+ENV CONFIG_PATH=$CONFIG_PATH
+
+ARG LOG_LEVEL
+ENV LOG_LEVEL=$LOG_LEVEL
+
+# The sui-indexer-alt framework initialises tracing from RUST_LOG; default to a
+# useful level so the service is not silent out of the box (override at runtime).
+ENV RUST_LOG=info,sui_indexer_alt_framework=info
+
+RUN groupadd -r sui-cetus-indexer-runners
+RUN useradd -r -g sui-cetus-indexer-runners sui-cetus-indexer-runner
+USER sui-cetus-indexer-runner
+
+CMD ["./metrom-sui-cetus-indexer"]
