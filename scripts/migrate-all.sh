@@ -20,6 +20,7 @@ DBS=(
   solana-orca-indexer
   hypersync-fungible-assets-indexer
   sui-metrom-indexer
+  sui-cetus-indexer
 )
 
 cd "$(dirname "$0")/.."

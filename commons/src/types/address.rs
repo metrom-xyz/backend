@@ -447,6 +447,28 @@ impl ToSql for Address {
     tokio_postgres::types::to_sql_checked!();
 }
 
+#[cfg(feature = "diesel")]
+impl diesel::serialize::ToSql<diesel::sql_types::Bytea, diesel::pg::Pg> for Address {
+    fn to_sql<'b>(
+        &'b self,
+        out: &mut diesel::serialize::Output<'b, '_, diesel::pg::Pg>,
+    ) -> diesel::serialize::Result {
+        <[u8] as diesel::serialize::ToSql<diesel::sql_types::Bytea, diesel::pg::Pg>>::to_sql(
+            self.as_slice(),
+            &mut out.reborrow(),
+        )
+    }
+}
+
+#[cfg(feature = "diesel")]
+impl diesel::deserialize::FromSql<diesel::sql_types::Bytea, diesel::pg::Pg> for Address {
+    fn from_sql(value: diesel::pg::PgValue<'_>) -> diesel::deserialize::Result<Self> {
+        let bytes =
+            <Vec<u8> as diesel::deserialize::FromSql<diesel::sql_types::Bytea, diesel::pg::Pg>>::from_sql(value)?;
+        Ok(Address::try_from(bytes.as_slice())?)
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::*;

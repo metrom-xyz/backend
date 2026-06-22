@@ -1,0 +1,33 @@
+[package]
+name = "metrom-sui-cetus-indexer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94.1"
+
+[dependencies]
+alloy = "1.8.3"
+anyhow = "1.0.102"
+async-trait = "0.1.89"
+axum = "0.8.4"
+chrono = "0.4.44"
+cynic = "3.13.1"
+serde = { version = "1.0.228", features = ["derive"] }
+tokio = { version = "1.50.0", features = ["full"] }
+tokio-util = "0.7.16"
+tracing = "0.1.44"
+metrom-chain-adapter-client = { path = "../chain_adapter_client" }
+metrom-commons = { path = "../commons", features = ["diesel", "http"] }
+metrom-sui-indexer-sdk = { path = "../sui_indexer_sdk" }
+sui-indexer-alt-framework = { git = "https://github.com/MystenLabs/sui", rev = "5445323ef25a8b4d66a8420230abcf8294db9665", features = [
+    "cluster",
+] }
+diesel = { version = "2.3", features = ["postgres", "chrono"] }
+diesel-async = { version = "0.8", features = [
+    "bb8",
+    "postgres",
+    "async-connection-wrapper",
+] }
+diesel_migrations = "2.3"
+
+[build-dependencies]
+cynic-codegen = "3.13.1"

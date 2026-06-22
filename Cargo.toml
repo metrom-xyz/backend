@@ -32,12 +32,7 @@ members = [
     "solana_orca_indexer",
 ]
 
-# Isolated from the workspace: sui-indexer-alt-framework's dep tree is
-# irreconcilable with the rest of the workspace in a single dependency graph —
-# (1) it links `jemalloc` (via rocksdb) while the aptos indexer SDK already does,
-# and (2) it needs `diesel ^2.3` while aptos-indexer-processor-sdk hard-pins
-# `diesel =2.2.0`. Hence its own Cargo.lock; build with --manifest-path.
-exclude = ["sui_indexer_sdk", "sui_metrom_indexer"]
+exclude = ["sui_indexer_sdk", "sui_metrom_indexer", "sui_cetus_indexer"]
 
 [workspace.package]
 edition = "2024"

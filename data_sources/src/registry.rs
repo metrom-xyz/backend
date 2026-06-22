@@ -2,7 +2,10 @@ use std::{collections::HashMap, fmt::Display, sync::Arc, sync::LazyLock};
 
 use metrom_commons::{
     db::DbConnectError,
-    types::{ByChainTypeAndId, alm::Alm, amm_pool_id::AmmPoolId, chain_type::ChainType},
+    types::{
+        ByChainTypeAndId, address::Address, alm::Alm, amm_pool_id::AmmPoolId,
+        chain_type::ChainType,
+    },
 };
 use serde::Deserialize;
 use thiserror::Error;
@@ -50,7 +53,10 @@ use crate::{
     },
     hypersync_indexed_fungible_assets::HypersyncIndexedFungibleAssetsClient,
     safe_api::SafeApiClient,
-    sui_indexer::metrom::MetromSuiIndexerClient,
+    sui_indexer::{
+        cetus::{CetusPriceableSuiClient, CetusSuiIndexerClient},
+        metrom::MetromSuiIndexerClient,
+    },
     svm_indexer::{
         metrom::MetromSvmIndexerClient,
         orca::{OrcaPriceableSvmIndexerClient, OrcaSvmIndexerClient},
@@ -145,6 +151,12 @@ pub enum AugmentedAmm {
         indexer_endpoint: String,
         api_url: String,
     },
+    Cetus {
+        indexer_endpoint: String,
+        graphql_url: String,
+        chain_adapter_url: String,
+        package_id: Address,
+    },
 }
 
 impl Display for AugmentedAmm {
@@ -166,6 +178,7 @@ impl Display for AugmentedAmm {
             Self::Stabull { .. } => write!(f, "stabull"),
             Self::UniswapV4 { .. } => write!(f, "uniswap-v4"),
             Self::Orca { .. } => write!(f, "orca"),
+            Self::Cetus { .. } => write!(f, "cetus"),
         }
     }
 }
@@ -605,6 +618,46 @@ impl DataSourcesRegistryBuilder {
                                 db_connection_string,
                                 db_ca_certificate_path,
                                 api_url,
+                                dex,
+                                config.fee_unit,
+                                config.supports_get_all_pools_with_tvl,
+                            )
+                            .await?,
+                        ),
+                    );
+                }
+            }
+            AugmentedAmm::Cetus {
+                indexer_endpoint,
+                graphql_url,
+                chain_adapter_url,
+                package_id,
+            } => {
+                let (db_connection_string, db_ca_certificate_path) =
+                    extract_db_config_from_data_source(source.source)?;
+                dexes.processable.concentrated_liquidity.insert(
+                    dex.clone(),
+                    Box::new(
+                        CetusSuiIndexerClient::new(
+                            chain_id,
+                            db_connection_string.clone(),
+                            db_ca_certificate_path.clone(),
+                            indexer_endpoint,
+                        )
+                        .await?,
+                    ),
+                );
+                if let Some(config) = source.priceable {
+                    dexes.priceable.insert(
+                        dex.clone(),
+                        Box::new(
+                            CetusPriceableSuiClient::new(
+                                chain_id,
+                                db_connection_string,
+                                db_ca_certificate_path,
+                                graphql_url,
+                                chain_adapter_url,
+                                package_id,
                                 dex,
                                 config.fee_unit,
                                 config.supports_get_all_pools_with_tvl,

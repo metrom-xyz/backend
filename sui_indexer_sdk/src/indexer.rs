@@ -2,27 +2,27 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use diesel_migrations::EmbeddedMigrations;
+use prometheus::Registry;
 use sui_indexer_alt_framework::{
-    IndexerArgs,
-    cluster::IndexerCluster,
+    Indexer, IndexerArgs,
     ingestion::{ClientArgs, IngestionConfig, ingestion_client::IngestionClientArgs},
-    postgres::DbArgs,
+    postgres::{Db, DbArgs},
 };
 use url::Url;
 
 use crate::config::DbConfig;
 
-pub struct ClusterConfig<'a> {
+pub struct IndexerConfig<'a> {
     pub db: &'a DbConfig,
     pub remote_store_url: Option<&'a str>,
     pub rpc_api_url: Option<&'a str>,
     pub start_checkpoint: Option<u64>,
 }
 
-pub async fn build_cluster(
-    config: ClusterConfig<'_>,
+pub async fn build_indexer(
+    config: IndexerConfig<'_>,
     migrations: &'static EmbeddedMigrations,
-) -> Result<IndexerCluster> {
+) -> Result<Indexer<Db>> {
     let database_url: Url = config
         .db
         .connection_string
@@ -60,14 +60,16 @@ pub async fn build_cluster(
         db_args.tls_verify_cert = true;
     }
 
-    IndexerCluster::builder()
-        .with_database_url(database_url)
-        .with_db_args(db_args)
-        .with_indexer_args(indexer_args)
-        .with_client_args(client_args)
-        .with_ingestion_config(IngestionConfig::default())
-        .with_migrations(migrations)
-        .build()
-        .await
-        .context("Could not build indexer cluster")
+    Indexer::<Db>::new_from_pg(
+        database_url,
+        db_args,
+        indexer_args,
+        client_args,
+        IngestionConfig::default(),
+        Some(migrations),
+        None,
+        &Registry::new(),
+    )
+    .await
+    .context("Could not build indexer")
 }

@@ -10,7 +10,9 @@ use anyhow::Context;
 use bigdecimal::{BigDecimal, ToPrimitive};
 use chrono::{DateTime, NaiveDateTime};
 use thiserror::Error;
-use uniswap_v3_sdk::utils::{get_amount_0_delta, get_amount_1_delta, get_sqrt_ratio_at_tick};
+use uniswap_v3_sdk::utils::{
+    get_amount_0_delta, get_amount_1_delta, get_sqrt_ratio_at_tick, get_tick_at_sqrt_ratio,
+};
 
 macro_rules! impl_humanize_amount {
     ($name:ident, $type:ty) => {
@@ -64,6 +66,12 @@ fn sqrt_price_x96_at_tick(tick: i32) -> anyhow::Result<U160> {
         .with_context(|| format!("Could not convert tick {tick} to sqrt price x96"))?;
 
     Ok(sqrt_price_x96)
+}
+
+pub fn tick_at_sqrt_price_x96(sqrt_price_x96: U256) -> anyhow::Result<i32> {
+    let tick: I24 = get_tick_at_sqrt_ratio(sqrt_price_x96)
+        .with_context(|| format!("Could not convert sqrt price x96 {sqrt_price_x96} to tick"))?;
+    i32::try_from(tick).with_context(|| format!("Could not convert tick {tick} to i32"))
 }
 
 pub fn uniswap_v3_concentrated_liquidity_token_tvls(

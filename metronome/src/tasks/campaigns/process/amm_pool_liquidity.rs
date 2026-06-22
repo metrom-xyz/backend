@@ -64,7 +64,8 @@ impl CampaignProcessor for AmmPoolLiquidityTarget {
             | Amm::Hyperion
             | Amm::Thala
             | Amm::UniswapV4
-            | Amm::Orca => process_concentrated_amm_pool_liquidity_target(self, context).await,
+            | Amm::Orca
+            | Amm::Cetus => process_concentrated_amm_pool_liquidity_target(self, context).await,
             Amm::Carbon => process_carbon_amm_pool_liquidity_target(self, context).await,
             Amm::Nuri | Amm::Velodrome => {
                 process_mixed_amm_pool_liquidity_target(self, context).await

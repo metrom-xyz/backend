@@ -9,6 +9,7 @@ license = "GPL-3.0-or-later"
 [features]
 utoipa = ["dep:utoipa"]
 http = ["dep:axum", "dep:tower-http"]
+diesel = ["dep:diesel"]
 
 [dependencies]
 alloy = { workspace = true, features = [
@@ -36,6 +37,9 @@ deadpool-postgres.workspace = true
 derive_more = "2.1.1"
 futures.workspace = true
 governor.workspace = true
+diesel = { version = "2.2", optional = true, default-features = false, features = [
+    "postgres",
+] }
 hypersync-format = "0.7.0"
 mockall.workspace = true
 native-tls = "0.2.18"

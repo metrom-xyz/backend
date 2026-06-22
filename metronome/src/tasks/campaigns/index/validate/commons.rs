@@ -37,7 +37,8 @@ pub async fn validate_amm_pool_liquidity_data(
             | Amm::Hyperion
             | Amm::Thala
             | Amm::UniswapV4
-            | Amm::Orca => true,
+            | Amm::Orca
+            | Amm::Cetus => true,
             Amm::Velodrome | Amm::Nuri => {
                 resolved_pool.liquidity_type == AmmPoolLiquidityType::Concentrated
             }

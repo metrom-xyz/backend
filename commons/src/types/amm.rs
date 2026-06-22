@@ -24,6 +24,7 @@ pub enum Amm {
     Stabull,
     UniswapV4,
     Orca,
+    Cetus,
 }
 
 #[derive(Error, Debug)]
@@ -53,6 +54,7 @@ impl FromStr for Amm {
             "stabull" => Ok(Self::Stabull),
             "uniswap-v4" => Ok(Self::UniswapV4),
             "orca" => Ok(Self::Orca),
+            "cetus" => Ok(Self::Cetus),
             _ => Err(AmmFromStringError::Invalid(value.to_string())),
         }
     }
@@ -77,6 +79,7 @@ impl Display for Amm {
             Amm::Stabull => write!(f, "stabull"),
             Amm::UniswapV4 => write!(f, "uniswap-v4"),
             Amm::Orca => write!(f, "orca"),
+            Amm::Cetus => write!(f, "cetus"),
         }
     }
 }

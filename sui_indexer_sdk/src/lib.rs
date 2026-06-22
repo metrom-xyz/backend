@@ -1,4 +1,4 @@
-pub mod cluster;
+pub mod indexer;
 pub mod config;
-pub mod rpc;
+pub mod graphql;
 pub mod utils;

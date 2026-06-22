@@ -1,0 +1,6 @@
+DROP TABLE IF EXISTS indexing_tasks;
+DROP TABLE IF EXISTS swap_events;
+DROP TABLE IF EXISTS liquidity_events;
+DROP TABLE IF EXISTS positions;
+DROP TABLE IF EXISTS pools;
+DROP TABLE IF EXISTS tokens;

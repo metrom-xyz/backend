@@ -4039,6 +4039,7 @@ dependencies = [
  "num-bigint 0.4.6",
  "num-integer",
  "num-traits",
+ "pq-sys",
  "serde_json",
 ]
 
@@ -6621,6 +6622,7 @@ dependencies = [
  "cron",
  "deadpool-postgres",
  "derive_more 2.1.1",
+ "diesel",
  "futures",
  "governor 0.10.4",
  "hypersync-format",
@@ -6663,6 +6665,7 @@ dependencies = [
  "deadpool-postgres",
  "futures",
  "governor 0.10.4",
+ "metrom-chain-adapter-client",
  "metrom-commons",
  "mockall 0.13.1",
  "reqwest-middleware 0.5.1",
@@ -8143,6 +8146,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
 dependencies = [
  "zerocopy",
+]
+
+[[package]]
+name = "pq-sys"
+version = "0.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6cc05d7ea95200187117196eee9edd0644424911821aeb28a18ce60ea0b8793"
+dependencies = [
+ "vcpkg",
 ]
 
 [[package]]
