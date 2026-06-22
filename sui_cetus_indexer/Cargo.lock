@@ -4733,7 +4733,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-sui-cetus-indexer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "alloy",
  "anyhow",
