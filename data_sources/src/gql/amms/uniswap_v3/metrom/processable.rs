@@ -23,11 +23,10 @@ use metrom_commons::{
 use crate::{
     gql::{PAGE_SIZE, uniswap_v3_amm_metrom_subgraph_schema as schema},
     traits::{
-        Update,
-        amm::concentrated_liquidity::{
+        DataSource, Update, amm::concentrated_liquidity::{
             ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
             ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
-        },
+        }
     },
     utils::sort_updates_by_id_asc,
 };

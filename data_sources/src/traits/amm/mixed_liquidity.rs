@@ -85,6 +85,12 @@ mockall::mock! {
     impl ConcentratedLiquidityProcessableAmmDataSource for MixedLiquidityAmm {
         fn supports_jit_indexing(&self) -> bool;
 
+        async fn pool_ready(
+            &self,
+            pool_id: AmmPoolId,
+            timestamp: NaiveDateTime,
+        ) -> anyhow::Result<bool>;
+
         async fn register_jit_indexing_task(
             &self,
             pool_id: AmmPoolId,

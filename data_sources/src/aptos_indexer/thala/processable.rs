@@ -10,11 +10,10 @@ use tokio_postgres::types::Type;
 use crate::{
     aptos_indexer::thala::ThalaAptosIndexerClient,
     traits::{
-        Update,
-        amm::concentrated_liquidity::{
+        DataSource, Update, amm::concentrated_liquidity::{
             ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
             ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
-        },
+        }
     },
 };
 

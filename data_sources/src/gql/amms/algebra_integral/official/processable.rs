@@ -17,11 +17,10 @@ use crate::{
         utils::{cynic_id_to_address, cynic_id_to_bytes, serde_i256_to_i32, serde_u256_to_i32},
     },
     traits::{
-        Update,
-        amm::concentrated_liquidity::{
+        DataSource, Update, amm::concentrated_liquidity::{
             ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
             ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
-        },
+        }
     },
 };
 

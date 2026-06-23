@@ -28,11 +28,10 @@ use crate::{
         },
     },
     traits::{
-        Update,
-        amm::concentrated_liquidity::{
+        DataSource, Update, amm::concentrated_liquidity::{
             ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
             ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
-        },
+        }
     },
     utils::sort_updates_by_id_asc,
 };

@@ -16,11 +16,10 @@ use serde::Serialize;
 use crate::{
     sui_indexer::cetus::CetusSuiIndexerClient,
     traits::{
-        Update,
-        amm::concentrated_liquidity::{
+        DataSource, Update, amm::concentrated_liquidity::{
             ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
             ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
-        },
+        }
     },
 };
 
