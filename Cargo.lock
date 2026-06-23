@@ -6420,7 +6420,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-api"
-version = "3.7.0"
+version = "3.7.1"
 dependencies = [
  "alloy",
  "anyhow",
@@ -6919,7 +6919,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-server"
-version = "2.101.0"
+version = "2.101.1"
 dependencies = [
  "alloy",
  "anyhow",
