@@ -4,5 +4,8 @@
         "./sui_metrom_indexer/Cargo.toml",
         "./sui_cetus_indexer/Cargo.toml",
         "./sui_indexer_sdk/Cargo.toml"
-    ]
+    ],
+    "rust-analyzer.cargo.allTargets": false,
+    "rust-analyzer.check.workspace": false,
+    "rust-analyzer.cachePriming.enable": false
 }
