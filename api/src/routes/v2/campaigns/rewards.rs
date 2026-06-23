@@ -120,13 +120,27 @@ pub async fn get_reward_campaigns(
         .order_by
         .unwrap_or(RewardCampaignsOrderBy::DailyUsdRewards);
 
+    let chain_types: Option<Vec<ChainType>> =
+        parse_vector_query!(ChainType, query.chain_types, "Invalid chain types filter");
+    let chain_ids: Option<Vec<i32>> =
+        parse_vector_query!(i32, query.chain_ids, "Invalid chain ids filter");
+
     let owners: Option<Vec<Address>> =
         parse_vector_query!(Address, query.owners, "Invalid owners filter");
     let campaign_ids = if let Some(owners) = owners {
         let owners: HashSet<Address> = owners.into_iter().collect();
         let mut futures = FuturesUnordered::<_>::new();
         for (context_chain_type, chains) in call_context.chain_context.iter() {
+            if chain_types
+                .as_ref()
+                .is_some_and(|types| !types.contains(context_chain_type))
+            {
+                continue;
+            }
             for chain_id in chains.keys() {
+                if chain_ids.as_ref().is_some_and(|ids| !ids.contains(chain_id)) {
+                    continue;
+                }
                 let context_chain_type = *context_chain_type;
                 let chain_id = *chain_id;
                 let resolver = call_context.resolver.clone();
@@ -162,10 +176,6 @@ pub async fn get_reward_campaigns(
         None
     };
 
-    let chain_types: Option<Vec<ChainType>> =
-        parse_vector_query!(ChainType, query.chain_types, "Invalid chain types filter");
-    let chain_ids: Option<Vec<i32>> =
-        parse_vector_query!(i32, query.chain_ids, "Invalid chain ids filter");
     let protocols: Option<Vec<String>> =
         parse_vector_query!(String, query.protocols, "Invalid protocols filter");
     let statuses: Option<Vec<CampaignStatus>> =
