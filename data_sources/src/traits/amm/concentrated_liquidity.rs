@@ -53,6 +53,12 @@ pub enum ConcentratedAmmPoolUpdateEvent {
 pub trait ConcentratedLiquidityProcessableAmmDataSource: DataSource + TicksAmmDataSource {
     fn supports_jit_indexing(&self) -> bool;
 
+    async fn pool_ready(
+        &self,
+        pool_id: AmmPoolId,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<bool>;
+
     async fn register_jit_indexing_task(
         &self,
         pool_id: AmmPoolId,
@@ -89,6 +95,12 @@ mockall::mock! {
     #[async_trait::async_trait]
     impl ConcentratedLiquidityProcessableAmmDataSource for ConcentratedLiquidityAmm {
         fn supports_jit_indexing(&self) -> bool;
+
+        async fn pool_ready(
+            &self,
+            pool_id: AmmPoolId,
+            timestamp: NaiveDateTime,
+        ) -> anyhow::Result<bool>;
 
         async fn register_jit_indexing_task(
             &self,

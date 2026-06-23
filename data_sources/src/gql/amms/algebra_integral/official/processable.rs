@@ -234,4 +234,12 @@ impl ConcentratedLiquidityProcessableAmmDataSource for AlgebraIntegralOfficialSu
     ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
         anyhow::bail!("Realtime events processing is not supported by data source");
     }
+
+    async fn pool_ready(
+        &self,
+        _pool_id: AmmPoolId,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<bool> {
+        self.ready(timestamp).await
+    }
 }

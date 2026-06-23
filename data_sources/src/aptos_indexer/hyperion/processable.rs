@@ -203,4 +203,12 @@ impl ConcentratedLiquidityProcessableAmmDataSource for HyperionAptosIndexerClien
     ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
         anyhow::bail!("Hyperion data source does not support real-time events procesing");
     }
+
+    async fn pool_ready(
+        &self,
+        _pool_id: AmmPoolId,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<bool> {
+        self.ready(timestamp).await
+    }
 }

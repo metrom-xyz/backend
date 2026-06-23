@@ -239,4 +239,12 @@ impl ConcentratedLiquidityProcessableAmmDataSource for NuriSubgraphClient {
 
         Ok(sort_updates_by_id_asc(updates)?)
     }
+
+    async fn pool_ready(
+        &self,
+        _pool_id: AmmPoolId,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<bool> {
+        self.ready(timestamp).await
+    }
 }

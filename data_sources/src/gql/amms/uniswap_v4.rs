@@ -101,6 +101,14 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV4SubgraphClient {
     ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
         anyhow::bail!("Fetching updates in range is not supported for Uni v4")
     }
+
+    async fn pool_ready(
+        &self,
+        _pool_id: AmmPoolId,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<bool> {
+        self.ready(timestamp).await
+    }
 }
 
 #[async_trait::async_trait]

@@ -21,8 +21,7 @@ use metrom_resolver_client::ResolverClient;
 use crate::{
     constants::DURATION_7_MINUTES_AND_A_HALF_SECONDS,
     tasks::campaigns::process::{
-        ProcessedWhitelistAndBlacklist, distributor::Distributor, enforce_data_source_ready,
-        process_whitelist_and_blacklist,
+        ProcessedWhitelistAndBlacklist, distributor::Distributor, process_whitelist_and_blacklist,
     },
     types::campaigns::{
         Campaign, DistributablePosition, DistributionPeriod, FixedAprData, ProcessCampaignContext,
@@ -253,13 +252,21 @@ pub async fn process_concentrated_amm_pool_liquidity_target(
                 chain_id
             ))?;
 
-    enforce_data_source_ready(
-        data_source,
-        distribution_period.to,
-        "Concentrated liquidity AMM",
-        &target.dex,
-    )
-    .await?;
+    if !data_source
+        .pool_ready(target.pool, distribution_period.to)
+        .await
+        .with_context(|| {
+            format!(
+                "Could not determine ready state for Concentrated liquidity AMM data source for brand {}",
+                &target.dex
+            )
+        })?
+    {
+        anyhow::bail!(
+            "Concentrated liquidity AMM data source for brand {} is not ready",
+            &target.dex
+        );
+    }
 
     if distribution_period.needs_initialization {
         campaign.updated_at = Some(campaign.from);

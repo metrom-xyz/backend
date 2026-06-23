@@ -30,6 +30,35 @@ struct RegisterPayload {
 
 #[async_trait::async_trait]
 impl ConcentratedLiquidityProcessableAmmDataSource for OrcaSvmIndexerClient {
+    async fn pool_ready(
+        &self,
+        pool_id: AmmPoolId,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<bool> {
+        let row = self
+            .pool
+            .get()
+            .await?
+            .query_opt(
+                "SELECT last_success_timestamp
+                FROM indexing_checkpoints
+                WHERE chain_id = $1 AND pool = $2",
+                &[&self.chain_id, &pool_id],
+            )
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not fetch checkpoint for pool {pool_id} in chain {}",
+                    self.chain_id
+                )
+            })?;
+        let Some(row) = row else {
+            return Ok(false);
+        };
+        let last_success: NaiveDateTime = row.try_get("last_success_timestamp")?;
+        Ok(last_success >= timestamp)
+    }
+
     fn supports_jit_indexing(&self) -> bool {
         true
     }

@@ -336,4 +336,12 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CetusSuiIndexerClient {
 
         Ok(updates)
     }
+
+    async fn pool_ready(
+        &self,
+        _pool_id: AmmPoolId,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<bool> {
+        self.ready(timestamp).await
+    }
 }

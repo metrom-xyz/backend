@@ -103,6 +103,14 @@ impl ConcentratedLiquidityProcessableAmmDataSource for IzumiSubgraphClient {
             .fetch_concentrated_updates_in_range(pool_id, from, to)
             .await
     }
+
+    async fn pool_ready(
+        &self,
+        _pool_id: AmmPoolId,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<bool> {
+        self.ready(timestamp).await
+    }
 }
 
 #[async_trait::async_trait]
