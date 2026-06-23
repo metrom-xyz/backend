@@ -11,6 +11,7 @@ const LOWER_ANCHOR_BACKOFF_SLOTS: u64 = 50_000;
 const MAX_LOWER_ANCHOR_BACKOFFS: u32 = 8;
 const MAX_SEARCH_STEPS: u32 = 32;
 const MAX_GET_BLOCKS_RANGE: u64 = 490_000;
+const HEAD_SLOT_CACHE_TTL_SECONDS: u64 = 10;
 
 pub struct BlocksResolver {
     chain_id: i32,
@@ -18,6 +19,7 @@ pub struct BlocksResolver {
     rpc_client: Arc<RpcClient>,
     safe_slot_offset: u64,
     block_at_timestamp_cache: Cache<NaiveDateTime, BlockNumberAndTimestamp>,
+    head_slot_cache: Cache<(), u64>,
 }
 
 impl BlocksResolver {
@@ -36,7 +38,27 @@ impl BlocksResolver {
             block_at_timestamp_cache: Cache::builder()
                 .time_to_live(Duration::from_secs(60 * 60))
                 .build(),
+            // the head slot only feeds the safe-slot floor, which already lags by
+            // safe_slot_offset, so a short TTL collapses the per-resolve get_slot
+            // bursts without meaningfully staling the result
+            head_slot_cache: Cache::builder()
+                .time_to_live(Duration::from_secs(HEAD_SLOT_CACHE_TTL_SECONDS))
+                .build(),
         }
+    }
+
+    async fn head_slot(&self) -> anyhow::Result<u64> {
+        if let Some(slot) = self.head_slot_cache.get(&()).await {
+            return Ok(slot);
+        }
+        self.rate_limiter.until_ready().await;
+        let slot = self
+            .rpc_client
+            .get_slot()
+            .await
+            .context("Could not fetch latest slot")?;
+        self.head_slot_cache.insert((), slot).await;
+        Ok(slot)
     }
 
     pub async fn resolve_latest_safe(&self) -> anyhow::Result<BlockNumberAndTimestamp> {
@@ -53,12 +75,7 @@ impl BlocksResolver {
 
         let target = timestamp.and_utc().timestamp();
 
-        self.rate_limiter.until_ready().await;
-        let head_slot = self
-            .rpc_client
-            .get_slot()
-            .await
-            .context("Could not fetch latest slot")?;
+        let head_slot = self.head_slot().await?;
         let safe_slot = head_slot.saturating_sub(self.safe_slot_offset);
         let (mut hi, mut t_hi) = self.confirmed_block_at_or_after(safe_slot).await?;
 
@@ -134,13 +151,7 @@ impl BlocksResolver {
     }
 
     async fn fetch_latest_safe_block(&self) -> anyhow::Result<BlockNumberAndTimestamp> {
-        self.rate_limiter.until_ready().await;
-        let latest_slot = self.rpc_client.get_slot().await.with_context(|| {
-            format!(
-                "Could not fetch latest safe block from RPC on chain with id {}",
-                self.chain_id
-            )
-        })?;
+        let latest_slot = self.head_slot().await?;
 
         let latest_safe_slot = latest_slot - self.safe_slot_offset;
 
