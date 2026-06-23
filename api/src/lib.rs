@@ -133,12 +133,9 @@ pub async fn start() {
         let listener = tokio::net::TcpListener::bind((host, port))
             .await
             .expect("Could not bind to address");
-        axum::serve(
-            listener,
-            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-        )
-        .await
-        .expect("Server crashed");
+        axum::serve(listener, app)
+            .await
+            .expect("Server crashed");
         Ok::<(), anyhow::Error>(())
     });
 
