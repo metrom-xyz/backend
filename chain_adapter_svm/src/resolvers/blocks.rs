@@ -12,6 +12,8 @@ const MAX_LOWER_ANCHOR_BACKOFFS: u32 = 8;
 const MAX_SEARCH_STEPS: u32 = 32;
 const MAX_GET_BLOCKS_RANGE: u64 = 490_000;
 const HEAD_SLOT_CACHE_TTL_SECONDS: u64 = 10;
+const FINAL_WINDOW_SLOTS: u64 = 4_096;
+const NODE_RETRY_ATTEMPTS: u32 = 5;
 
 pub struct BlocksResolver {
     chain_id: i32,
@@ -121,7 +123,7 @@ impl BlocksResolver {
         let mut best_time = t_lo;
 
         for _ in 0..MAX_SEARCH_STEPS {
-            if hi <= lo + 1 || t_hi - t_lo <= 1 {
+            if hi - lo <= FINAL_WINDOW_SLOTS || t_hi - t_lo <= 1 {
                 break;
             }
 
@@ -180,15 +182,8 @@ impl BlocksResolver {
     }
 
     async fn confirmed_block_at_or_after(&self, slot: u64) -> anyhow::Result<(u64, i64)> {
-        self.rate_limiter.until_ready().await;
-        if let Ok(time) = self.rpc_client.get_block_time(slot).await {
-            return Ok((slot, time));
-        }
-
-        self.rate_limiter.until_ready().await;
         let slots = self
-            .rpc_client
-            .get_blocks_with_limit(slot, 1)
+            .rpc_with_retry(|| self.rpc_client.get_blocks_with_limit(slot, 1))
             .await
             .with_context(|| format!("Could not fetch confirmed slot at or after {slot}"))?;
         let found = *slots
@@ -204,49 +199,61 @@ impl BlocksResolver {
         upper_slot: u64,
         target: i64,
     ) -> anyhow::Result<(u64, i64)> {
-        let mut best_slot = anchor_slot;
-        let mut best_time = anchor_time;
         if upper_slot <= anchor_slot {
-            return Ok((best_slot, best_time));
+            return Ok((anchor_slot, anchor_time));
         }
 
-        let mut upper = upper_slot;
-        loop {
-            let from = upper
-                .saturating_sub(MAX_GET_BLOCKS_RANGE - 1)
-                .max(anchor_slot + 1);
-            self.rate_limiter.until_ready().await;
-            let slots = self
-                .rpc_client
-                .get_blocks(from, Some(upper))
-                .await
-                .with_context(|| {
-                    format!("Could not fetch confirmed slots in range {from} to {upper}")
-                })?;
-            let mut found = false;
-            for &slot in slots.iter().rev() {
-                let time = self.fetch_block_time(slot).await?;
-                if time <= target {
-                    best_slot = slot;
-                    best_time = time;
-                    found = true;
-                    break;
-                }
+        let from = anchor_slot + 1;
+        let to = upper_slot.min(from.saturating_add(MAX_GET_BLOCKS_RANGE - 1));
+        let slots = self
+            .rpc_with_retry(|| self.rpc_client.get_blocks(from, Some(to)))
+            .await
+            .with_context(|| format!("Could not fetch confirmed slots in range {from} to {to}"))?;
+
+        let mut best = (anchor_slot, anchor_time);
+        let (mut low, mut high) = (0usize, slots.len());
+        while low < high {
+            let mid = low + (high - low) / 2;
+            let time = self.fetch_block_time(slots[mid]).await?;
+            if time <= target {
+                best = (slots[mid], time);
+                low = mid + 1;
+            } else {
+                high = mid;
             }
-            if found || from <= anchor_slot + 1 {
-                break;
-            }
-            upper = from - 1;
         }
-        Ok((best_slot, best_time))
+        Ok(best)
     }
 
     async fn fetch_block_time(&self, slot: u64) -> anyhow::Result<i64> {
-        self.rate_limiter.until_ready().await;
-        self.rpc_client
-            .get_block_time(slot)
+        self.rpc_with_retry(|| self.rpc_client.get_block_time(slot))
             .await
             .with_context(|| format!("Could not fetch block time for slot {slot}"))
+    }
+
+    async fn rpc_with_retry<T, E, Fut>(&self, operation: impl Fn() -> Fut) -> Result<T, E>
+    where
+        E: std::fmt::Display,
+        Fut: std::future::Future<Output = Result<T, E>>,
+    {
+        let mut attempt = 0;
+        loop {
+            self.rate_limiter.until_ready().await;
+            match operation().await {
+                Ok(value) => return Ok(value),
+                Err(error) => {
+                    attempt += 1;
+                    let message = error.to_string();
+                    let node_behind = message.contains("-32001")
+                        || message.contains("cleaned up")
+                        || message.contains("does not exist on node");
+                    if node_behind && attempt < NODE_RETRY_ATTEMPTS {
+                        continue;
+                    }
+                    return Err(error);
+                }
+            }
+        }
     }
 }
 
@@ -267,4 +274,5 @@ mod test {
 
         assert_eq!(block.number, 412023106);
     }
+
 }
