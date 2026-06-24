@@ -115,16 +115,14 @@ impl GqlClient {
                     })
                 }
                 Err(err) => {
-                    let text =
-                        std::str::from_utf8(&bytes).map_err(|err| backoff::Error::Transient {
-                            err: GqlQueryError::DeserializeText(err),
-                            retry_after: None,
-                        })?;
+                    let text = std::str::from_utf8(&bytes).map_err(|err| {
+                        backoff::Error::Permanent(GqlQueryError::DeserializeText(err))
+                    })?;
 
-                    Err(backoff::Error::Transient {
-                        err: GqlQueryError::NoGQL(text.into(), err),
-                        retry_after: None,
-                    })
+                    Err(backoff::Error::Permanent(GqlQueryError::NoGQL(
+                        text.into(),
+                        err,
+                    )))
                 }
             }
         })
