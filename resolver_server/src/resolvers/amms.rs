@@ -421,7 +421,7 @@ impl AmmResolver {
                     )
                 }
 
-                Ok(resolved)
+                Ok::<_, ApiError>(resolved)
             })
             .await
             .map_err(|err| ApiError {
