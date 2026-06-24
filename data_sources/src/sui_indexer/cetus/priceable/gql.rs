@@ -12,14 +12,9 @@ pub struct SuiAddress(pub String);
 impl_scalar!(SuiAddress, schema::SuiAddress);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Balance {
-    pub value: SerdeU256,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct PoolContents {
-    pub coin_a: Balance,
-    pub coin_b: Balance,
+    pub coin_a: SerdeU256,
+    pub coin_b: SerdeU256,
     pub liquidity: SerdeU256,
     pub current_sqrt_price: SerdeU256,
     pub fee_rate: SerdeU256,

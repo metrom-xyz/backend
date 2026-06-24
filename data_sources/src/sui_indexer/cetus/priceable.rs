@@ -239,12 +239,55 @@ fn resolve_pool(object: gql::PoolObject) -> anyhow::Result<Option<ResolvedPool>>
         id,
         token_a,
         token_b,
-        reserve_a: json.coin_a.value.0,
-        reserve_b: json.coin_b.value.0,
+        reserve_a: json.coin_a.0,
+        reserve_b: json.coin_b.0,
         liquidity,
         sqrt_price: json.current_sqrt_price.0,
         fee_rate: json.fee_rate.0,
     }))
+}
+
+// Paginates every on-chain Cetus pool object of the given type, dropping dead or
+// unreadable ones. Isolated as a free function so the network-bound enumeration
+// can be exercised without DB, chain-adapter, or coin-metadata resolution.
+async fn enumerate_pools(
+    client: &GqlClient,
+    pool_type: &str,
+) -> anyhow::Result<Vec<ResolvedPool>> {
+    let mut resolved = vec![];
+    let mut cursor = None;
+    loop {
+        let Some(connection) = client
+            .query(gql::PoolsByTypeQuery::build(gql::PoolsByTypeVariables {
+                filter: gql::ObjectFilter {
+                    owner: None,
+                    owner_kind: None,
+                    type_: Some(pool_type.to_string()),
+                },
+                cursor: cursor.clone(),
+            }))
+            .await
+            .context("Could not enumerate Cetus pools by type")?
+            .objects
+        else {
+            break;
+        };
+
+        for object in connection.nodes {
+            if let Some(pool) = resolve_pool(object)? {
+                resolved.push(pool);
+            }
+        }
+
+        if !connection.page_info.has_next_page {
+            break;
+        }
+        cursor = connection.page_info.end_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    Ok(resolved)
 }
 
 #[async_trait::async_trait]
@@ -306,42 +349,13 @@ impl PriceableAmmDataSource for CetusPriceableSuiClient {
 
         let addresses: HashSet<Address> = addresses.into_iter().collect();
 
-        let mut resolved = vec![];
-        let mut cursor = None;
-        loop {
-            let Some(connection) = self
-                .gql
-                .query(gql::PoolsByTypeQuery::build(gql::PoolsByTypeVariables {
-                    filter: gql::ObjectFilter {
-                        owner: None,
-                        owner_kind: None,
-                        type_: Some(self.pool_type.clone()),
-                    },
-                    cursor: cursor.clone(),
-                }))
-                .await
-                .context("Could not enumerate Cetus pools by type")?
-                .objects
-            else {
-                break;
-            };
-
-            for object in connection.nodes {
-                if let Some(pool) = resolve_pool(object)? {
-                    if addresses.contains(&pool.token_a) || addresses.contains(&pool.token_b) {
-                        resolved.push(pool);
-                    }
-                }
-            }
-
-            if !connection.page_info.has_next_page {
-                break;
-            }
-            cursor = connection.page_info.end_cursor;
-            if cursor.is_none() {
-                break;
-            }
-        }
+        let resolved = enumerate_pools(&self.gql, &self.pool_type)
+            .await?
+            .into_iter()
+            .filter(|pool| {
+                addresses.contains(&pool.token_a) || addresses.contains(&pool.token_b)
+            })
+            .collect();
 
         self.build_pools_with_metadata(resolved).await
     }
@@ -397,5 +411,28 @@ impl PriceableAmmDataSource for CetusPriceableSuiClient {
         }
 
         Ok(liquidity)
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    const TESTNET_GRAPHQL_URL: &str = "https://graphql.testnet.sui.io/graphql";
+    // 0x5372...db8::pool::Pool — the Cetus pool object type on Sui testnet.
+    const TESTNET_POOL_TYPE: &str =
+        "0x5372d555ac734e272659136c2a0cd3227f9b92de67c80dc11250307268af2db8::pool::Pool";
+
+    // Network test against live Sui testnet GraphQL. Exercises only pool
+    // enumeration — before any coin-metadata or price resolution — to isolate
+    // whether the all-pools fetch hangs in the GraphQL step.
+    #[tokio::test]
+    async fn test_fetch_all_pools_testnet() {
+        let client = GqlClient::new(TESTNET_GRAPHQL_URL).expect("could not build gql client");
+        let pools = enumerate_pools(&client, TESTNET_POOL_TYPE)
+            .await
+            .expect("enumeration failed");
+        println!("enumerated {} cetus pools on sui testnet", pools.len());
+        assert!(!pools.is_empty());
     }
 }
