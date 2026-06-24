@@ -56,10 +56,20 @@ impl BlocksResolver {
         &self,
         timestamp: NaiveDateTime,
     ) -> anyhow::Result<BlockNumberAndTimestamp> {
-        if let Some(block) = self.block_at_timestamp_cache.get(&timestamp).await {
-            return Ok(block);
-        }
+        // Coalesce concurrent resolves of the same timestamp into one computation
+        // so a load spike can't stampede the RPC with duplicate work.
+        self.block_at_timestamp_cache
+            .try_get_with(timestamp, self.resolve_uncached(timestamp))
+            .await
+            .map_err(|err| {
+                anyhow::anyhow!("Could not resolve block at timestamp {timestamp}: {err:#}")
+            })
+    }
 
+    async fn resolve_uncached(
+        &self,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<BlockNumberAndTimestamp> {
         let (latest_safe_block, mut average_block_time_millis) = self
             .fetch_latest_safe_block_and_calculate_average_block_time_millis()
             .await?;
@@ -110,7 +120,6 @@ impl BlocksResolver {
                             })?
                             .naive_utc(),
                     };
-                    self.block_at_timestamp_cache.insert(timestamp, block).await;
                     return Ok(block);
                 }
             }

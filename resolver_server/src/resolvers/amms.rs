@@ -336,103 +336,102 @@ impl AmmResolver {
         dex: String,
         prices_resolver: &PricesResolver,
     ) -> Result<HashMap<AmmPoolId, AmmPool>, ApiError> {
-        if let Some(cached) = self.all_pools_with_tvl_cache.get(&dex).await {
-            return Ok(cached.clone());
-        }
-
-        let data_source = self
-            .data_sources
-            .priceable_dexes(self.chain_type, self.chain_id)
-            .find(|(data_source_dex, data_source)| {
-                data_source.supports_get_all_pools_with_tvl() && **data_source_dex == dex.clone()
-            })
-            .map(|item| item.1.as_ref());
-        let data_source = if let Some(data_source) = data_source {
-            data_source
-        } else {
-            return Err(ApiError {
-                status: StatusCode::BAD_REQUEST,
-                message: format!("Unsupported dex {dex}"),
-                cause: None,
-            });
-        };
-
-        let base_token_usd_prices = prices_resolver
-            .resolve_base_token_usd_prices()
-            .await;
-
-        let base_token_addresses: Vec<Address> = base_token_usd_prices.keys().copied().collect();
-        let pools = data_source
-            .fetch_priceable_pools_containing_tokens(base_token_addresses.clone())
-            .await
-            .map_err(|cause| ApiError {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                message: format!(
-                    "Could not fetch priceable pools containing base tokens for chain with type {} and id {}",
-                    self.chain_type, self.chain_id,
-                ),
-                cause: Some(cause),
-            })?;
-
-        let usd_tvls = resolve_priceable_pools_tvl(
-            &pools,
-            &HashMap::new(),
-            Some(self.minimum_base_token_usd_liquidity),
-            &base_token_usd_prices,
-        );
-
-        let mut resolved = HashMap::new();
-        for (_, pool) in pools {
-            if let Some(usd_tvl) = usd_tvls.get(&pool.id).copied() {
-                resolved.insert(
-                    pool.id,
-                    AmmPool {
-                        dex: pool.dex,
-                        amm: pool.amm,
-                        liquidity_type: pool.liquidity_type,
-                        tokens: pool
-                            .tokens
-                            .into_iter()
-                            .map(|token| TokenWithAddress {
-                                address: token.address,
-                                decimals: token.decimals,
-                                symbol: token.symbol,
-                                name: token.name,
-                                details: None,
-                            })
-                            .collect(),
-                        fee: pool.fee,
-                        usd_tvl: Some(usd_tvl),
-                        liquidity: Some(pool.liquidity),
-                    },
-                );
-            }
-        }
-
         self.all_pools_with_tvl_cache
-            .insert(dex.clone(), resolved.clone())
-            .await;
+            .try_get_with(dex.clone(), async {
+                let data_source = self
+                    .data_sources
+                    .priceable_dexes(self.chain_type, self.chain_id)
+                    .find(|(data_source_dex, data_source)| {
+                        data_source.supports_get_all_pools_with_tvl() && **data_source_dex == dex
+                    })
+                    .map(|item| item.1.as_ref())
+                    .ok_or_else(|| ApiError {
+                        status: StatusCode::BAD_REQUEST,
+                        message: format!("Unsupported dex {dex}"),
+                        cause: None,
+                    })?;
 
-        for (id, pool) in &resolved {
-            if let Some(usd_tvl) = pool.usd_tvl {
-                self.tvl_cache.insert(*id, usd_tvl).await;
-            }
-            if let Some(liquidity) = pool.liquidity {
-                self.liquidity_cache.insert(*id, liquidity).await;
-            }
-        }
+                let base_token_usd_prices = prices_resolver.resolve_base_token_usd_prices().await;
 
-        if let Err(err) = self
-            .db
-            .write_amm_pools(self.chain_type, self.chain_id, resolved.clone())
+                let base_token_addresses: Vec<Address> =
+                    base_token_usd_prices.keys().copied().collect();
+                let pools = data_source
+                    .fetch_priceable_pools_containing_tokens(base_token_addresses.clone())
+                    .await
+                    .map_err(|cause| ApiError {
+                        status: StatusCode::INTERNAL_SERVER_ERROR,
+                        message: format!(
+                            "Could not fetch priceable pools containing base tokens for chain with type {} and id {}",
+                            self.chain_type, self.chain_id,
+                        ),
+                        cause: Some(cause),
+                    })?;
+
+                let usd_tvls = resolve_priceable_pools_tvl(
+                    &pools,
+                    &HashMap::new(),
+                    Some(self.minimum_base_token_usd_liquidity),
+                    &base_token_usd_prices,
+                );
+
+                let mut resolved = HashMap::new();
+                for (_, pool) in pools {
+                    if let Some(usd_tvl) = usd_tvls.get(&pool.id).copied() {
+                        resolved.insert(
+                            pool.id,
+                            AmmPool {
+                                dex: pool.dex,
+                                amm: pool.amm,
+                                liquidity_type: pool.liquidity_type,
+                                tokens: pool
+                                    .tokens
+                                    .into_iter()
+                                    .map(|token| TokenWithAddress {
+                                        address: token.address,
+                                        decimals: token.decimals,
+                                        symbol: token.symbol,
+                                        name: token.name,
+                                        details: None,
+                                    })
+                                    .collect(),
+                                fee: pool.fee,
+                                usd_tvl: Some(usd_tvl),
+                                liquidity: Some(pool.liquidity),
+                            },
+                        );
+                    }
+                }
+
+                for (id, pool) in &resolved {
+                    if let Some(usd_tvl) = pool.usd_tvl {
+                        self.tvl_cache.insert(*id, usd_tvl).await;
+                    }
+                    if let Some(liquidity) = pool.liquidity {
+                        self.liquidity_cache.insert(*id, liquidity).await;
+                    }
+                }
+
+                if let Err(err) = self
+                    .db
+                    .write_amm_pools(self.chain_type, self.chain_id, resolved.clone())
+                    .await
+                {
+                    tracing::error!(
+                        "An error occurred while writing the resolved AMM pools to the database: {err:?}"
+                    )
+                }
+
+                Ok(resolved)
+            })
             .await
-        {
-            tracing::error!(
-                "An error occurred while writing the resolved AMM pools to the database: {err:?}"
-            )
-        }
-
-        Ok(resolved)
+            .map_err(|err| ApiError {
+                status: err.status,
+                message: match &err.cause {
+                    Some(cause) => format!("{}: {cause:#}", err.message),
+                    None => err.message.clone(),
+                },
+                cause: None,
+            })
     }
 
     // TODO: this is only partially right... to do this properly, we should also fetch the currently

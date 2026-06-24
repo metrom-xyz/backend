@@ -69,10 +69,18 @@ impl BlocksResolver {
         &self,
         timestamp: NaiveDateTime,
     ) -> anyhow::Result<BlockNumberAndTimestamp> {
-        if let Some(block) = self.block_at_timestamp_cache.get(&timestamp).await {
-            return Ok(block);
-        }
+        self.block_at_timestamp_cache
+            .try_get_with(timestamp, self.resolve_uncached(timestamp))
+            .await
+            .map_err(|err| {
+                anyhow::anyhow!("Could not resolve block at timestamp {timestamp}: {err:#}")
+            })
+    }
 
+    async fn resolve_uncached(
+        &self,
+        timestamp: NaiveDateTime,
+    ) -> anyhow::Result<BlockNumberAndTimestamp> {
         let target = timestamp.and_utc().timestamp();
 
         let head_slot = self.head_slot().await?;
@@ -87,7 +95,6 @@ impl BlocksResolver {
                 number: slot as i64,
                 timestamp: DateTime::from_timestamp(time, 0).unwrap().naive_utc(),
             };
-            self.block_at_timestamp_cache.insert(timestamp, block).await;
             return Ok(block);
         }
 
@@ -146,7 +153,6 @@ impl BlocksResolver {
             number: best_slot as i64,
             timestamp: DateTime::from_timestamp(best_time, 0).unwrap().naive_utc(),
         };
-        self.block_at_timestamp_cache.insert(timestamp, block).await;
         Ok(block)
     }
 
