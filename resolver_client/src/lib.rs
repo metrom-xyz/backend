@@ -90,7 +90,7 @@ impl<T: Serialize> Selector for HashSet<T> {
 pub enum ResolveError {
     #[error("An error occurred while serializing the query string")]
     SerializeQuery(#[source] serde_qs::Error),
-    #[error("An error occurred sending the resolve tokens request")]
+    #[error("An error occurred sending the resolve request")]
     Network(#[source] reqwest_middleware::Error),
     #[error("Could not deserialize the given response")]
     Deserialize(#[source] reqwest_middleware::reqwest::Error),
