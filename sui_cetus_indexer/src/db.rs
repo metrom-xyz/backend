@@ -5,7 +5,7 @@ use chrono::NaiveDateTime;
 use diesel::{
     deserialize::QueryableByName,
     sql_query,
-    sql_types::{BigInt, Bytea, Double, Integer, Nullable, Numeric, Timestamp},
+    sql_types::{BigInt, Bool, Bytea, Double, Integer, Nullable, Numeric, Timestamp},
 };
 use diesel_async::RunQueryDsl;
 use metrom_commons::types::{
@@ -58,6 +58,12 @@ struct FloorRow {
     id: Address,
     #[diesel(sql_type = BigInt)]
     snapshot_checkpoint: i64,
+}
+
+#[derive(QueryableByName)]
+struct ExistsRow {
+    #[diesel(sql_type = Bool)]
+    present: bool,
 }
 
 #[derive(QueryableByName)]
@@ -263,6 +269,41 @@ impl Db {
         .await
         .context("Could not insert pool")?;
 
+        Ok(())
+    }
+
+    pub async fn has_indexing_state(&self, chain_id: i32) -> Result<bool> {
+        let mut conn = self.inner.connect().await?;
+        let row: ExistsRow =
+            sql_query("SELECT EXISTS(SELECT 1 FROM pools WHERE chain_id = $1) AS present")
+                .bind::<Integer, _>(chain_id)
+                .get_result(&mut conn)
+                .await
+                .context("Could not check for leftover indexing state")?;
+        Ok(row.present)
+    }
+
+    /// Wipes all indexed state for the chain and drops the pipeline watermark, so
+    /// the next session starts from a brand-new snapshot instead of resuming the
+    /// previous campaign's watermark. Only safe to call while no cluster is running.
+    pub async fn reset_indexing_state(&self, chain_id: i32) -> Result<()> {
+        let mut conn = self.inner.connect().await?;
+        for statement in [
+            "DELETE FROM positions WHERE chain_id = $1",
+            "DELETE FROM liquidity_events WHERE chain_id = $1",
+            "DELETE FROM swap_events WHERE chain_id = $1",
+            "DELETE FROM pools WHERE chain_id = $1",
+        ] {
+            sql_query(statement)
+                .bind::<Integer, _>(chain_id)
+                .execute(&mut conn)
+                .await
+                .with_context(|| format!("Could not reset indexing state ({statement})"))?;
+        }
+        sql_query("DELETE FROM watermarks WHERE pipeline = 'sui_cetus'")
+            .execute(&mut conn)
+            .await
+            .context("Could not reset pipeline watermark")?;
         Ok(())
     }
 }
