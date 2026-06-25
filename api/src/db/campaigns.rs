@@ -377,7 +377,7 @@ impl Db {
                     c.chain_id,
                     t.group_key,
                     MIN(c.id) AS id,
-                    MIN(c.\"from\") AS \"from\",
+                    COALESCE(MIN(c.\"from\") FILTER (WHERE c.\"to\" >= NOW()), MIN(c.\"from\")) AS \"from\",
                     MAX(c.\"to\") AS \"to\",
                     MIN(c.created_at) AS created_at,
                     MIN(c.updated_at) AS updated_at,

@@ -114,40 +114,46 @@ impl Db {
         );
 
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
+
+        // earliest start among still-relevant (non-expired) items, falling back to
+        // the overall earliest when every item has expired. This makes a group with
+        // an old expired item plus an upcoming one read as upcoming, not active.
+        let effective_from =
+            "COALESCE(MIN(c.\"from\") FILTER (WHERE c.\"to\" >= NOW()), MIN(c.\"from\"))";
         let order_clause = match order_by {
             RewardCampaignsOrderBy::Base(BaseCampaignsOrderBy::From) => {
-                format!("MIN(c.\"from\") {order_direction}")
+                format!("{effective_from} {order_direction}")
             }
             RewardCampaignsOrderBy::Base(BaseCampaignsOrderBy::UsdTvl) => format!(
                 "CASE
-                    WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN 1
-                    WHEN MIN(c.\"from\") > NOW() THEN 2
+                    WHEN {effective_from} <= NOW() AND MAX(c.\"to\") >= NOW() THEN 1
+                    WHEN {effective_from} > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN lutpg.usd_tvl END {order_direction} NULLS LAST,
-                CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
+                CASE WHEN {effective_from} <= NOW() AND MAX(c.\"to\") >= NOW() THEN lutpg.usd_tvl END {order_direction} NULLS LAST,
+                CASE WHEN {effective_from} > NOW() THEN {effective_from} END ASC NULLS LAST,
                 CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
                 id DESC"
             ),
             RewardCampaignsOrderBy::Apr => format!(
                 "CASE
-                    WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN 1
-                    WHEN MIN(c.\"from\") > NOW() THEN 2
+                    WHEN {effective_from} <= NOW() AND MAX(c.\"to\") >= NOW() THEN 1
+                    WHEN {effective_from} > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN SUM(lad.apr) END {order_direction} NULLS LAST,
-                CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
+                CASE WHEN {effective_from} <= NOW() AND MAX(c.\"to\") >= NOW() THEN SUM(lad.apr) END {order_direction} NULLS LAST,
+                CASE WHEN {effective_from} > NOW() THEN {effective_from} END ASC NULLS LAST,
                 CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
                 id DESC"
             ),
             RewardCampaignsOrderBy::DailyUsdRewards => format!(
                 "CASE
-                    WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN 1
-                    WHEN MIN(c.\"from\") > NOW() THEN 2
+                    WHEN {effective_from} <= NOW() AND MAX(c.\"to\") >= NOW() THEN 1
+                    WHEN {effective_from} > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN MIN(c.\"from\") <= NOW() AND MAX(c.\"to\") >= NOW() THEN SUM(lad.daily_usd_rewards) END {order_direction} NULLS LAST,
-                CASE WHEN MIN(c.\"from\") > NOW() THEN MIN(c.\"from\") END ASC NULLS LAST,
+                CASE WHEN {effective_from} <= NOW() AND MAX(c.\"to\") >= NOW() THEN SUM(lad.daily_usd_rewards) END {order_direction} NULLS LAST,
+                CASE WHEN {effective_from} > NOW() THEN {effective_from} END ASC NULLS LAST,
                 CASE WHEN MAX(c.\"to\") < NOW() THEN MAX(c.\"to\") END DESC NULLS LAST,
                 id DESC"
             ),
@@ -162,7 +168,7 @@ impl Db {
                     c.chain_id,
                     t.group_key,
                     MIN(c.id) AS id,
-                    MIN(c.\"from\") AS \"from\",
+                    {effective_from} AS \"from\",
                     MAX(c.\"to\") AS \"to\",
                     MIN(c.created_at) AS created_at,
                     MIN(c.updated_at) AS updated_at,
