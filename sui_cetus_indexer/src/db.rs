@@ -106,35 +106,43 @@ impl Db {
         &self,
         chain_id: i32,
         lead_seconds: f64,
+        cooldown_seconds: f64,
     ) -> Result<Vec<Address>> {
         let mut conn = self.inner.connect().await?;
         let rows: Vec<PoolIdRow> = sql_query(
             "SELECT DISTINCT t.pool_id FROM indexing_tasks t
             LEFT JOIN pools p ON p.chain_id = t.chain_id AND p.id = t.pool_id
             WHERE t.chain_id = $1
-                AND t.to_time > now()
+                AND t.to_time > now() - make_interval(secs => $3)
                 AND t.from_time <= now() + make_interval(secs => $2)
                 AND p.id IS NULL",
         )
         .bind::<Integer, _>(chain_id)
         .bind::<Double, _>(lead_seconds)
+        .bind::<Double, _>(cooldown_seconds)
         .load(&mut conn)
         .await
         .context("Could not load pools needing bootstrap")?;
         Ok(rows.into_iter().map(|row| row.pool_id).collect())
     }
 
-    pub async fn active_pools(&self, chain_id: i32, lead_seconds: f64) -> Result<HashSet<Address>> {
+    pub async fn active_pools(
+        &self,
+        chain_id: i32,
+        lead_seconds: f64,
+        cooldown_seconds: f64,
+    ) -> Result<HashSet<Address>> {
         let mut conn = self.inner.connect().await?;
         let rows: Vec<PoolIdRow> = sql_query(
             "SELECT DISTINCT t.pool_id FROM indexing_tasks t
             JOIN pools p ON p.chain_id = t.chain_id AND p.id = t.pool_id
             WHERE t.chain_id = $1
-                AND t.to_time > now()
+                AND t.to_time > now() - make_interval(secs => $3)
                 AND t.from_time <= now() + make_interval(secs => $2)",
         )
         .bind::<Integer, _>(chain_id)
         .bind::<Double, _>(lead_seconds)
+        .bind::<Double, _>(cooldown_seconds)
         .load(&mut conn)
         .await
         .context("Could not load active pools")?;
@@ -159,17 +167,19 @@ impl Db {
         &self,
         chain_id: i32,
         lead_seconds: f64,
+        cooldown_seconds: f64,
     ) -> Result<Vec<ResolvablePosition>> {
         let mut conn = self.inner.connect().await?;
         sql_query(
             "SELECT DISTINCT p.pool_id, p.id, p.owner FROM positions p
             JOIN indexing_tasks t ON t.chain_id = p.chain_id AND t.pool_id = p.pool_id
             WHERE p.chain_id = $1
-                AND t.to_time > now()
+                AND t.to_time > now() - make_interval(secs => $3)
                 AND t.from_time <= now() + make_interval(secs => $2)",
         )
         .bind::<Integer, _>(chain_id)
         .bind::<Double, _>(lead_seconds)
+        .bind::<Double, _>(cooldown_seconds)
         .load(&mut conn)
         .await
         .context("Could not load resolvable positions")

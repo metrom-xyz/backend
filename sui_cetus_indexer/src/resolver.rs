@@ -14,6 +14,7 @@ pub struct OwnerResolver {
     graphql: Arc<SuiGraphqlClient>,
     interval: Duration,
     activation_lead: Duration,
+    campaign_cooldown: Duration,
 }
 
 impl OwnerResolver {
@@ -24,6 +25,7 @@ impl OwnerResolver {
         graphql: Arc<SuiGraphqlClient>,
         interval: Duration,
         activation_lead: Duration,
+        campaign_cooldown: Duration,
     ) -> Self {
         Self {
             chain_id,
@@ -32,6 +34,7 @@ impl OwnerResolver {
             graphql,
             interval,
             activation_lead,
+            campaign_cooldown,
         }
     }
 
@@ -51,7 +54,11 @@ impl OwnerResolver {
     async fn refresh(&self) -> Result<()> {
         let positions = self
             .db
-            .resolvable_positions(self.chain_id, self.activation_lead.as_secs_f64())
+            .resolvable_positions(
+                self.chain_id,
+                self.activation_lead.as_secs_f64(),
+                self.campaign_cooldown.as_secs_f64(),
+            )
             .await?;
         if positions.is_empty() {
             tracing::info!("Owner refresh: no positions in an active window");

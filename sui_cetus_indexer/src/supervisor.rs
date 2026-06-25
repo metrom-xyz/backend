@@ -36,6 +36,7 @@ pub struct Supervisor {
     rpc_api_url: String,
     reconcile_interval: Duration,
     activation_lead: Duration,
+    campaign_cooldown: Duration,
     shared: Arc<Shared>,
     running: Option<CancellationToken>,
 }
@@ -54,6 +55,7 @@ impl Supervisor {
         rpc_api_url: String,
         reconcile_interval: Duration,
         activation_lead: Duration,
+        campaign_cooldown: Duration,
         shared: Arc<Shared>,
     ) -> Self {
         Self {
@@ -68,6 +70,7 @@ impl Supervisor {
             rpc_api_url,
             reconcile_interval,
             activation_lead,
+            campaign_cooldown,
             shared,
             running: None,
         }
@@ -88,7 +91,12 @@ impl Supervisor {
 
     async fn reconcile(&mut self) -> Result<()> {
         let lead = self.activation_lead.as_secs_f64();
-        for pool in self.db.pools_needing_bootstrap(self.chain_id, lead).await? {
+        let cooldown = self.campaign_cooldown.as_secs_f64();
+        for pool in self
+            .db
+            .pools_needing_bootstrap(self.chain_id, lead, cooldown)
+            .await?
+        {
             match bootstrap_pool(
                 &self.client,
                 &self.chain_adapter,
@@ -105,7 +113,7 @@ impl Supervisor {
             }
         }
 
-        let active = self.db.active_pools(self.chain_id, lead).await?;
+        let active = self.db.active_pools(self.chain_id, lead, cooldown).await?;
         let floors = self.db.snapshot_floors(self.chain_id).await?;
 
         let start = active

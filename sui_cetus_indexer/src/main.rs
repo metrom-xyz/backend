@@ -68,6 +68,7 @@ async fn main() -> Result<()> {
         config.rpc_api_url,
         Duration::from_secs(config.reconcile_interval_seconds),
         Duration::from_secs(config.activation_lead_seconds),
+        Duration::from_secs(config.campaign_cooldown_seconds),
         shared,
     );
     let resolver = OwnerResolver::new(
@@ -77,6 +78,7 @@ async fn main() -> Result<()> {
         client,
         Duration::from_secs(config.owner_refresh_interval_seconds),
         Duration::from_secs(config.activation_lead_seconds),
+        Duration::from_secs(config.campaign_cooldown_seconds),
     );
 
     let api_state = Arc::new(ApiState { db });

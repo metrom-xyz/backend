@@ -19,5 +19,6 @@ pub struct Config {
     pub rpc_api_url: String,
     pub reconcile_interval_seconds: u64,
     pub activation_lead_seconds: u64,
+    pub campaign_cooldown_seconds: u64,
     pub owner_refresh_interval_seconds: u64,
 }
