@@ -19,10 +19,17 @@ pub struct TransactionsManagerConfig {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct BlockSamplerConfig {
+    pub sample_interval_seconds: u64,
+    pub retention_seconds: u64,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ChainConfig {
     pub cluster: Cluster,
     pub max_rps: u32,
     pub safe_block_offset: u64,
+    pub block_sampler: BlockSamplerConfig,
     pub transactions_manager: TransactionsManagerConfig,
 }
 

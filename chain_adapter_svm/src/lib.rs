@@ -20,7 +20,11 @@ use solana_keypair::Keypair;
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::{
-    resolvers::{addresses::AddressesResolver, blocks::BlocksResolver, tokens::TokensResolver},
+    resolvers::{
+        addresses::AddressesResolver,
+        blocks::{BlocksResolver, run_block_sampler},
+        tokens::TokensResolver,
+    },
     tx_manager::TransactionsManager,
     types::{
         config::Config,
@@ -85,6 +89,16 @@ pub async fn start() {
                 .await;
         });
 
+        tokio::spawn(run_block_sampler(
+            chain_id,
+            db.clone(),
+            rpc_client.clone(),
+            chain_config.max_rps,
+            chain_config.safe_block_offset,
+            Duration::from_secs(chain_config.block_sampler.sample_interval_seconds),
+            Duration::from_secs(chain_config.block_sampler.retention_seconds),
+        ));
+
         chain_context.insert(
             chain_id,
             ChainContext {
@@ -92,6 +106,7 @@ pub async fn start() {
                 resolvers: Resolvers {
                     blocks: BlocksResolver::new(
                         chain_id,
+                        db.clone(),
                         rpc_client.clone(),
                         chain_config.max_rps,
                         chain_config.safe_block_offset,

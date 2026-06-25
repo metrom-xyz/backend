@@ -1,3 +1,4 @@
+pub mod blocks;
 pub mod tokens;
 pub mod transactions;
 
@@ -7,8 +8,12 @@ use std::collections::{HashMap, HashSet};
 #[cfg(test)]
 use anchor_lang::prelude::Pubkey;
 #[cfg(test)]
-use metrom_chain_adapter_commons::Token;
+use chrono::NaiveDateTime;
 use metrom_commons::db::DbConnectError;
+#[cfg(test)]
+use metrom_commons::types::BlockNumberAndTimestamp;
+#[cfg(test)]
+use metrom_chain_adapter_commons::Token;
 #[cfg(test)]
 use solana_signature::Signature;
 
@@ -72,5 +77,26 @@ mockall::mock! {
             deletable_signatures: Vec<Signature>,
             updated_transaction: Option<UpdatedTransaction>,
         ) -> anyhow::Result<()>;
+
+        // blocks related
+
+        pub async fn write_block(
+            &self,
+            chain_id: i32,
+            number: i64,
+            timestamp: NaiveDateTime,
+        ) -> anyhow::Result<()>;
+
+        pub async fn prune_blocks(
+            &self,
+            chain_id: i32,
+            older_than: NaiveDateTime,
+        ) -> anyhow::Result<u64>;
+
+        pub async fn read_block_at_or_before(
+            &self,
+            chain_id: i32,
+            timestamp: NaiveDateTime,
+        ) -> anyhow::Result<Option<BlockNumberAndTimestamp>>;
     }
 }
