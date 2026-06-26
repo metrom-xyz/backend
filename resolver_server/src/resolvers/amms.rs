@@ -638,6 +638,8 @@ impl AmmResolver {
                 self.active_ticks_cache.insert(pool_id, active_tick).await;
                 resolved.insert(pool_id, active_tick);
                 break;
+            } else if let Err(err) = result {
+                tracing::warn!("Could not resolve active tick: {err:?}");
             }
         }
 

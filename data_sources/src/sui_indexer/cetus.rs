@@ -16,7 +16,7 @@ use metrom_commons::{
     utils::tick_at_sqrt_price_x96,
 };
 
-use crate::traits::DataSource;
+use crate::{clients::gql::GqlClient, traits::DataSource};
 
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -25,6 +25,7 @@ const PIPELINE_NAME: &str = "sui_cetus";
 pub struct CetusSuiIndexerClient {
     chain_id: i32,
     pool: Pool,
+    gql: GqlClient,
     indexer_endpoint: String,
     http: RetryableReqwestClient,
 }
@@ -34,11 +35,13 @@ impl CetusSuiIndexerClient {
         chain_id: i32,
         connection_string: String,
         ca_certificate_path: Option<String>,
+        graphql_url: String,
         indexer_endpoint: String,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             chain_id,
             pool: metrom_commons::db::connect(connection_string, ca_certificate_path, 1).await?,
+            gql: GqlClient::new(graphql_url).context("Could not build Sui GraphQL client")?,
             indexer_endpoint: indexer_endpoint.trim_end_matches('/').to_string(),
             http: get_retryable_http_client(REGISTER_TIMEOUT)?,
         })
