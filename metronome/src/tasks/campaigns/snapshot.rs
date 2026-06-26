@@ -3,7 +3,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use metrom_chain_adapter_client::{ChainAdapterClient, DistributeRewardsBundle};
 use metrom_commons::types::{
-    address::Address,
+    chain_scoped_address::ChainScopedAddress,
     chain_type::ChainType,
     merkle_tree::{MerkleTree, RewardAssignment},
     serde::SerdeU256,
@@ -20,17 +20,17 @@ use crate::{data_manager::DataManagerClient, db::Db};
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Leaf {
-    pub account: Address,
-    pub token_address: Address,
+    pub account: ChainScopedAddress,
+    pub token_address: ChainScopedAddress,
     pub amount: SerdeU256,
 }
 
-impl From<&RewardAssignment> for Leaf {
-    fn from(value: &RewardAssignment) -> Self {
+impl Leaf {
+    fn new(assignment: &RewardAssignment, chain_type: ChainType) -> Self {
         Leaf {
-            account: value.account,
-            token_address: value.asset,
-            amount: value.amount.into(),
+            account: ChainScopedAddress::new(chain_type, assignment.account),
+            token_address: ChainScopedAddress::new(chain_type, assignment.asset),
+            amount: assignment.amount.into(),
         }
     }
 }
@@ -184,7 +184,10 @@ async fn snapshot_campaign(
 
     let snapshot = Snapshot {
         timestamp: snapshot_time.and_utc().timestamp(),
-        leaves: reward_assignments.iter().map(Into::into).collect(),
+        leaves: reward_assignments
+            .iter()
+            .map(|assignment| Leaf::new(assignment, chain_type))
+            .collect(),
     };
 
     let snapshot_data_hash = data_manager
