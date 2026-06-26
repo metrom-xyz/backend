@@ -92,6 +92,13 @@ impl Supervisor {
     async fn reconcile(&mut self) -> Result<()> {
         let lead = self.activation_lead.as_secs_f64();
         let cooldown = self.campaign_cooldown.as_secs_f64();
+
+        // Bootstrap pending pools before computing the active set: a pool is only
+        // "active" once it has a snapshot row, and that snapshot is what bootstrap
+        // writes. Snapshotting at the current checkpoint is idempotent (ON CONFLICT
+        // DO NOTHING), so an interrupted session keeps its existing snapshot.
+        self.bootstrap(lead, cooldown).await;
+
         let active = self.db.active_pools(self.chain_id, lead, cooldown).await?;
 
         match (active.is_empty(), self.running.is_some()) {
@@ -103,12 +110,6 @@ impl Supervisor {
                 *self.shared.active.write().await = active;
             }
             (false, false) => {
-                // Start a session. Any state from a previous (finished) session was
-                // already cleared while idle, so bootstrap snapshots each active pool
-                // at the current checkpoint; if state is still present this is an
-                // interrupted session resuming and the existing snapshot is kept.
-                self.bootstrap(lead, cooldown).await;
-
                 let floors = self.db.snapshot_floors(self.chain_id).await?;
                 let start = active
                     .iter()
@@ -128,8 +129,8 @@ impl Supervisor {
                 }
             }
             (false, true) => {
-                // Session already running; a pool may have just entered its window.
-                self.bootstrap(lead, cooldown).await;
+                // Session already running; a pool may have just entered its window
+                // and been bootstrapped above.
                 let floors = self.db.snapshot_floors(self.chain_id).await?;
                 *self.shared.active.write().await = active;
                 *self.shared.floors.write().await = floors;
