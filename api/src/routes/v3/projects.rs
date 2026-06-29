@@ -139,6 +139,12 @@ pub async fn get_projects(
         })
         .collect();
 
+    for slug in external_counts.keys() {
+        tracing::warn!(
+            "External provider reported campaigns for slug {slug} with no project registry entry; not counted in v3 projects"
+        );
+    }
+
     Ok(Json(GetDetailedProjectsResponse { projects }))
 }
 

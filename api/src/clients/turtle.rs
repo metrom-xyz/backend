@@ -91,6 +91,7 @@ struct TurtleProductsResponse {
 struct OpportunityBundle {
     pub chain_id: i32,
     pub product_id: String,
+    pub product_slug: String,
     pub product_name: String,
     pub product_icon_url: String,
     pub opportunity: TurtleOpportunity,
@@ -161,6 +162,7 @@ impl TurtleApiClient {
                 opportunities.push(OpportunityBundle {
                     chain_id,
                     product_id: product.id.clone(),
+                    product_slug: product.slug.clone(),
                     product_name: product.name.clone(),
                     product_icon_url: product.organization.icon_url.clone(),
                     opportunity,
@@ -338,8 +340,19 @@ impl TurtleApiClient {
             .await
             .context("Could not fetch all supported Turtle opportunities")?;
 
+        let now = Utc::now().naive_local();
         for bundle in opportunities {
-            let slug = format!("turtle-{}", bundle.product_name);
+            let slug = format!("turtle-{}", bundle.product_slug);
+            let Some(campaign) = self.opportunity_to_campaign(
+                bundle.chain_id,
+                bundle.product_id,
+                bundle.product_name,
+                bundle.product_icon_url,
+                bundle.opportunity,
+            )?
+            else {
+                continue;
+            };
 
             let entry = out.entry(slug.clone()).or_insert(Project {
                 slug,
@@ -348,7 +361,7 @@ impl TurtleApiClient {
 
             let entry = entry.campaigns.entry(ChainType::Evm).or_default();
             entry.total += 1;
-            if !bundle.opportunity.deposit_disabled {
+            if campaign.to >= now {
                 entry.active += 1;
             }
         }
