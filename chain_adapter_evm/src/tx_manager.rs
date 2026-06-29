@@ -35,7 +35,8 @@ const MAX_FEE_BUMP_ATTEMPTS: u32 = 5;
 const FEE_BUMP_PERCENTAGE: u128 = 115;
 
 fn bumped_fee(base: u128, attempt: u32) -> u128 {
-    base.saturating_mul(FEE_BUMP_PERCENTAGE.pow(attempt)) / 100u128.pow(attempt)
+    let bumped = base.saturating_mul(FEE_BUMP_PERCENTAGE.pow(attempt)) / 100u128.pow(attempt);
+    bumped.max(base + attempt as u128)
 }
 
 pub struct TransactionsManager {
@@ -161,7 +162,8 @@ impl TransactionsManager {
                 let mut transaction_request = transaction.body.0;
 
                 if let Some(previous_gas_price) = transaction_request.gas_price {
-                    let bumped_gas_price = previous_gas_price * 11250 / 10000;
+                    let bumped_gas_price =
+                        (previous_gas_price * 11250 / 10000).max(previous_gas_price + 1);
                     transaction_request.set_gas_price(bumped_gas_price);
                     tracing::info!(
                         "Replacing legacy transaction with hash {} with bumped gas price transaction (from {} to {})",
@@ -176,9 +178,12 @@ impl TransactionsManager {
                     transaction_request.max_fee_per_gas,
                     transaction_request.max_priority_fee_per_gas,
                 ) {
-                    let bumped_max_fee_per_gas = previous_max_fee_per_gas * 11250 / 10000;
-                    let bumped_max_priority_fee_per_gas =
-                        previous_max_priority_fee_per_gas * 11250 / 10000;
+                    let bumped_max_fee_per_gas =
+                        (previous_max_fee_per_gas * 11250 / 10000).max(previous_max_fee_per_gas + 1);
+                    let bumped_max_priority_fee_per_gas = (previous_max_priority_fee_per_gas
+                        * 11250
+                        / 10000)
+                        .max(previous_max_priority_fee_per_gas + 1);
                     transaction_request.set_max_fee_per_gas(bumped_max_fee_per_gas);
                     transaction_request
                         .set_max_priority_fee_per_gas(bumped_max_priority_fee_per_gas);
@@ -1101,6 +1106,9 @@ mod test {
         // mock the estimate gas call
         let sent_tx_gas = 100000u64;
         jrpc::mock_success(&mock_server, "eth_estimateGas", sent_tx_gas).await;
+
+        // mock the pending nonce query now issued for every send
+        jrpc::mock_success(&mock_server, "eth_getTransactionCount", 3u64).await;
 
         // mock the eth_feeHistory call that is issued in order to correctly set the EIP 1559 fees
         jrpc::mock_success(
