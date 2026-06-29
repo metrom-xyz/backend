@@ -31,6 +31,13 @@ use crate::types::{
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
+const MAX_FEE_BUMP_ATTEMPTS: u32 = 5;
+const FEE_BUMP_PERCENTAGE: u128 = 115;
+
+fn bumped_fee(base: u128, attempt: u32) -> u128 {
+    base.saturating_mul(FEE_BUMP_PERCENTAGE.pow(attempt)) / 100u128.pow(attempt)
+}
+
 pub struct TransactionsManager {
     state_lock: Arc<Mutex<()>>,
     chain_id: i32,
@@ -272,20 +279,22 @@ impl TransactionsManager {
 
         let provider = self.metrom.provider();
 
-        let mut nonce = if let Some(nonce) = self
+        let pending_nonce = provider
+            .get_transaction_count(NetworkWallet::<Ethereum>::default_signer_address(
+                &self.updater_wallet,
+            ))
+            .pending()
+            .await
+            .context("Could not get the pending nonce from the blockchain provider")?;
+
+        let mut nonce = match self
             .db
             .get_max_transactions_nonce(self.chain_id)
             .await
             .context("Could not get max transactions nonce from the database")?
         {
-            (nonce + 1) as u64
-        } else {
-            provider
-                .get_transaction_count(NetworkWallet::<Ethereum>::default_signer_address(
-                    &self.updater_wallet,
-                ))
-                .await
-                .context("Could not get current nonce from the blockchain provider")?
+            Some(nonce) => ((nonce + 1) as u64).max(pending_nonce),
+            None => pending_nonce,
         };
 
         for mut transaction in transactions.into_iter() {
@@ -304,60 +313,90 @@ impl TransactionsManager {
                     .context("Could not estimate the required transaction gas using the blockchain provider")?,
             );
 
-            match self.transaction_type {
+            let (base_fee, base_priority_fee) = match self.transaction_type {
                 TransactionType::Legacy => {
-                    transaction.set_gas_price(provider.get_gas_price().await.context(
+                    let gas_price = provider.get_gas_price().await.context(
                         "Could not get the current gas price using the blockchain provider",
-                    )?);
+                    )?;
+                    (gas_price, gas_price)
                 }
                 TransactionType::Eip1557 => {
                     let estimate = provider.estimate_eip1559_fees().await.context(
-                        "Could not estimate EIP-1559 fees unsing the blockchain provider",
+                        "Could not estimate EIP-1559 fees using the blockchain provider",
                     )?;
-                    transaction.set_max_fee_per_gas(estimate.max_fee_per_gas);
-                    transaction.set_max_priority_fee_per_gas(estimate.max_priority_fee_per_gas);
+                    (estimate.max_fee_per_gas, estimate.max_priority_fee_per_gas)
                 }
-                TransactionType::SagaEvm => {
-                    transaction.set_max_fee_per_gas(0);
-                    transaction.set_max_priority_fee_per_gas(0);
-                }
+                TransactionType::SagaEvm => (0, 0),
             };
 
-            let mut filled_transaction = provider.fill(transaction).await?;
-            let filled_transaction = filled_transaction
-                .as_mut_builder()
-                .context("Could not get transaction as builder")?;
+            let mut attempt = 0u32;
+            let sent_transaction = loop {
+                let mut transaction = transaction.clone();
+                match self.transaction_type {
+                    TransactionType::Legacy => {
+                        transaction.set_gas_price(bumped_fee(base_fee, attempt))
+                    }
+                    TransactionType::Eip1557 => {
+                        transaction.set_max_fee_per_gas(bumped_fee(base_fee, attempt));
+                        transaction
+                            .set_max_priority_fee_per_gas(bumped_fee(base_priority_fee, attempt));
+                    }
+                    TransactionType::SagaEvm => {
+                        transaction.set_max_fee_per_gas(0);
+                        transaction.set_max_priority_fee_per_gas(0);
+                    }
+                };
 
-            if self.transaction_type == TransactionType::SagaEvm {
-                filled_transaction.set_max_fee_per_gas(0);
-                filled_transaction.set_max_priority_fee_per_gas(0);
-            }
+                let mut filled_transaction = provider.fill(transaction).await?;
+                let filled_transaction = filled_transaction
+                    .as_mut_builder()
+                    .context("Could not get transaction as builder")?;
 
-            let envelope = filled_transaction
-                .clone()
-                .build(&self.updater_wallet)
-                .await
-                .context("Could not sign the transaction")?;
+                if self.transaction_type == TransactionType::SagaEvm {
+                    filled_transaction.set_max_fee_per_gas(0);
+                    filled_transaction.set_max_priority_fee_per_gas(0);
+                }
 
-            tracing::debug!("Sending transaction {envelope:?}");
+                let envelope = filled_transaction
+                    .clone()
+                    .build(&self.updater_wallet)
+                    .await
+                    .context("Could not sign the transaction")?;
 
-            let sent_transaction = provider
-                .send_tx_envelope(envelope)
-                .await
-                .context("Could not broadcast the transaction on-chain using the provider")?;
+                tracing::debug!("Sending transaction {envelope:?}");
 
-            self.db
-                .insert_transaction(
-                    self.chain_id,
-                    Transaction {
-                        hash: *sent_transaction.tx_hash(),
-                        nonce: nonce as i32,
-                        body: Tx(filled_transaction.clone()),
-                        broadcasted_at: Utc::now().naive_utc(),
-                    },
-                )
-                .await
-                .context("Could not insert the transaction on the database")?;
+                match provider.send_tx_envelope(envelope).await {
+                    Ok(sent_transaction) => {
+                        self.db
+                            .insert_transaction(
+                                self.chain_id,
+                                Transaction {
+                                    hash: *sent_transaction.tx_hash(),
+                                    nonce: nonce as i32,
+                                    body: Tx(filled_transaction.clone()),
+                                    broadcasted_at: Utc::now().naive_utc(),
+                                },
+                            )
+                            .await
+                            .context("Could not insert the transaction on the database")?;
+                        break sent_transaction;
+                    }
+                    Err(err)
+                        if attempt < MAX_FEE_BUMP_ATTEMPTS
+                            && err.to_string().contains("underpriced") =>
+                    {
+                        attempt += 1;
+                        tracing::warn!(
+                            "Transaction at nonce {nonce} rejected as underpriced; bumping fees and retrying (attempt {attempt})"
+                        );
+                    }
+                    Err(err) => {
+                        return Err(err).context(
+                            "Could not broadcast the transaction on-chain using the provider",
+                        );
+                    }
+                }
+            };
 
             nonce += 1;
             tracing::info!(
