@@ -1,6 +1,6 @@
 [package]
 name = "metrom-evm-chain-adapter"
-version = "1.12.4"
+version = "1.12.5"
 edition.workspace = true
 rust-version.workspace = true
 
