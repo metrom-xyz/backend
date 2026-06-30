@@ -252,8 +252,8 @@ impl Db {
                 "SELECT
                     c.chain_type,
                     t.protocol_slug AS slug,
-                    COUNT(*) AS total_items,
-                    COUNT(*) FILTER (WHERE c.\"from\" <= NOW() AND c.\"to\" >= NOW()) AS active_items
+                    COUNT(DISTINCT t.group_key) AS total_items,
+                    COUNT(DISTINCT t.group_key) FILTER (WHERE c.\"from\" <= NOW() AND c.\"to\" >= NOW()) AS active_items
                 FROM campaigns c
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
                         AND c.chain_id = t.chain_id
