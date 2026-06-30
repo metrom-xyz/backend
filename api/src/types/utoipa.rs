@@ -26,7 +26,9 @@ impl ApiTokenWithAddress {
             decimals: token.decimals,
             symbol: token.symbol,
             name: token.name,
-            details: token.details.map(ApiTokenDetails::from_resolver),
+            details: token
+                .details
+                .map(|details| ApiTokenDetails::from_resolver(chain_type, details)),
         }
     }
 }
@@ -34,14 +36,16 @@ impl ApiTokenWithAddress {
 #[derive(Serialize, ToSchema)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum ApiTokenDetails {
-    Lp(ApiLpTokenDetails),
+    Lp(Box<ApiLpTokenDetails>),
     Protocol(ApiProtocolTokenDetails),
 }
 
 impl ApiTokenDetails {
-    pub fn from_resolver(details: TokenDetails) -> Self {
+    pub fn from_resolver(chain_type: ChainType, details: TokenDetails) -> Self {
         match details {
-            TokenDetails::Lp(lp) => Self::Lp(ApiLpTokenDetails::from_resolver(lp)),
+            TokenDetails::Lp(lp) => {
+                Self::Lp(Box::new(ApiLpTokenDetails::from_resolver(chain_type, lp)))
+            }
             TokenDetails::Protocol(p) => Self::Protocol(ApiProtocolTokenDetails::from_resolver(p)),
         }
     }
@@ -51,15 +55,19 @@ impl ApiTokenDetails {
 #[serde(rename_all = "camelCase")]
 pub struct ApiLpTokenDetails {
     pub dex: String,
+    pub base_token_address: ChainScopedAddress,
     pub base_token_symbol: String,
+    pub quote_token_address: ChainScopedAddress,
     pub quote_token_symbol: String,
 }
 
 impl ApiLpTokenDetails {
-    pub fn from_resolver(details: LpTokenDetails) -> Self {
+    pub fn from_resolver(chain_type: ChainType, details: LpTokenDetails) -> Self {
         Self {
             dex: details.dex,
+            base_token_address: ChainScopedAddress::new(chain_type, details.base_token_address),
             base_token_symbol: details.base_token_symbol,
+            quote_token_address: ChainScopedAddress::new(chain_type, details.quote_token_address),
             quote_token_symbol: details.quote_token_symbol,
         }
     }
@@ -282,7 +290,7 @@ impl ApiErc4626Vault {
             asset_decimals: vault.asset_decimals,
             total_assets: vault.total_assets.into(),
             usd_tvl: vault.usd_tvl,
-            details: details.map(ApiTokenDetails::from_resolver),
+            details: details.map(|details| ApiTokenDetails::from_resolver(chain_type, details)),
         }
     }
 }

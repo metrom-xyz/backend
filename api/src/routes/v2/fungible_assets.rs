@@ -103,6 +103,8 @@ pub async fn get_fungible_asset_data(
         decimals: resolved_token.decimals,
         total_supply: resolved_token.total_supply.into(),
         usd_total_supply: resolved_token.usd_total_supply,
-        details: resolved_token.details.map(ApiTokenDetails::from_resolver),
+        details: resolved_token
+            .details
+            .map(|details| ApiTokenDetails::from_resolver(chain_type, details)),
     }))
 }

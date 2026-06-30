@@ -58,7 +58,9 @@ struct PairLiquidityData {
 pub struct DexScreenerPool {
     pub address: Address,
     pub dex_id: String,
+    pub base_token_address: Option<Address>,
     pub base_token_symbol: Option<String>,
+    pub quote_token_address: Option<Address>,
     pub quote_token_symbol: Option<String>,
     pub reserve_in_usd: Option<f64>,
 }
@@ -190,7 +192,9 @@ impl DexScreenerClient {
                 DexScreenerPool {
                     address,
                     dex_id: pair.dex_id,
+                    base_token_address: pair.base_token.address.parse::<Address>().ok(),
                     base_token_symbol: pair.base_token.symbol,
+                    quote_token_address: pair.quote_token.address.parse::<Address>().ok(),
                     quote_token_symbol: pair.quote_token.symbol,
                     reserve_in_usd,
                 },

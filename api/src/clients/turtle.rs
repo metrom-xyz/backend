@@ -361,7 +361,7 @@ impl TurtleApiClient {
 
             let entry = entry.campaigns.entry(ChainType::Evm).or_default();
             entry.total += 1;
-            if campaign.to >= now {
+            if campaign.from <= now && campaign.to >= now {
                 entry.active += 1;
             }
         }

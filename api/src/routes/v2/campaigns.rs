@@ -998,7 +998,7 @@ fn resolve_token_with_address(
     ))?;
     let details = get_nested!(token_details, chain_type, chain_id, address)
         .cloned()
-        .map(ApiTokenDetails::from_resolver);
+        .map(|details| ApiTokenDetails::from_resolver(chain_type, details));
     Ok(ApiTokenWithAddress {
         address: ChainScopedAddress::new(chain_type, address),
         decimals: resolved.decimals,

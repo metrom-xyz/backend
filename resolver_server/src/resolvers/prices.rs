@@ -100,7 +100,9 @@ impl PricesResolver {
                     pools.entry(address).or_insert(OnchainPool {
                         address: ds_pool.address,
                         dex_id: ds_pool.dex_id,
+                        base_token_address: ds_pool.base_token_address,
                         base_token_symbol: ds_pool.base_token_symbol,
+                        quote_token_address: ds_pool.quote_token_address,
                         quote_token_symbol: ds_pool.quote_token_symbol,
                         reserve_in_usd: ds_pool.reserve_in_usd,
                     });

@@ -47,8 +47,12 @@ pub enum TokenDetails {
 pub struct LpTokenDetails {
     /// Metrom-internal dex slug (e.g. `uniswap-v2`).
     pub dex: String,
+    /// On-chain address of the pool's base token.
+    pub base_token_address: Address,
     /// On-chain symbol of the pool's base token.
     pub base_token_symbol: String,
+    /// On-chain address of the pool's quote token.
+    pub quote_token_address: Address,
     /// On-chain symbol of the pool's quote token.
     pub quote_token_symbol: String,
 }
@@ -398,9 +402,7 @@ mod base58_b512 {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<B512, D::Error> {
         let encoded = String::deserialize(deserializer)?;
-        let bytes = bs58::decode(&encoded)
-            .into_vec()
-            .map_err(Error::custom)?;
+        let bytes = bs58::decode(&encoded).into_vec().map_err(Error::custom)?;
         B512::try_from(bytes.as_slice()).map_err(Error::custom)
     }
 }

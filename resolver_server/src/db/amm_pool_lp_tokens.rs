@@ -9,7 +9,9 @@ use super::Db;
 pub struct AmmPoolLpTokenInsert {
     pub address: Address,
     pub dex: String,
+    pub base_token_address: Address,
     pub base_token_symbol: String,
+    pub quote_token_address: Address,
     pub quote_token_symbol: String,
 }
 
@@ -33,7 +35,9 @@ impl Db {
                 "SELECT
                     address,
                     dex,
+                    base_token_address,
                     base_token_symbol,
+                    quote_token_address,
                     quote_token_symbol
                 FROM amm_pool_lp_tokens
                 WHERE chain_type = $1
@@ -54,7 +58,9 @@ impl Db {
                 address,
                 LpTokenDetails {
                     dex: row.try_get("dex")?,
+                    base_token_address: row.try_get("base_token_address")?,
                     base_token_symbol: row.try_get("base_token_symbol")?,
+                    quote_token_address: row.try_get("quote_token_address")?,
                     quote_token_symbol: row.try_get("quote_token_symbol")?,
                 },
             );
@@ -75,12 +81,16 @@ impl Db {
 
         let mut addresses = Vec::with_capacity(rows.len());
         let mut dexes = Vec::with_capacity(rows.len());
+        let mut base_addresses = Vec::with_capacity(rows.len());
         let mut base_symbols = Vec::with_capacity(rows.len());
+        let mut quote_addresses = Vec::with_capacity(rows.len());
         let mut quote_symbols = Vec::with_capacity(rows.len());
         for row in rows {
             addresses.push(row.address);
             dexes.push(row.dex);
+            base_addresses.push(row.base_token_address);
             base_symbols.push(row.base_token_symbol);
+            quote_addresses.push(row.quote_token_address);
             quote_symbols.push(row.quote_token_symbol);
         }
 
@@ -94,19 +104,23 @@ impl Db {
                     chain_id,
                     address,
                     dex,
+                    base_token_address,
                     base_token_symbol,
+                    quote_token_address,
                     quote_token_symbol
                 )
-                SELECT $1, $2, address, dex, base_token_symbol, quote_token_symbol
-                FROM UNNEST($3::BYTEA[], $4::TEXT[], $5::TEXT[], $6::TEXT[])
-                AS t(address, dex, base_token_symbol, quote_token_symbol)
+                SELECT $1, $2, address, dex, base_token_address, base_token_symbol, quote_token_address, quote_token_symbol
+                FROM UNNEST($3::BYTEA[], $4::TEXT[], $5::BYTEA[], $6::TEXT[], $7::BYTEA[], $8::TEXT[])
+                AS t(address, dex, base_token_address, base_token_symbol, quote_token_address, quote_token_symbol)
                 ON CONFLICT (chain_type, chain_id, address) DO NOTHING",
                 &[
                     &chain_type,
                     &chain_id,
                     &addresses,
                     &dexes,
+                    &base_addresses,
                     &base_symbols,
+                    &quote_addresses,
                     &quote_symbols,
                 ],
             )

@@ -81,13 +81,16 @@ struct OnchainPoolIncluded {
 #[derive(Deserialize)]
 struct OnchainPoolIncludedAttributes {
     symbol: Option<String>,
+    address: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 pub struct OnchainPool {
     pub address: Address,
     pub dex_id: String,
+    pub base_token_address: Option<Address>,
     pub base_token_symbol: Option<String>,
+    pub quote_token_address: Option<Address>,
     pub quote_token_symbol: Option<String>,
     pub reserve_in_usd: Option<f64>,
 }
@@ -275,7 +278,17 @@ impl CoingeckoClient {
 
         let mut symbols_by_id: HashMap<String, String> =
             HashMap::with_capacity(response.included.len());
+        let mut addresses_by_id: HashMap<String, Address> =
+            HashMap::with_capacity(response.included.len());
         for included in response.included {
+            if let Some(address) = included
+                .attributes
+                .address
+                .as_deref()
+                .and_then(|address| address.parse::<Address>().ok())
+            {
+                addresses_by_id.insert(included.id.clone(), address);
+            }
             if let Some(symbol) = included.attributes.symbol {
                 symbols_by_id.insert(included.id, symbol);
             }
@@ -299,9 +312,15 @@ impl CoingeckoClient {
                 OnchainPool {
                     address,
                     dex_id: pool.relationships.dex.data.id,
+                    base_token_address: addresses_by_id
+                        .get(&pool.relationships.base_token.data.id)
+                        .copied(),
                     base_token_symbol: symbols_by_id
                         .get(&pool.relationships.base_token.data.id)
                         .cloned(),
+                    quote_token_address: addresses_by_id
+                        .get(&pool.relationships.quote_token.data.id)
+                        .copied(),
                     quote_token_symbol: symbols_by_id
                         .get(&pool.relationships.quote_token.data.id)
                         .cloned(),

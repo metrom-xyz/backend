@@ -431,14 +431,22 @@ impl TokensResolver {
 
         let mut inserts = Vec::with_capacity(pools.len());
         for (address, pool) in pools {
-            let (Some(base_symbol), Some(quote_symbol)) =
-                (pool.base_token_symbol, pool.quote_token_symbol)
-            else {
+            let (
+                Some(base_address),
+                Some(base_symbol),
+                Some(quote_address),
+                Some(quote_symbol),
+            ) = (
+                pool.base_token_address,
+                pool.base_token_symbol,
+                pool.quote_token_address,
+                pool.quote_token_symbol,
+            ) else {
                 tracing::warn!(
                     chain_type = %self.chain_type,
                     chain_id = self.chain_id,
                     %address,
-                    "Pool returned without base/quote token symbols, skipping LP classification",
+                    "Pool returned without base/quote token address or symbol, skipping LP classification",
                 );
                 continue;
             };
@@ -457,14 +465,18 @@ impl TokensResolver {
             inserts.push(AmmPoolLpTokenInsert {
                 address,
                 dex: dex.clone(),
+                base_token_address: base_address,
                 base_token_symbol: base_symbol.clone(),
+                quote_token_address: quote_address,
                 quote_token_symbol: quote_symbol.clone(),
             });
             out.insert(
                 address,
                 LpTokenDetails {
                     dex,
+                    base_token_address: base_address,
                     base_token_symbol: base_symbol,
+                    quote_token_address: quote_address,
                     quote_token_symbol: quote_symbol,
                 },
             );
