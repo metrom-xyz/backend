@@ -6949,7 +6949,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-solana-indexer"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "alloy",
  "anyhow",
@@ -7001,7 +7001,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-solana-orca-indexer"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "alloy",
  "anyhow",
