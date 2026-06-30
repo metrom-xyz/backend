@@ -24,6 +24,9 @@ use crate::{
     types::{IndexerConfig, IndexingSource, StaleDataConfig},
 };
 
+const HYPERSYNC_MAX_ATTEMPTS: usize = 5;
+const HYPERSYNC_RETRY_BASE_DELAY: Duration = Duration::from_millis(250);
+
 struct ProcessedIndexingStage {
     sources: Vec<IndexingSource>,
     event_topic_0s: Vec<FixedSizeData<32>>,
@@ -180,16 +183,32 @@ where
                         ])
                         .select_block_fields([BlockField::Timestamp]);
 
-                    let response = self
-                        .hypersync_client
-                        .get_events(query)
-                        .await
-                        .with_context(|| format!(
-                            "Could not fetch events from HyperSync in range {} to {} in chain with id {}",
-                            self.from_block_number,
-                            to_block_number,
-                            self.chain_id
-                        ))?;
+                    let mut attempt = 1usize;
+                    let response = loop {
+                        match self.hypersync_client.get_events(query.clone()).await {
+                            Ok(response) => break response,
+                            Err(err) if attempt < HYPERSYNC_MAX_ATTEMPTS => {
+                                let delay =
+                                    HYPERSYNC_RETRY_BASE_DELAY * 2u32.pow((attempt - 1) as u32);
+                                tracing::warn!(
+                                    "Could not fetch events from HyperSync in range {} to {} in chain with id {} (attempt {attempt}/{HYPERSYNC_MAX_ATTEMPTS}), retrying in {delay:?}: {err:?}",
+                                    self.from_block_number,
+                                    to_block_number,
+                                    self.chain_id
+                                );
+                                sleep(delay).await;
+                                attempt += 1;
+                            }
+                            Err(err) => {
+                                return Err(err).with_context(|| format!(
+                                    "Could not fetch events from HyperSync in range {} to {} in chain with id {} after {attempt} attempt(s)",
+                                    self.from_block_number,
+                                    to_block_number,
+                                    self.chain_id
+                                ));
+                            }
+                        }
+                    };
 
                     processed_events += response.data.len();
 

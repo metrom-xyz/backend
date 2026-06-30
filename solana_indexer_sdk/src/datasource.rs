@@ -1,5 +1,6 @@
 use std::{str::FromStr, sync::Arc, time::Duration};
 
+use anyhow::Context;
 use async_trait::async_trait;
 use carbon_core::{
     datasource::{BlockDetails, Datasource, DatasourceId, TransactionUpdate, Update, UpdateType},
@@ -27,6 +28,36 @@ const SIG_PAGE_LIMIT: usize = 1000;
 const CHUNK_SLOTS: u64 = 150;
 const TX_FETCH_CONCURRENCY: usize = 32;
 const HEAD_LAG_SLOTS: u64 = 32;
+const RPC_MAX_ATTEMPTS: usize = 5;
+const RPC_RETRY_BASE_DELAY: Duration = Duration::from_millis(250);
+
+async fn with_retries<T, F, Fut>(
+    label: &str,
+    cancel: &CancellationToken,
+    mut op: F,
+) -> anyhow::Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<T>>,
+{
+    let mut attempt = 1usize;
+    loop {
+        match op().await {
+            Ok(value) => return Ok(value),
+            Err(err) => {
+                if attempt >= RPC_MAX_ATTEMPTS || cancel.is_cancelled() {
+                    return Err(err.context(format!("{label} failed after {attempt} attempt(s)")));
+                }
+                let delay = RPC_RETRY_BASE_DELAY * 2u32.pow((attempt - 1) as u32);
+                tracing::warn!(
+                    "{label} failed (attempt {attempt}/{RPC_MAX_ATTEMPTS}), retrying in {delay:?}: {err:?}"
+                );
+                tokio::time::sleep(delay).await;
+                attempt += 1;
+            }
+        }
+    }
+}
 
 /// Polls signatures for a single account and streams its transactions
 /// into the Carbon pipeline (one datasource per indexed account). All RPC
@@ -106,8 +137,12 @@ async fn run(
         max_supported_transaction_version: Some(0),
     };
 
-    limiter.until_ready().await;
-    let head = rpc.get_slot().await?.saturating_sub(HEAD_LAG_SLOTS);
+    let head = with_retries("get head slot", &cancel, || async {
+        limiter.until_ready().await;
+        rpc.get_slot().await.map_err(anyhow::Error::from)
+    })
+    .await?
+    .saturating_sub(HEAD_LAG_SLOTS);
     tracing::info!(head, start_slot, "Datasource started, fetched head slot");
     let mut last_seen_sig: Option<Signature> = None;
 
@@ -115,7 +150,15 @@ async fn run(
         let sigs_in_range =
             collect_sigs_back_until(&rpc, limiter, &address, start_slot, &cancel).await?;
         last_seen_sig = process_chunked_forward(
-            &rpc, limiter, tx_cfg, start_slot, head, &sigs_in_range, &sender, &id, &cancel,
+            &rpc,
+            limiter,
+            tx_cfg,
+            start_slot,
+            head,
+            &sigs_in_range,
+            &sender,
+            &id,
+            &cancel,
         )
         .await?
         .or(last_seen_sig);
@@ -126,7 +169,7 @@ async fn run(
     // the latest signature. Otherwise live polling has no `until` bound and would
     // replay the account's entire signature history.
     if last_seen_sig.is_none() {
-        last_seen_sig = latest_signature(&rpc, limiter, &address).await?;
+        last_seen_sig = latest_signature(&rpc, limiter, &address, &cancel).await?;
         tracing::info!(?last_seen_sig, "Anchored live polling to latest signature");
     }
 
@@ -135,9 +178,33 @@ async fn run(
             return Ok(());
         }
 
-        let new_sigs = collect_sigs_until(&rpc, limiter, &address, last_seen_sig, &cancel).await?;
-        let mut fetched =
-            fetch_transactions_concurrent(&rpc, limiter, tx_cfg, &new_sigs, &cancel).await;
+        let new_sigs = match collect_sigs_until(&rpc, limiter, &address, last_seen_sig, &cancel)
+            .await
+        {
+            Ok(new_sigs) => new_sigs,
+            Err(err) => {
+                tracing::error!(
+                    "Could not collect new signatures this poll cycle; not advancing cursor, will retry: {err:?}"
+                );
+                tokio::time::sleep(poll_interval).await;
+                continue;
+            }
+        };
+
+        let mut fetched = match fetch_transactions_concurrent(
+            &rpc, limiter, tx_cfg, &new_sigs, &cancel,
+        )
+        .await
+        {
+            Ok(fetched) => fetched,
+            Err(err) => {
+                tracing::error!(
+                    "Could not fetch transactions this poll cycle; not advancing cursor, will retry the same range: {err:?}"
+                );
+                tokio::time::sleep(poll_interval).await;
+                continue;
+            }
+        };
         fetched.sort_by_key(|(slot, _, _)| *slot);
 
         for (slot, block_time, encoded) in fetched {
@@ -154,10 +221,20 @@ async fn run(
             last_seen_sig = Signature::from_str(&last.signature).ok().or(last_seen_sig);
         }
 
-        limiter.until_ready().await;
-        let head_now = rpc.get_slot().await?.saturating_sub(HEAD_LAG_SLOTS);
-        limiter.until_ready().await;
-        let head_block_time = rpc.get_block_time(head_now).await.ok();
+        let head_now = with_retries("get head slot", &cancel, || async {
+            limiter.until_ready().await;
+            rpc.get_slot().await.map_err(anyhow::Error::from)
+        })
+        .await?
+        .saturating_sub(HEAD_LAG_SLOTS);
+        let head_block_time = with_retries("get head block time", &cancel, || async {
+            limiter.until_ready().await;
+            rpc.get_block_time(head_now)
+                .await
+                .map_err(anyhow::Error::from)
+        })
+        .await
+        .ok();
         let watermark = Update::BlockDetails(BlockDetails {
             slot: head_now,
             block_hash: None,
@@ -181,17 +258,21 @@ async fn latest_signature(
     rpc: &RpcClient,
     limiter: &DefaultDirectRateLimiter,
     address: &Pubkey,
+    cancel: &CancellationToken,
 ) -> anyhow::Result<Option<Signature>> {
-    let cfg = GetConfirmedSignaturesForAddress2Config {
-        before: None,
-        until: None,
-        limit: Some(1),
-        commitment: Some(CommitmentConfig::finalized()),
-    };
-    limiter.until_ready().await;
-    let page = rpc
-        .get_signatures_for_address_with_config(address, cfg)
-        .await?;
+    let page = with_retries("get latest signature", cancel, || async {
+        let cfg = GetConfirmedSignaturesForAddress2Config {
+            before: None,
+            until: None,
+            limit: Some(1),
+            commitment: Some(CommitmentConfig::finalized()),
+        };
+        limiter.until_ready().await;
+        rpc.get_signatures_for_address_with_config(address, cfg)
+            .await
+            .map_err(anyhow::Error::from)
+    })
+    .await?;
     Ok(page
         .first()
         .and_then(|entry| Signature::from_str(&entry.signature).ok()))
@@ -203,17 +284,21 @@ async fn fetch_sig_page(
     address: &Pubkey,
     before: Option<Signature>,
     until: Option<Signature>,
+    cancel: &CancellationToken,
 ) -> anyhow::Result<Vec<RpcConfirmedTransactionStatusWithSignature>> {
-    let cfg = GetConfirmedSignaturesForAddress2Config {
-        before,
-        until,
-        limit: Some(SIG_PAGE_LIMIT),
-        commitment: Some(CommitmentConfig::finalized()),
-    };
-    limiter.until_ready().await;
-    Ok(rpc
-        .get_signatures_for_address_with_config(address, cfg)
-        .await?)
+    with_retries("get signatures for address", cancel, || async {
+        let cfg = GetConfirmedSignaturesForAddress2Config {
+            before,
+            until,
+            limit: Some(SIG_PAGE_LIMIT),
+            commitment: Some(CommitmentConfig::finalized()),
+        };
+        limiter.until_ready().await;
+        rpc.get_signatures_for_address_with_config(address, cfg)
+            .await
+            .map_err(anyhow::Error::from)
+    })
+    .await
 }
 
 async fn collect_sigs_back_until(
@@ -229,7 +314,7 @@ async fn collect_sigs_back_until(
         if cancel.is_cancelled() {
             return Ok(vec![]);
         }
-        let page = fetch_sig_page(rpc, limiter, address, before, None).await?;
+        let page = fetch_sig_page(rpc, limiter, address, before, None, cancel).await?;
         if page.is_empty() {
             break;
         }
@@ -267,7 +352,7 @@ async fn collect_sigs_until(
         if cancel.is_cancelled() {
             return Ok(vec![]);
         }
-        let page = fetch_sig_page(rpc, limiter, address, before, until).await?;
+        let page = fetch_sig_page(rpc, limiter, address, before, until, cancel).await?;
         if page.is_empty() {
             break;
         }
@@ -332,7 +417,8 @@ async fn process_chunked_forward(
             continue;
         }
 
-        let mut fetched = fetch_transactions_concurrent(rpc, limiter, tx_cfg, chunk, cancel).await;
+        let mut fetched =
+            fetch_transactions_concurrent(rpc, limiter, tx_cfg, chunk, cancel).await?;
         fetched.sort_by_key(|(slot, _, _)| *slot);
 
         for (slot, block_time, encoded) in fetched {
@@ -376,7 +462,7 @@ async fn fetch_transactions_concurrent(
     tx_cfg: RpcTransactionConfig,
     sigs: &[RpcConfirmedTransactionStatusWithSignature],
     cancel: &CancellationToken,
-) -> Vec<(u64, Option<i64>, EncodedConfirmedTransactionWithStatusMeta)> {
+) -> anyhow::Result<Vec<(u64, Option<i64>, EncodedConfirmedTransactionWithStatusMeta)>> {
     let inputs: Vec<(String, u64, Option<i64>)> = sigs
         .iter()
         .filter(|s| s.err.is_none())
@@ -385,29 +471,22 @@ async fn fetch_transactions_concurrent(
 
     stream::iter(inputs)
         .map(|(sig_str, slot, block_time)| async move {
-            if cancel.is_cancelled() {
-                return None;
-            }
-            let sig = match Signature::from_str(&sig_str) {
-                Ok(s) => s,
-                Err(err) => {
-                    tracing::warn!("Could not parse signature {sig_str}: {err:?}");
-                    return None;
-                }
-            };
-            limiter.until_ready().await;
-            match rpc.get_transaction_with_config(&sig, tx_cfg).await {
-                Ok(encoded) => Some((slot, block_time, encoded)),
-                Err(err) => {
-                    tracing::warn!("Could not fetch transaction {sig}: {err:?}");
-                    None
-                }
-            }
+            let sig = Signature::from_str(&sig_str)
+                .with_context(|| format!("Could not parse signature {sig_str}"))?;
+            let encoded = with_retries(&format!("fetch transaction {sig}"), cancel, || async {
+                limiter.until_ready().await;
+                rpc.get_transaction_with_config(&sig, tx_cfg)
+                    .await
+                    .map_err(anyhow::Error::from)
+            })
+            .await?;
+            anyhow::Ok((slot, block_time, encoded))
         })
         .buffer_unordered(TX_FETCH_CONCURRENCY)
-        .filter_map(|x| async move { x })
-        .collect()
+        .collect::<Vec<anyhow::Result<_>>>()
         .await
+        .into_iter()
+        .collect()
 }
 
 fn encoded_to_update(
