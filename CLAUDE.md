@@ -31,6 +31,14 @@ cd metronome && CONFIG_PATH=./.config.yaml cargo run
 # RUST_LOG is honored (tracing's env filter)
 ```
 
+**Verification is memory-heavy — avoid OOM.** `cargo clippy` over the full
+workspace (or a big crate like `metronome`) can exhaust RAM and get OOM-killed
+(exit 137). Prefer the lightest check that covers the change: `cargo check -p
+<crate>` (skips clippy's lint passes) over clippy; clippy a single small crate
+rather than `--workspace`; cap parallelism with `-j 2` (or `CARGO_BUILD_JOBS`)
+when a heavy crate must compile. Keep full-workspace clippy for a final
+pre-ship gate, not routine edits.
+
 Local Postgres for any service is provided via `docker-compose.yaml` at the
 workspace root — one DB per service, on distinct localhost ports. Migrations are
 managed with Diesel under `db/<service>/migrations/`.
