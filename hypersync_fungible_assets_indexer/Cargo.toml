@@ -12,6 +12,7 @@ axum.workspace = true
 chrono.workspace = true
 deadpool-postgres.workspace = true
 futures.workspace = true
+governor.workspace = true
 hypersync-client = "0.23.0"
 metrom-commons = { path = "../commons", features = ["http"] }
 metrom-hypersync-indexer-sdk = { path = "../hypersync_indexer_sdk" }

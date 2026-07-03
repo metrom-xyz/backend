@@ -3,7 +3,7 @@ use std::time::Duration;
 use anyhow::Context;
 use chrono::{Duration as ChronoDuration, NaiveDateTime};
 use hypersync_client::{
-    Client as HyperSyncClient, Decoder, SerializationFormat,
+    Decoder,
     format::FixedSizeData,
     net_types::{BlockField, LogField, LogFilter, Query},
 };
@@ -13,6 +13,7 @@ use tokio::time::sleep;
 use crate::{
     batch_db::{IncomingTransfer, TransferRow},
     db::{Db, TokenState},
+    hypersync::RateLimitedHyperSyncClient,
 };
 
 const TRANSFER_TOPIC0_HEX: [u8; 32] = [
@@ -26,7 +27,7 @@ pub struct TokenWorker {
     chain_id: i32,
     state: TokenState,
     db: Db,
-    hypersync: HyperSyncClient,
+    hypersync: RateLimitedHyperSyncClient,
     decoder: Decoder,
     transfer_topic0: FixedSizeData<32>,
     blocks_interval: u64,
@@ -39,7 +40,7 @@ impl TokenWorker {
         chain_id: i32,
         state: TokenState,
         db: Db,
-        hypersync: HyperSyncClient,
+        hypersync: RateLimitedHyperSyncClient,
         blocks_interval: u64,
         poll_interval_seconds: u64,
         cooldown_seconds: i64,
@@ -79,6 +80,10 @@ impl TokenWorker {
                 .db
                 .token_indexing_windows(self.chain_id, self.state.token)
                 .await?;
+
+            if self.state.last_indexed_block == 0 {
+                self.seek_to_first_transfer().await?;
+            }
 
             let from_block = (self.state.last_indexed_block + 1) as u64;
             let to_block_excl = from_block + self.blocks_interval;
@@ -164,6 +169,58 @@ impl TokenWorker {
             }
         }
     }
+
+    async fn seek_to_first_transfer(&mut self) -> anyhow::Result<()> {
+        let query = Query::new()
+            .from_block(0)
+            .where_logs(
+                LogFilter::all()
+                    .and_address(&[self.state.token])
+                    .unwrap()
+                    .and_topic0([self.transfer_topic0.clone()])
+                    .unwrap(),
+            )
+            .select_log_fields([LogField::BlockNumber]);
+
+        let response = self.hypersync.get_events(query).await.with_context(|| {
+            format!(
+                "Could not seek to first transfer for token {} on chain {}",
+                self.state.token, self.chain_id
+            )
+        })?;
+
+        let archive_tip = response.archive_height.unwrap_or(0);
+        let checkpoint = match response.data.into_iter().next() {
+            Some(first) => {
+                let first_block: u64 = first
+                    .log
+                    .block_number
+                    .context("First transfer event has no block number")?
+                    .into();
+                first_block.saturating_sub(1) as i64
+            }
+            None => archive_tip.saturating_sub(1) as i64,
+        };
+
+        if checkpoint <= self.state.last_indexed_block {
+            return Ok(());
+        }
+
+        let mut batch = self.db.begin_batch(self.chain_id).await?;
+        batch
+            .set_last_indexed_block(self.state.token, checkpoint)
+            .await?;
+        batch.commit().await?;
+        self.state.last_indexed_block = checkpoint;
+
+        tracing::info!(
+            chain_id = self.chain_id,
+            token = %self.state.token,
+            seeked_to_block = checkpoint,
+            "seeked past empty history to the token's first transfer",
+        );
+        Ok(())
+    }
 }
 
 fn block_in_any_window(t: NaiveDateTime, windows: &[(NaiveDateTime, NaiveDateTime)]) -> bool {
@@ -191,16 +248,3 @@ fn transfer_event_to_row(event: &ProcessableEvent) -> anyhow::Result<TransferRow
     })
 }
 
-pub fn build_hypersync_client(
-    chain_id: i32,
-    api_token: String,
-) -> anyhow::Result<HyperSyncClient> {
-    HyperSyncClient::builder()
-        .chain_id(chain_id as u64)
-        .api_token(api_token)
-        .serialization_format(SerializationFormat::CapnProto {
-            should_cache_queries: false,
-        })
-        .build()
-        .with_context(|| format!("Could not build HyperSync client for chain {chain_id}"))
-}

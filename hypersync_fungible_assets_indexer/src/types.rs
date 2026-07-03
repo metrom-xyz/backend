@@ -22,6 +22,7 @@ pub struct Config {
     pub port: u16,
     pub db: DbConfig,
     pub hypersync_api_token: String,
+    pub max_requests_per_minute: u32,
     pub pool_poll_interval_seconds: u64,
     pub compactor_run_interval_seconds: u64,
     pub chains: HashMap<i32, ChainConfig>,

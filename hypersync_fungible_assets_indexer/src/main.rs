@@ -2,6 +2,7 @@ mod api;
 mod batch_db;
 mod compactor;
 mod db;
+mod hypersync;
 mod pool;
 mod types;
 mod worker;
@@ -14,9 +15,9 @@ use crate::{
     api::{ApiState, router},
     compactor::Compactor,
     db::Db,
+    hypersync::RateLimitedHyperSyncClient,
     pool::WorkerPool,
     types::Config,
-    worker::build_hypersync_client,
 };
 
 #[tokio::main]
@@ -37,16 +38,24 @@ async fn main() -> anyhow::Result<()> {
             .chains
             .into_iter()
             .map(|(chain_id, chain_config)| {
-                let hypersync = build_hypersync_client(chain_id, config.hypersync_api_token.clone())
-                    .unwrap_or_else(|err| {
-                        panic!("Could not build HyperSync client for chain {chain_id}: {err:?}")
-                    });
+                let hypersync = RateLimitedHyperSyncClient::new(
+                    chain_id,
+                    config.hypersync_api_token.clone(),
+                    config.max_requests_per_minute,
+                )
+                .unwrap_or_else(|err| {
+                    panic!("Could not build HyperSync client for chain {chain_id}: {err:?}")
+                });
                 (chain_id, (hypersync, chain_config))
             })
             .collect::<HashMap<_, _>>(),
     );
 
-    let pool = WorkerPool::new(db.clone(), chains.clone(), config.pool_poll_interval_seconds);
+    let pool = WorkerPool::new(
+        db.clone(),
+        chains.clone(),
+        config.pool_poll_interval_seconds,
+    );
     tokio::spawn(async move {
         if let Err(err) = pool.run().await {
             panic!("Worker pool errored: {err:?}");

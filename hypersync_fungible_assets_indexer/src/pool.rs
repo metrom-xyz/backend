@@ -4,20 +4,20 @@ use std::{
     time::Duration,
 };
 
-use hypersync_client::Client as HyperSyncClient;
 use metrom_commons::types::address::Address;
 use tokio::{task::JoinHandle, time::sleep};
 use tracing::{Instrument, error_span};
 
 use crate::{
     db::Db,
+    hypersync::RateLimitedHyperSyncClient,
     types::ChainConfig,
     worker::TokenWorker,
 };
 
 pub struct WorkerPool {
     db: Db,
-    chains: Arc<HashMap<i32, (HyperSyncClient, ChainConfig)>>,
+    chains: Arc<HashMap<i32, (RateLimitedHyperSyncClient, ChainConfig)>>,
     running: HashMap<(i32, Address), JoinHandle<()>>,
     poll_interval: Duration,
 }
@@ -25,7 +25,7 @@ pub struct WorkerPool {
 impl WorkerPool {
     pub fn new(
         db: Db,
-        chains: Arc<HashMap<i32, (HyperSyncClient, ChainConfig)>>,
+        chains: Arc<HashMap<i32, (RateLimitedHyperSyncClient, ChainConfig)>>,
         poll_interval_seconds: u64,
     ) -> Self {
         Self {
