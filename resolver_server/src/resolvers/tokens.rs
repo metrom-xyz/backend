@@ -582,7 +582,7 @@ fn merge_details(
     protocol_slug: Option<String>,
 ) -> Option<TokenDetails> {
     if let Some(lp) = lp {
-        Some(TokenDetails::Lp(lp))
+        Some(TokenDetails::Lp(Box::new(lp)))
     } else {
         protocol_slug.map(|slug| TokenDetails::Protocol(ProtocolTokenDetails { slug }))
     }

@@ -37,7 +37,7 @@ pub struct TokenWithAddress {
 #[serde(tag = "type", rename_all = "kebab-case")]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub enum TokenDetails {
-    Lp(LpTokenDetails),
+    Lp(Box<LpTokenDetails>),
     Protocol(ProtocolTokenDetails),
 }
 

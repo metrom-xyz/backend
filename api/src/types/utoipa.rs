@@ -44,7 +44,7 @@ impl ApiTokenDetails {
     pub fn from_resolver(chain_type: ChainType, details: TokenDetails) -> Self {
         match details {
             TokenDetails::Lp(lp) => {
-                Self::Lp(Box::new(ApiLpTokenDetails::from_resolver(chain_type, lp)))
+                Self::Lp(Box::new(ApiLpTokenDetails::from_resolver(chain_type, *lp)))
             }
             TokenDetails::Protocol(p) => Self::Protocol(ApiProtocolTokenDetails::from_resolver(p)),
         }
