@@ -45,7 +45,7 @@ impl Assigner {
             )
             .context("Could not calculate period total reward amount")?;
 
-            let distributable_amount = checked_div(
+            let mut distributable_amount = checked_div(
                 checked_mul([
                     distributable.amount,
                     distribution_period.distributable_percentage,
@@ -67,10 +67,8 @@ impl Assigner {
                     recoverable_amount += period_reward_amount - distributable_amount;
                 }
                 Distribution::Fixed(_) => {
-                    distributable.remaining = distributable
-                        .remaining
-                        .checked_sub(distributable_amount)
-                        .context("Underflow in remaining (fixed APR)")?;
+                    distributable_amount = distributable_amount.min(distributable.remaining);
+                    distributable.remaining -= distributable_amount;
                 }
             };
 
