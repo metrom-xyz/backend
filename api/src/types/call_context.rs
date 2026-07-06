@@ -5,7 +5,7 @@ use metrom_commons::types::{ByChainTypeAndId, chain_type::ChainType};
 use metrom_resolver_client::ResolverClient;
 
 use crate::{
-    clients::{turtle::TurtleApiClient, yield_seeker::YieldSeekerApiClient},
+    clients::{afx::AfxApiClient, turtle::TurtleApiClient, yield_seeker::YieldSeekerApiClient},
     db::Db,
 };
 
@@ -17,6 +17,7 @@ pub struct CallContext {
     pub db: Arc<Db>,
     pub resolver: Arc<ResolverClient>,
     pub turtle: Option<Arc<TurtleApiClient>>,
+    pub afx: Option<Arc<AfxApiClient>>,
     pub yield_seeker: Option<Arc<YieldSeekerApiClient>>,
     pub chain_context: ByChainTypeAndId<ChainContext>,
 }

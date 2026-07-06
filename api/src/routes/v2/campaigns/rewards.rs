@@ -18,7 +18,7 @@ use tokio::join;
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
-    clients::{turtle::TurtleApiClient, yield_seeker::YieldSeekerApiClient},
+    clients::{afx::AfxApiClient, turtle::TurtleApiClient, yield_seeker::YieldSeekerApiClient},
     db::{
         Db,
         campaigns::{
@@ -206,7 +206,7 @@ pub async fn get_reward_campaigns(
         tvl_range,
     };
 
-    let (campaigns_from_db, turtle_opportunities, yield_seeker_opportunities) = join!(
+    let (campaigns_from_db, turtle_opportunities, afx_opportunities, yield_seeker_opportunities) = join!(
         fetch_campaigns_from_db(
             call_context.db.clone(),
             page_index,
@@ -216,6 +216,7 @@ pub async fn get_reward_campaigns(
             &filters
         ),
         fetch_turtle_opportunities(call_context.turtle.clone(), &filters),
+        fetch_afx_opportunities(call_context.afx.clone(), &filters),
         fetch_yield_seeker_opportunities(call_context.yield_seeker.clone(), &filters)
     );
 
@@ -226,6 +227,9 @@ pub async fn get_reward_campaigns(
     })?];
     if let Some(turtle) = turtle_opportunities {
         campaigns.push(turtle);
+    }
+    if let Some(afx) = afx_opportunities {
+        campaigns.push(afx);
     }
     if let Some(yield_seeker) = yield_seeker_opportunities {
         campaigns.push(yield_seeker);
@@ -288,6 +292,37 @@ async fn fetch_turtle_opportunities(
             Ok(campaigns) => Some(campaigns),
             Err(err) => {
                 tracing::warn!("Could not fetch Turtle campaigns, ignoring them: {err:?}");
+                None
+            }
+        }
+    } else {
+        None
+    }
+}
+
+async fn fetch_afx_opportunities(
+    afx: Option<Arc<AfxApiClient>>,
+    filters: &CampaignFilters,
+) -> Option<PaginatedData<Campaign>> {
+    if filters.ids.is_none()
+        && filters
+            .protocols
+            .as_ref()
+            .is_none_or(|protocols| protocols.contains(&"afx-vaults".into()))
+        && let Some(afx) = afx
+    {
+        match afx
+            .fetch_vaults_as_campaigns(
+                filters.chain_types.clone(),
+                filters.chain_ids.clone(),
+                filters.statuses.clone(),
+                filters.tvl_range,
+            )
+            .await
+        {
+            Ok(campaigns) => Some(campaigns),
+            Err(err) => {
+                tracing::warn!("Could not fetch AFX campaigns, ignoring them: {err:?}");
                 None
             }
         }

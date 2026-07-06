@@ -65,6 +65,15 @@ pub async fn get_projects(
         }
     }
 
+    if let Some(ref afx) = call_context.afx {
+        match afx.fetch_projects().await {
+            Ok(afx_projects) => projects.extend(afx_projects),
+            Err(err) => {
+                tracing::warn!("Could not count AFX campaigns, skipping: {err:?}");
+            }
+        }
+    }
+
     let slugs: Vec<String> = call_context
         .db
         .list_protocols()

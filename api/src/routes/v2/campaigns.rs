@@ -157,6 +157,15 @@ pub enum ProcessedCampaignTargetPayload {
         /// The opportunity's withdrawal fee
         withdrawal_fee: Option<f64>,
     },
+    #[serde(rename_all = "camelCase")]
+    Afx {
+        /// The vault's on-chain address
+        vault_address: String,
+        /// The vault's name
+        name: String,
+        /// The vault's management fee
+        management_fee: Option<f64>,
+    },
     YieldSeeker,
 }
 
@@ -399,6 +408,27 @@ pub async fn get_campaign(
             message: format!("Could not find Turtle campaign by id {id}"),
             cause: None,
         })?
+    } else if id.starts_with("afx") {
+        let afx = call_context.afx.as_ref().ok_or_else(|| ApiError {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "No AFX client in call context while trying to resolve AFX campaign with id {id}"
+            ),
+            cause: None,
+        })?;
+        let maybe_campaign = afx
+            .fetch_vault_as_campaign_by_id(id.clone())
+            .await
+            .map_err(|cause| ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: format!("Could not resolve AFX campaign by id {id}"),
+                cause: Some(cause),
+            })?;
+        maybe_campaign.ok_or_else(|| ApiError {
+            status: StatusCode::NOT_FOUND,
+            message: format!("Could not find AFX campaign by id {id}"),
+            cause: None,
+        })?
     } else if id.starts_with("yield-seeker") {
         let yield_seeker = call_context.yield_seeker.as_ref().ok_or_else(|| ApiError {
             status: StatusCode::BAD_REQUEST,
@@ -555,6 +585,7 @@ pub async fn process_campaigns(
             }
             ExtendedCampaignTarget::ChateauNetMint { .. } => {}
             ExtendedCampaignTarget::Turtle { .. } => {}
+            ExtendedCampaignTarget::Afx { .. } => {}
             ExtendedCampaignTarget::YieldSeeker => {}
         };
     }
@@ -900,6 +931,15 @@ fn process_target(
             management_fee,
             deposit_fee,
             withdrawal_fee,
+        },
+        ExtendedCampaignTarget::Afx {
+            vault_address,
+            name,
+            management_fee,
+        } => ProcessedCampaignTargetPayload::Afx {
+            vault_address,
+            name,
+            management_fee,
         },
         ExtendedCampaignTarget::YieldSeeker => ProcessedCampaignTargetPayload::YieldSeeker,
     };

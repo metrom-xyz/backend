@@ -46,6 +46,12 @@ pub struct YieldSeekerConfig {
 }
 
 #[derive(Deserialize)]
+pub struct AfxConfig {
+    pub cache_ttl_seconds: u64,
+    pub chain_id: i32,
+}
+
+#[derive(Deserialize)]
 pub struct Config {
     pub dbs: DbConfigs,
     pub resolver_endpoint: String,
@@ -54,4 +60,5 @@ pub struct Config {
     pub chains: ByChainTypeAndId<ChainConfig>,
     pub turtle: Option<TurtleConfig>,
     pub yield_seeker: Option<YieldSeekerConfig>,
+    pub afx: Option<AfxConfig>,
 }

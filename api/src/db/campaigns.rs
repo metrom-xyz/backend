@@ -166,6 +166,11 @@ pub enum ExtendedCampaignTarget {
         deposit_fee: Option<f64>,
         withdrawal_fee: Option<f64>,
     },
+    Afx {
+        vault_address: String,
+        name: String,
+        management_fee: Option<f64>,
+    },
     YieldSeeker,
 }
 

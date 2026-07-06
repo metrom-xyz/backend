@@ -90,10 +90,23 @@ pub async fn get_projects(
             None => vec![],
         }
     };
+    let afx = async {
+        match call_context.afx.as_ref() {
+            Some(afx) => match afx.fetch_projects().await {
+                Ok(list) => list,
+                Err(err) => {
+                    tracing::warn!("Could not fetch AFX project counts, skipping: {err:?}");
+                    vec![]
+                }
+            },
+            None => vec![],
+        }
+    };
 
-    let (turtle_counts, yield_seekeer_counts, db_counts, campaign_slugs) = tokio::join!(
+    let (turtle_counts, yield_seekeer_counts, afx_counts, db_counts, campaign_slugs) = tokio::join!(
         turtle,
         yield_seeker,
+        afx,
         call_context.db.count_campaigns_grouped_by_protocols(&slugs),
         call_context.db.list_protocols(),
     );
@@ -101,6 +114,7 @@ pub async fn get_projects(
     let mut external_counts = HashMap::new();
     merge_counts(&mut external_counts, turtle_counts);
     merge_counts(&mut external_counts, yield_seekeer_counts);
+    merge_counts(&mut external_counts, afx_counts);
 
     let mut db_counts = db_counts.map_err(|cause| ApiError {
         status: StatusCode::INTERNAL_SERVER_ERROR,

@@ -23,7 +23,7 @@ use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
 use crate::{
-    clients::{turtle::TurtleApiClient, yield_seeker::YieldSeekerApiClient},
+    clients::{afx::AfxApiClient, turtle::TurtleApiClient, yield_seeker::YieldSeekerApiClient},
     db::Db,
     types::{
         call_context::{CallContext, ChainContext},
@@ -98,10 +98,17 @@ pub async fn start() {
             .expect("Could not instantiate YieldSeeker client")
     });
 
+    let afx = config.afx.map(|afx| {
+        AfxApiClient::new(afx.chain_id, Duration::from_secs(afx.cache_ttl_seconds))
+            .map(Arc::new)
+            .expect("Could not instantiate AFX client")
+    });
+
     let call_context = Arc::new(CallContext {
         db: db.clone(),
         resolver: resolver.clone(),
         turtle,
+        afx,
         yield_seeker,
         chain_context,
     });
