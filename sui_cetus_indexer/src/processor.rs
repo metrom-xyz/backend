@@ -17,8 +17,9 @@ use sui_indexer_alt_framework::{
 use crate::{
     db,
     move_events::{
-        self, ADD_LIQUIDITY_EVENT, OPEN_POSITION_EVENT, POOL_MODULE, REMOVE_LIQUIDITY_EVENT,
-        SWAP_EVENT,
+        self, ADD_LIQUIDITY_EVENT, ADD_LIQUIDITY_PREFIX, ADD_LIQUIDITY_V2_EVENT,
+        OPEN_POSITION_EVENT, POOL_MODULE, REMOVE_LIQUIDITY_EVENT, REMOVE_LIQUIDITY_PREFIX,
+        REMOVE_LIQUIDITY_V2_EVENT, SWAP_EVENT,
     },
     supervisor::Shared,
 };
@@ -47,7 +48,7 @@ pub enum CetusRow {
 
 pub struct CetusHandler {
     pub chain_id: i32,
-    pub cetus_package_id: Address,
+    pub cetus_package_ids: Vec<Address>,
     pub shared: Arc<Shared>,
 }
 
@@ -58,8 +59,13 @@ impl Processor for CetusHandler {
     type Value = CetusRow;
 
     async fn process(&self, checkpoint: &Arc<Checkpoint>) -> Result<Vec<Self::Value>> {
+        let mut events = Vec::new();
+        for package_id in &self.cetus_package_ids {
+            events.extend(iter_package_events(checkpoint, package_id)?);
+        }
+
         let mut rows = Vec::new();
-        for event in iter_package_events(checkpoint, &self.cetus_package_id)?
+        for event in events
             .into_iter()
             .filter(|event| event.module == POOL_MODULE)
         {
@@ -83,10 +89,32 @@ impl Processor for CetusHandler {
                     removed: true,
                     event: event.decode()?,
                 },
+                ADD_LIQUIDITY_V2_EVENT => CetusRow::Liquidity {
+                    meta,
+                    removed: false,
+                    event: event.decode::<move_events::LiquidityEventV2>()?.into(),
+                },
+                REMOVE_LIQUIDITY_V2_EVENT => CetusRow::Liquidity {
+                    meta,
+                    removed: true,
+                    event: event.decode::<move_events::LiquidityEventV2>()?.into(),
+                },
                 SWAP_EVENT => CetusRow::Swap {
                     meta,
                     event: event.decode()?,
                 },
+                name if name.starts_with(ADD_LIQUIDITY_PREFIX)
+                    || name.starts_with(REMOVE_LIQUIDITY_PREFIX) =>
+                {
+                    anyhow::bail!(
+                        "Unhandled Cetus liquidity event {name} in module {} at checkpoint {} seq {}; \
+                         likely a new CLMM package upgrade with a changed layout — add its handling \
+                         before it silently drops reward-bearing liquidity",
+                        event.module,
+                        event.checkpoint_sequence_number,
+                        event.event_seq
+                    );
+                }
                 _ => continue,
             };
             rows.push(row);
