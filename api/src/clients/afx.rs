@@ -14,7 +14,6 @@ use crate::{
     routes::v2::projects::Project,
 };
 
-const URL: &str = "https://api.afx.xyz/info/vault/list";
 const TIMEOUT: Duration = Duration::from_secs(5);
 const PROJECT_SLUG: &str = "afx-vaults";
 const ACTIVE_STATUS: i32 = 1;
@@ -42,6 +41,7 @@ struct AfxVault {
 }
 
 pub struct AfxApiClient {
+    url: String,
     client: RetryableReqwestClient,
     chain_id: i32,
     all_campaigns_cache: Cache<u8, Vec<Campaign>>,
@@ -50,10 +50,12 @@ pub struct AfxApiClient {
 
 impl AfxApiClient {
     pub fn new(
+        url: String,
         chain_id: i32,
         cache_ttl: Duration,
     ) -> Result<Self, reqwest_middleware::reqwest::Error> {
         Ok(Self {
+            url,
             client: get_retryable_http_client(TIMEOUT)?,
             chain_id,
             all_campaigns_cache: Cache::builder().time_to_live(cache_ttl).build(),
@@ -64,7 +66,7 @@ impl AfxApiClient {
     async fn fetch_all_vaults(&self) -> anyhow::Result<Vec<AfxVault>> {
         let response = self
             .client
-            .get(URL)
+            .get(self.url.clone())
             .send()
             .await
             .context("Could not fetch AFX vaults")?;

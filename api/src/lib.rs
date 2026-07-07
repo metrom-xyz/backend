@@ -99,9 +99,13 @@ pub async fn start() {
     });
 
     let afx = config.afx.map(|afx| {
-        AfxApiClient::new(afx.chain_id, Duration::from_secs(afx.cache_ttl_seconds))
-            .map(Arc::new)
-            .expect("Could not instantiate AFX client")
+        AfxApiClient::new(
+            afx.url,
+            afx.chain_id,
+            Duration::from_secs(afx.cache_ttl_seconds),
+        )
+        .map(Arc::new)
+        .expect("Could not instantiate AFX client")
     });
 
     let call_context = Arc::new(CallContext {
@@ -140,9 +144,7 @@ pub async fn start() {
         let listener = tokio::net::TcpListener::bind((host, port))
             .await
             .expect("Could not bind to address");
-        axum::serve(listener, app)
-            .await
-            .expect("Server crashed");
+        axum::serve(listener, app).await.expect("Server crashed");
         Ok::<(), anyhow::Error>(())
     });
 
