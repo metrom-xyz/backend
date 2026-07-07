@@ -62,15 +62,29 @@ impl AfxApiClient {
     }
 
     async fn fetch_all_vaults(&self) -> anyhow::Result<Vec<AfxVault>> {
-        let response: AfxResponse = self
+        let response = self
             .client
             .get(URL)
             .send()
             .await
-            .context("Could not fetch AFX vaults")?
-            .json()
+            .context("Could not fetch AFX vaults")?;
+
+        let status = response.status();
+        let body = response
+            .text()
             .await
-            .context("Could not deserialize AFX vaults")?;
+            .context("Could not read AFX vaults response body")?;
+
+        if !status.is_success() {
+            let snippet: String = body.chars().take(500).collect();
+            anyhow::bail!("AFX vault list returned HTTP {status}: {snippet}");
+        }
+
+        let response: AfxResponse = serde_json::from_str(&body).with_context(|| {
+            let snippet: String = body.chars().take(500).collect();
+            format!("Could not deserialize AFX vaults; body was: {snippet}")
+        })?;
+
         Ok(response.data.vaults)
     }
 
@@ -257,6 +271,7 @@ impl AfxApiClient {
     }
 }
 
+// uncomment this for a quick live-fetch smoke test (hits the AFX API)
 // uncomment this for a quick live-fetch smoke test (hits the AFX API)
 // #[cfg(test)]
 // mod test {
