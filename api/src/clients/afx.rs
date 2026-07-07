@@ -42,6 +42,7 @@ struct AfxVault {
 
 pub struct AfxApiClient {
     url: String,
+    proxy_secret: String,
     client: RetryableReqwestClient,
     chain_id: i32,
     all_campaigns_cache: Cache<u8, Vec<Campaign>>,
@@ -51,11 +52,13 @@ pub struct AfxApiClient {
 impl AfxApiClient {
     pub fn new(
         url: String,
+        proxy_secret: String,
         chain_id: i32,
         cache_ttl: Duration,
     ) -> Result<Self, reqwest_middleware::reqwest::Error> {
         Ok(Self {
             url,
+            proxy_secret,
             client: get_retryable_http_client(TIMEOUT)?,
             chain_id,
             all_campaigns_cache: Cache::builder().time_to_live(cache_ttl).build(),
@@ -67,6 +70,7 @@ impl AfxApiClient {
         let response = self
             .client
             .get(self.url.clone())
+            .header("x-proxy-secret", &self.proxy_secret)
             .send()
             .await
             .context("Could not fetch AFX vaults")?;

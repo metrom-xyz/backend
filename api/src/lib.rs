@@ -101,6 +101,7 @@ pub async fn start() {
     let afx = config.afx.map(|afx| {
         AfxApiClient::new(
             afx.url,
+            afx.proxy_secret,
             afx.chain_id,
             Duration::from_secs(afx.cache_ttl_seconds),
         )

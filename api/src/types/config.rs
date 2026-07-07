@@ -48,8 +48,9 @@ pub struct YieldSeekerConfig {
 #[derive(Deserialize)]
 pub struct AfxConfig {
     pub cache_ttl_seconds: u64,
-    pub url: String,
     pub chain_id: i32,
+    pub url: String,
+    pub proxy_secret: String,
 }
 
 #[derive(Deserialize)]
