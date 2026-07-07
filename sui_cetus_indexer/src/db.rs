@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use alloy::primitives::U256;
 use anyhow::{Context, Result};
 use chrono::NaiveDateTime;
 use diesel::{
@@ -340,6 +341,33 @@ pub async fn insert_liquidity_event(
     .execute(conn)
     .await
     .context("Could not insert liquidity event")?;
+    Ok(())
+}
+
+pub async fn insert_position_from_event(
+    conn: &mut Connection<'_>,
+    chain_id: i32,
+    pool_id: Address,
+    position_id: Address,
+    lower_tick: i32,
+    upper_tick: i32,
+) -> Result<()> {
+    sql_query(
+        "INSERT INTO positions(
+            chain_id, pool_id, id, lower_tick, upper_tick, owner, liquidity
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+        ON CONFLICT (chain_id, pool_id, id) DO NOTHING",
+    )
+    .bind::<Integer, _>(chain_id)
+    .bind::<Bytea, _>(pool_id)
+    .bind::<Bytea, _>(position_id)
+    .bind::<Integer, _>(lower_tick)
+    .bind::<Integer, _>(upper_tick)
+    .bind::<Nullable<Bytea>, _>(None::<Address>)
+    .bind::<Numeric, _>(SerdeU256(U256::ZERO))
+    .execute(conn)
+    .await
+    .context("Could not insert position from event")?;
     Ok(())
 }
 

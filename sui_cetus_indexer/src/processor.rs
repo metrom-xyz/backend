@@ -147,17 +147,13 @@ impl Handler for CetusHandler {
                     if !keep(&event.pool.0, meta.checkpoint) {
                         continue;
                     }
-                    db::insert_liquidity_event(
+                    db::insert_position_from_event(
                         conn,
                         self.chain_id,
                         event.pool.0,
                         event.position.0,
-                        event_id(meta.checkpoint, meta.event_seq),
-                        meta.timestamp,
                         event.tick_lower.value(),
                         event.tick_upper.value(),
-                        SerdeI256(I256::ZERO),
-                        SerdeU256(U256::ZERO),
                     )
                     .await?;
                     affected += 1;
