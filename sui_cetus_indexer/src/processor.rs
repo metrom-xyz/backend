@@ -48,7 +48,8 @@ pub enum CetusRow {
 
 pub struct CetusHandler {
     pub chain_id: i32,
-    pub cetus_package_ids: Vec<Address>,
+    pub cetus_package_id: Address,
+    pub cetus_upgrade_package_ids: Vec<Address>,
     pub shared: Arc<Shared>,
 }
 
@@ -59,9 +60,9 @@ impl Processor for CetusHandler {
     type Value = CetusRow;
 
     async fn process(&self, checkpoint: &Arc<Checkpoint>) -> Result<Vec<Self::Value>> {
-        let mut events = Vec::new();
-        for package_id in &self.cetus_package_ids {
-            events.extend(iter_package_events(checkpoint, package_id)?);
+        let mut events = iter_package_events(checkpoint, &self.cetus_package_id)?;
+        for upgrade_package_id in &self.cetus_upgrade_package_ids {
+            events.extend(iter_package_events(checkpoint, upgrade_package_id)?);
         }
 
         let mut rows = Vec::new();

@@ -3,8 +3,8 @@ host: "0.0.0.0"
 port: 3002
 db:
   connection_string: "postgresql://user:password@localhost:55434/sui-cetus-indexer"
-cetus_package_ids:
-  - "0x5372d555ac734e272659136c2a0cd3227f9b92de67c80dc11250307268af2db8"
+cetus_package_id: "0x5372d555ac734e272659136c2a0cd3227f9b92de67c80dc11250307268af2db8"
+cetus_upgrade_package_ids:
   - "0x6bbdf09f9fa0baa1524080a5b8991042e95061c4e1206217279aec51ba08edf7"
 cetus_farms_package_id: "0xcc38686ca84d1dca949b6966dcdb66b698b58a4bba247d8db4d6a3a1dbeca26e"
 chain_adapter_url: "http://localhost:3000"

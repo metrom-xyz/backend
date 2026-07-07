@@ -26,7 +26,8 @@ pub struct Shared {
 
 pub struct Supervisor {
     chain_id: i32,
-    cetus_package_ids: Vec<Address>,
+    cetus_package_id: Address,
+    cetus_upgrade_package_ids: Vec<Address>,
     cetus_farms_package_id: Address,
     db: Db,
     client: Arc<SuiGraphqlClient>,
@@ -45,7 +46,8 @@ impl Supervisor {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         chain_id: i32,
-        cetus_package_ids: Vec<Address>,
+        cetus_package_id: Address,
+        cetus_upgrade_package_ids: Vec<Address>,
         cetus_farms_package_id: Address,
         db: Db,
         client: Arc<SuiGraphqlClient>,
@@ -60,7 +62,8 @@ impl Supervisor {
     ) -> Self {
         Self {
             chain_id,
-            cetus_package_ids,
+            cetus_package_id,
+            cetus_upgrade_package_ids,
             cetus_farms_package_id,
             db,
             client,
@@ -199,7 +202,8 @@ impl Supervisor {
             .sequential_pipeline(
                 CetusHandler {
                     chain_id: self.chain_id,
-                    cetus_package_ids: self.cetus_package_ids.clone(),
+                    cetus_package_id: self.cetus_package_id,
+                    cetus_upgrade_package_ids: self.cetus_upgrade_package_ids.clone(),
                     shared: self.shared.clone(),
                 },
                 SequentialConfig::default(),

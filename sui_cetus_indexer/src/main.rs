@@ -58,7 +58,8 @@ async fn main() -> Result<()> {
     let shared = Arc::new(Shared::default());
     let supervisor = Supervisor::new(
         config.chain_id,
-        config.cetus_package_ids,
+        config.cetus_package_id,
+        config.cetus_upgrade_package_ids,
         config.cetus_farms_package_id,
         db.clone(),
         client.clone(),
