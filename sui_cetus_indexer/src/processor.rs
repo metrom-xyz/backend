@@ -33,6 +33,7 @@ pub struct Meta {
 pub enum CetusRow {
     OpenPosition {
         meta: Meta,
+        sender: Address,
         event: move_events::OpenPositionEvent,
     },
     Liquidity {
@@ -76,10 +77,17 @@ impl Processor for CetusHandler {
                 timestamp: event.timestamp,
             };
             let row = match event.name.as_str() {
-                OPEN_POSITION_EVENT => CetusRow::OpenPosition {
-                    meta,
-                    event: event.decode()?,
-                },
+                OPEN_POSITION_EVENT => {
+                    let sender = Address::from(
+                        <[u8; 32]>::try_from(event.sender.as_slice())
+                            .context("Cetus event sender is not 32 bytes")?,
+                    );
+                    CetusRow::OpenPosition {
+                        meta,
+                        sender,
+                        event: event.decode()?,
+                    }
+                }
                 ADD_LIQUIDITY_EVENT => CetusRow::Liquidity {
                     meta,
                     removed: false,
@@ -143,7 +151,11 @@ impl Handler for CetusHandler {
         let mut affected = 0;
         for row in batch {
             match row {
-                CetusRow::OpenPosition { meta, event } => {
+                CetusRow::OpenPosition {
+                    meta,
+                    sender,
+                    event,
+                } => {
                     if !keep(&event.pool.0, meta.checkpoint) {
                         continue;
                     }
@@ -154,6 +166,7 @@ impl Handler for CetusHandler {
                         event.position.0,
                         event.tick_lower.value(),
                         event.tick_upper.value(),
+                        *sender,
                     )
                     .await?;
                     affected += 1;

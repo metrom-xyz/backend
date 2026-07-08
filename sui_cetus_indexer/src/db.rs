@@ -351,6 +351,7 @@ pub async fn insert_position_from_event(
     position_id: Address,
     lower_tick: i32,
     upper_tick: i32,
+    owner: Address,
 ) -> Result<()> {
     sql_query(
         "INSERT INTO positions(
@@ -363,7 +364,7 @@ pub async fn insert_position_from_event(
     .bind::<Bytea, _>(position_id)
     .bind::<Integer, _>(lower_tick)
     .bind::<Integer, _>(upper_tick)
-    .bind::<Nullable<Bytea>, _>(None::<Address>)
+    .bind::<Bytea, _>(owner)
     .bind::<Numeric, _>(SerdeU256(U256::ZERO))
     .execute(conn)
     .await
