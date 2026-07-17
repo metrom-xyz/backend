@@ -17,19 +17,27 @@ use crate::{
     routes::v2::projects::Project,
 };
 
-const URL: &str = "https://api.turtle.xyz";
-const TIMEOUT: Duration = Duration::from_secs(5);
+const URL: &str = "https://earn.turtle.xyz";
+const TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TurtleChain {
+    slug: String,
     chain_id: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct TurtleReceiptToken {
+struct TurtleToken {
     chain: TurtleChain,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TurtleCurator {
+    name: String,
+    icon_url: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -38,53 +46,27 @@ struct TurtleIncentive {
     id: String,
     name: String,
     icon_url: String,
-    r#yield: Option<f64>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TurtleVaultConfig {
-    performance_fee: Option<f64>,
-    management_fee: Option<f64>,
-    deposit_fee: Option<f64>,
-    withdrawal_fee: Option<f64>,
+    apr: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TurtleOpportunity {
     id: String,
-    receipt_token: TurtleReceiptToken,
-    deposit_disabled: bool,
     name: String,
     description: String,
     tvl: f64,
+    estimated_apr: Option<f64>,
+    receipt_token: TurtleToken,
+    #[serde(default)]
+    curator: Option<TurtleCurator>,
     incentives: Vec<TurtleIncentive>,
-    vault_config: Option<TurtleVaultConfig>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct TurtleOrganization {
-    icon_url: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TurtleProduct {
-    id: String,
-    name: String,
-    slug: String,
-    organization: TurtleOrganization,
+struct TurtleOpportunitiesResponse {
     opportunities: Vec<TurtleOpportunity>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TurtleProductsResponse {
-    products: Vec<TurtleProduct>,
 }
 
 #[derive(Clone)]
@@ -92,7 +74,6 @@ struct OpportunityBundle {
     pub chain_id: i32,
     pub product_id: String,
     pub product_slug: String,
-    pub product_name: String,
     pub product_icon_url: String,
     pub opportunity: TurtleOpportunity,
 }
@@ -127,47 +108,51 @@ impl TurtleApiClient {
             return Ok(opportunities);
         }
 
-        let response: TurtleProductsResponse = self
+        let response: TurtleOpportunitiesResponse = self
             .client
-            .get(format!("{URL}/turtle/products"))
+            .get(format!("{URL}/v1/opportunities/"))
             .send()
             .await
-            .context("Could not fetch Turtle products")?
+            .context("Could not fetch Turtle opportunities")?
             .json()
             .await
-            .context("Could not deserialize Turtle products")?;
+            .context("Could not deserialize Turtle opportunities")?;
 
         let mut opportunities = vec![];
-        for product in response.products {
-            if !self.supported_products.contains(&product.slug) {
+        for opportunity in response.opportunities {
+            if !self.supported_products.contains(&opportunity.name) {
+                continue;
+            }
+            let chain_slug = opportunity.receipt_token.chain.slug.clone();
+
+            let chain_id: i32 = match opportunity.receipt_token.chain.chain_id.parse() {
+                Ok(chain_id) => chain_id,
+                Err(err) => {
+                    tracing::warn!(
+                        "Could not deserialize chain id {} to i32, skipping opportunity: {:?}",
+                        opportunity.receipt_token.chain.chain_id,
+                        err
+                    );
+                    continue;
+                }
+            };
+            if !self.supported_chains.contains(&chain_id) {
                 continue;
             }
 
-            for opportunity in product.opportunities {
-                let chain_id: i32 = match opportunity.receipt_token.chain.chain_id.parse() {
-                    Ok(chain_id) => chain_id,
-                    Err(err) => {
-                        tracing::warn!(
-                            "Could not deserialize chain id {} to i32, skipping opportunity: {:?}",
-                            opportunity.receipt_token.chain.chain_id,
-                            err
-                        );
-                        continue;
-                    }
-                };
-                if !self.supported_chains.contains(&chain_id) {
-                    continue;
-                }
+            let (product_id, product_icon_url) = opportunity
+                .curator
+                .as_ref()
+                .map(|curator| (curator.name.clone(), curator.icon_url.clone()))
+                .unwrap_or_default();
 
-                opportunities.push(OpportunityBundle {
-                    chain_id,
-                    product_id: product.id.clone(),
-                    product_slug: product.slug.clone(),
-                    product_name: product.name.clone(),
-                    product_icon_url: product.organization.icon_url.clone(),
-                    opportunity,
-                });
-            }
+            opportunities.push(OpportunityBundle {
+                chain_id,
+                product_id,
+                product_slug: chain_slug,
+                product_icon_url,
+                opportunity,
+            });
         }
 
         self.all_opportunities_cache
@@ -220,7 +205,6 @@ impl TurtleApiClient {
                 .opportunity_to_campaign(
                     bundle.chain_id,
                     bundle.product_id.clone(),
-                    bundle.product_name.clone(),
                     bundle.product_icon_url.clone(),
                     bundle.opportunity,
                 )
@@ -258,78 +242,11 @@ impl TurtleApiClient {
             return Ok(Some(campaign));
         }
 
-        let id = id
-            .strip_prefix("turtle-")
-            .context("Could not strip prefix from id")?;
-
-        let (filtered_product_id, filtered_opportunity_id) = id
-            .split_once('-')
-            .with_context(|| format!("Invalid Turtle campaign id {id} passed"))?;
-
-        let response: TurtleProductsResponse = self
-            .client
-            .get(format!("{URL}/turtle/products"))
-            .send()
+        self.fetch_opportunities_as_campaigns(None, None, None, None)
             .await
-            .context("Could not fetch Turtle products")?
-            .json()
-            .await
-            .context("Could not deserialize Turtle products")?;
+            .context("Could not fetch Turtle opportunities")?;
 
-        for product in response.products {
-            if product.id != filtered_product_id {
-                continue;
-            }
-            if !self.supported_products.contains(&product.slug) {
-                return Ok(None);
-            }
-
-            let product_id = product.id;
-            let product_name = product.name;
-            let product_icon_url = product.organization.icon_url;
-
-            for opportunity in product.opportunities {
-                if opportunity.id != filtered_opportunity_id {
-                    continue;
-                }
-
-                let chain_id: i32 = match opportunity.receipt_token.chain.chain_id.parse() {
-                    Ok(chain_id) => chain_id,
-                    Err(err) => {
-                        tracing::warn!(
-                            "Could not deserialize chain id {} to i32, skipping opportunity: {:?}",
-                            opportunity.receipt_token.chain.chain_id,
-                            err
-                        );
-                        continue;
-                    }
-                };
-                if !self.supported_chains.contains(&chain_id) {
-                    continue;
-                }
-
-                let opportunity_id = opportunity.id.clone();
-
-                if let Some(campaign) = self
-                    .opportunity_to_campaign(
-                        chain_id,
-                        product_id.clone(),
-                        product_name.clone(),
-                        product_icon_url.clone(),
-                        opportunity,
-                    )
-                    .with_context(|| {
-                        format!(
-                            "Could not process opportunity with id {opportunity_id} on product with id {product_id}"
-                        )
-                    })?
-                {
-                    return Ok(Some(campaign));
-                }
-            }
-        }
-
-        Ok(None)
+        Ok(self.single_campaigns_cache.get(&id).await)
     }
 
     pub async fn fetch_projects(&self) -> anyhow::Result<Vec<Project>> {
@@ -346,7 +263,6 @@ impl TurtleApiClient {
             let Some(campaign) = self.opportunity_to_campaign(
                 bundle.chain_id,
                 bundle.product_id,
-                bundle.product_name,
                 bundle.product_icon_url,
                 bundle.opportunity,
             )?
@@ -373,57 +289,37 @@ impl TurtleApiClient {
         &self,
         chain_id: i32,
         product_id: String,
-        product_name: String,
         product_icon_url: String,
         opportunity: TurtleOpportunity,
     ) -> anyhow::Result<Option<Campaign>> {
-        if opportunity.vault_config.is_none() {
-            return Ok(None);
-        }
-
-        let vault_config = opportunity.vault_config.unwrap();
-
         if opportunity.incentives.is_empty() {
             return Ok(None);
         }
 
-        let to = if opportunity.deposit_disabled {
-            opportunity.created_at.naive_utc()
-        } else {
-            DateTime::from_timestamp(i32::MAX as i64, 0)
-                .unwrap()
-                .naive_utc()
-        };
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(i32::MAX as i64, 0)
+            .unwrap()
+            .naive_utc();
 
-        let now = Utc::now().naive_local();
-        let mut apr = None;
-        let mut incentives = Vec::with_capacity(opportunity.incentives.len());
-        for raw_incentive in opportunity.incentives {
-            if to >= now
-                && let Some(opp_apr) = raw_incentive.r#yield
-            {
-                apr = Some(apr.unwrap_or(0.0) + opp_apr);
-            }
-            incentives.push(ProcessedTurtleIncentive {
+        let incentives = opportunity
+            .incentives
+            .into_iter()
+            .map(|raw_incentive| ProcessedTurtleIncentive {
                 id: raw_incentive.id,
                 name: raw_incentive.name,
                 icon_url: raw_incentive.icon_url,
-                apr: if to >= now {
-                    raw_incentive.r#yield
-                } else {
-                    None
-                },
-            });
-        }
+                apr: raw_incentive.apr,
+            })
+            .collect();
 
         Ok(Some(Campaign {
             chain_type: ChainType::Evm,
             chain_id,
-            id: format!("turtle-{}-{}", product_name, opportunity.id),
-            from: opportunity.created_at.naive_utc(),
+            id: format!("turtle-{}", opportunity.id),
+            from,
             to,
-            created_at: opportunity.created_at.naive_utc(),
-            updated_at: Some(opportunity.updated_at.naive_utc()),
+            created_at: from,
+            updated_at: None,
             snapshotted_at: None,
             target: ExtendedCampaignTarget::Turtle {
                 product_id,
@@ -432,18 +328,14 @@ impl TurtleApiClient {
                 description: opportunity.description,
                 icon_url: product_icon_url,
                 incentives,
-                performance_fee: vault_config.performance_fee,
-                management_fee: vault_config.management_fee,
-                deposit_fee: vault_config.deposit_fee,
-                withdrawal_fee: vault_config.withdrawal_fee,
+                performance_fee: None,
+                management_fee: None,
+                deposit_fee: None,
+                withdrawal_fee: None,
             },
             distributables: None,
-            apr,
-            usd_tvl: if opportunity.deposit_disabled {
-                None
-            } else {
-                Some(opportunity.tvl)
-            },
+            apr: opportunity.estimated_apr,
+            usd_tvl: Some(opportunity.tvl),
             specification: None,
             accounts_incentivized: None,
             opportunities_amount: None,
@@ -557,5 +449,31 @@ impl TurtleApiClient {
 //                 .unwrap();
 //         let projects = client.fetch_projects().await.unwrap();
 //         println!("{:?}", projects);
+//     }
+
+//     #[tokio::test]
+//     async fn test_name_allowlist() {
+//         let names = vec![
+//             "Katana AUSD".to_string(),
+//             "Katana USDC".to_string(),
+//             "Katana USDT".to_string(),
+//             "Katana WBTC".to_string(),
+//             "Katana WETH".to_string(),
+//         ];
+//         let client =
+//             TurtleApiClient::new(vec![747474, 59144], names, Duration::from_secs(10)).unwrap();
+
+//         let campaigns = client
+//             .fetch_opportunities_as_campaigns(None, None, None, None)
+//             .await
+//             .unwrap();
+//         println!("total campaigns: {}", campaigns.total_items);
+//         for c in &campaigns.campaigns {
+//             let name = match &c.target {
+//                 ExtendedCampaignTarget::Turtle { name, .. } => name.clone(),
+//                 _ => "?".into(),
+//             };
+//             println!("  {name} | {} chain={} apr={:?}", c.id, c.chain_id, c.apr);
+//         }
 //     }
 // }
