@@ -30,6 +30,7 @@ struct TurtleChain {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TurtleToken {
+    logo_url: Option<String>,
     chain: TurtleChain,
 }
 
@@ -58,6 +59,7 @@ struct TurtleOpportunity {
     tvl: f64,
     estimated_apr: Option<f64>,
     receipt_token: TurtleToken,
+    deposit_tokens: Vec<TurtleToken>,
     #[serde(default)]
     curator: Option<TurtleCurator>,
     incentives: Vec<TurtleIncentive>,
@@ -140,10 +142,21 @@ impl TurtleApiClient {
                 continue;
             }
 
-            let (product_id, product_icon_url) = opportunity
+            let product_id = opportunity
                 .curator
                 .as_ref()
-                .map(|curator| (curator.name.clone(), curator.icon_url.clone()))
+                .map(|curator| curator.name.clone())
+                .unwrap_or_default();
+            let product_icon_url = opportunity
+                .deposit_tokens
+                .first()
+                .and_then(|token| token.logo_url.clone())
+                .or_else(|| {
+                    opportunity
+                        .curator
+                        .as_ref()
+                        .map(|curator| curator.icon_url.clone())
+                })
                 .unwrap_or_default();
 
             opportunities.push(OpportunityBundle {
