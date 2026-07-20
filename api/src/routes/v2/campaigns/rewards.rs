@@ -308,7 +308,7 @@ async fn fetch_afx_opportunities(
         && filters
             .protocols
             .as_ref()
-            .is_none_or(|protocols| protocols.contains(&"afx-vaults".into()))
+            .is_none_or(|protocols| protocols.contains(&"afx".into()))
         && let Some(afx) = afx
     {
         match afx
