@@ -34,11 +34,11 @@ impl Db {
                 "SELECT
                     chain_type,
                     chain_id,
-                    token_address,
+                    asset AS token_address,
                     SUM(amount) AS distributed,
                     SUM(CASE WHEN account = '\\x0000000000000000000000000000000000000000' THEN amount ELSE 0 END) AS recovered
                 FROM claims
-                GROUP BY chain_type, chain_id, token_address",
+                GROUP BY chain_type, chain_id, asset",
                 &[],
             )
             .await?;
