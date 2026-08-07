@@ -1,6 +1,7 @@
 db:
   connection_string: postgresql://user:password@localhost:55433/metronome
   ca_certificate_path: /foo/bar
+  pool_size: 5
 data_manager:
   endpoint: http://127.0.0.1:10229
   jwt: foo

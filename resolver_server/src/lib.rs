@@ -47,9 +47,13 @@ pub async fn start() {
 
     tracing::info!("Connecting to database");
     let db = Arc::new(
-        Db::connect(config.db.connection_string, config.db.ca_certificate_path)
-            .await
-            .expect("Could not connect to the database"),
+        Db::connect(
+            config.db.connection_string,
+            config.db.ca_certificate_path,
+            config.db.pool_size,
+        )
+        .await
+        .expect("Could not connect to the database"),
     );
 
     let prices_cache_ttl = Duration::from_secs(config.caching.pricing_cache_ttl);

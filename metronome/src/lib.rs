@@ -33,9 +33,13 @@ pub async fn start() {
         .map(Arc::new)
         .expect("Could not instantiate resolver client");
 
-    let db = Db::connect(config.db.connection_string, config.db.ca_certificate_path)
-        .await
-        .map(Arc::new)
+    let db = Db::connect(
+        config.db.connection_string,
+        config.db.ca_certificate_path,
+        config.db.pool_size,
+    )
+    .await
+    .map(Arc::new)
         .expect("Could not connect to the database");
 
     let s3 = Arc::new(S3Client::new(config.s3));

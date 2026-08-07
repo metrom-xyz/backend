@@ -19,6 +19,7 @@ use crate::resolvers::{
 pub struct DbConfig {
     pub connection_string: String,
     pub ca_certificate_path: Option<String>,
+    pub pool_size: usize,
 }
 
 #[derive(Deserialize)]

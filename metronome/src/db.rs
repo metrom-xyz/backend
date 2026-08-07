@@ -45,9 +45,10 @@ impl Db {
     pub async fn connect(
         connection_string: String,
         ca_certificate_path: Option<String>,
+        pool_size: usize,
     ) -> Result<Self, DbConnectError> {
         Ok(Self(
-            metrom_commons::db::connect(connection_string, ca_certificate_path, 5).await?,
+            metrom_commons::db::connect(connection_string, ca_certificate_path, pool_size).await?,
         ))
     }
 }
@@ -57,7 +58,8 @@ mockall::mock! {
     pub Db {
         pub async fn connect(
             connection_string: String,
-            ca_certificate_path: Option<String>
+            ca_certificate_path: Option<String>,
+            pool_size: usize
         ) -> Result<Self, DbConnectError>;
 
         // indexing related
