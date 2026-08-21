@@ -3,8 +3,7 @@ use std::{collections::HashMap, fmt::Display, sync::Arc, sync::LazyLock};
 use metrom_commons::{
     db::DbConnectError,
     types::{
-        ByChainTypeAndId, address::Address, alm::Alm, amm_pool_id::AmmPoolId,
-        chain_type::ChainType,
+        ByChainTypeAndId, address::Address, alm::Alm, amm_pool_id::AmmPoolId, chain_type::ChainType,
     },
 };
 use serde::Deserialize;
@@ -132,8 +131,12 @@ pub enum SubgraphSchemaVariant {
 #[derive(Clone, Deserialize)]
 #[serde(tag = "amm", rename_all = "kebab-case")]
 pub enum AugmentedAmm {
-    UniswapV3 { variant: SubgraphSchemaVariant },
-    AlgebraIntegral { variant: SubgraphSchemaVariant },
+    UniswapV3 {
+        variant: SubgraphSchemaVariant,
+    },
+    AlgebraIntegral {
+        variant: SubgraphSchemaVariant,
+    },
     Croc,
     Carbon,
     Nuri,
@@ -141,7 +144,9 @@ pub enum AugmentedAmm {
     PancakeV3,
     Izumi,
     Curve,
-    BalancerV3 { gauges: Option<DataSourceConfig> },
+    BalancerV3 {
+        gauges: Option<DataSourceConfig>,
+    },
     Lithos,
     Hyperion,
     Thala,
@@ -193,6 +198,7 @@ pub struct DexDataSourceConfig {
     #[serde[flatten]]
     pub priceable: Option<PriceableDexDataSourceConfig>,
     pub alms: Option<HashMap<Alm, DataSourceConfig>>,
+    pub supports_realtime: bool,
 }
 
 #[derive(Error, Debug)]
@@ -450,7 +456,10 @@ impl DataSourcesRegistryBuilder {
                 let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes.processable.mixed_liquidity.insert(
                     dex.clone(),
-                    Box::new(VelodromeSubgraphClient::new(url.clone())?),
+                    Box::new(VelodromeSubgraphClient::new(
+                        url.clone(),
+                        source.supports_realtime,
+                    )?),
                 );
                 if let Some(config) = source.priceable {
                     dexes.priceable.insert(
@@ -835,8 +844,12 @@ impl DataSourcesRegistryBuilder {
                 db_connection_string,
                 db_ca_certificate_path,
             } => Box::new(
-                AaveV3AptosIndexerClient::new(chain_id, db_connection_string, db_ca_certificate_path)
-                    .await?,
+                AaveV3AptosIndexerClient::new(
+                    chain_id,
+                    db_connection_string,
+                    db_ca_certificate_path,
+                )
+                .await?,
             ),
             DataSourceConfig::Api { url, .. } => {
                 self.subgraph_heartbeat_urls.push(url.clone());

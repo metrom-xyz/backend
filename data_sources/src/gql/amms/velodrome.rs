@@ -8,12 +8,14 @@ use crate::{
 
 pub struct VelodromeSubgraphClient {
     client: GqlClient,
+    supports_realtime: bool,
 }
 
 impl VelodromeSubgraphClient {
-    pub fn new(url: String) -> Result<Self, GqlClientError> {
+    pub fn new(url: String, supports_realtime: bool) -> Result<Self, GqlClientError> {
         Ok(Self {
             client: GqlClient::new(url)?,
+            supports_realtime,
         })
     }
 }

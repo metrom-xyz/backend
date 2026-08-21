@@ -185,7 +185,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
     }
 
     fn supports_fetch_concentrated_updates_in_range(&self) -> bool {
-        true
+        self.supports_realtime
     }
 
     async fn fetch_concentrated_updates_in_range(
