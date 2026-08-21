@@ -9,9 +9,8 @@ use metrom_commons::{
     types::{
         amm_pool_id::AmmPoolId,
         positions::{BaseWeightedPosition, BaseWeightedPositions},
-        serde::SerdeU256,
     },
-    utils::{humanize_u256, naive_date_time_to_u256, u256_to_naive_date_time},
+    utils::humanize_u256,
 };
 
 use crate::{
@@ -32,13 +31,9 @@ use crate::{
             TokenAddressWithTvl,
         },
     },
-    utils::sort_updates_by_id_asc,
 };
 
-use super::commons::{
-    FullRangePoolEventsInRangeQuery, FullRangePoolEventsInRangeVariables,
-    InitialFullRangePositionsQuery, InitialFullRangePositionsVariables,
-};
+use super::commons::{InitialFullRangePositionsQuery, InitialFullRangePositionsVariables};
 
 #[async_trait::async_trait]
 impl FullRangeLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
@@ -129,83 +124,15 @@ impl FullRangeLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
     }
 
     fn supports_fetch_full_range_updates_in_range(&self) -> bool {
-        true
+        false
     }
 
     async fn fetch_full_range_updates_in_range(
         &self,
-        pool_id: AmmPoolId,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
+        _: AmmPoolId,
+        _: NaiveDateTime,
+        _: NaiveDateTime,
     ) -> anyhow::Result<Vec<Update<BaseUpdateEvent>>> {
-        if to <= from {
-            anyhow::bail!("Invalid range given: to ({to}) is befor or same of from ({from})");
-        }
-
-        let page_size = PAGE_SIZE / 2;
-
-        let from = Some(SerdeU256(naive_date_time_to_u256(from)));
-        let to = Some(SerdeU256(naive_date_time_to_u256(to)));
-
-        let mut last_liquidity_transfer_id = Bytes::new();
-        let mut last_liquidity_change_id = Bytes::new();
-
-        let mut updates = vec![];
-        loop {
-            let response = self
-                .client
-                .query(FullRangePoolEventsInRangeQuery::build(
-                    FullRangePoolEventsInRangeVariables {
-                        from,
-                        to,
-                        page_size: page_size as i32,
-                        pool: pool_id.encode_hex_with_prefix(),
-                        last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
-                        last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
-                    },
-                ))
-                .await?;
-
-            if let Some(last) = response.full_range_liquidity_changes.last() {
-                last_liquidity_change_id = last.id.0.clone();
-            }
-            if let Some(last) = response.full_range_liquidity_transfers.last() {
-                last_liquidity_transfer_id = last.id.0.clone();
-            }
-
-            let should_break = response.full_range_liquidity_changes.len() < page_size
-                && response.full_range_liquidity_transfers.len() < page_size;
-
-            for liquidity_change in response.full_range_liquidity_changes.into_iter() {
-                updates.push(Update {
-                    id: liquidity_change.id.0,
-                    timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                    event: BaseUpdateEvent::LiquidityChange {
-                        position_id: liquidity_change.position.owner.0.into(),
-                        owner: liquidity_change.position.owner.0,
-                        delta: liquidity_change.delta.0,
-                        tokenized_vault_id: None,
-                    },
-                });
-            }
-
-            for liquidity_transfer in response.full_range_liquidity_transfers.into_iter() {
-                updates.push(Update {
-                    id: liquidity_transfer.id.0,
-                    timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
-                    event: BaseUpdateEvent::LiquidityTransfer {
-                        from: liquidity_transfer.from.0,
-                        to: liquidity_transfer.to.0,
-                        amount: liquidity_transfer.amount.0,
-                    },
-                });
-            }
-
-            if should_break {
-                break;
-            }
-        }
-
-        Ok(sort_updates_by_id_asc(updates)?)
+        anyhow::bail!("Velodrome data source does not support real-time event processing")
     }
 }

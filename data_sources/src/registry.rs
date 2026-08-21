@@ -198,7 +198,6 @@ pub struct DexDataSourceConfig {
     #[serde[flatten]]
     pub priceable: Option<PriceableDexDataSourceConfig>,
     pub alms: Option<HashMap<Alm, DataSourceConfig>>,
-    pub supports_realtime: bool,
 }
 
 #[derive(Error, Debug)]
@@ -456,10 +455,7 @@ impl DataSourcesRegistryBuilder {
                 let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
                 dexes.processable.mixed_liquidity.insert(
                     dex.clone(),
-                    Box::new(VelodromeSubgraphClient::new(
-                        url.clone(),
-                        source.supports_realtime,
-                    )?),
+                    Box::new(VelodromeSubgraphClient::new(url.clone())?),
                 );
                 if let Some(config) = source.priceable {
                     dexes.priceable.insert(
