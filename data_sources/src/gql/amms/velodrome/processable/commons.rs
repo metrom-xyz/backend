@@ -1,5 +1,5 @@
 use cynic::{QueryFragment, QueryVariables};
-use metrom_commons::types::serde::{SerdeAddress, SerdeBytes, SerdeI256, SerdeU256};
+use metrom_commons::types::serde::{SerdeAddress, SerdeBytes, SerdeU256};
 
 use crate::gql::velodrome_amm_subgraph_schema as schema;
 
