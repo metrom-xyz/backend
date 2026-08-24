@@ -19,7 +19,8 @@ for db in \
   solana-orca-indexer \
   hypersync-fungible-assets-indexer \
   sui-metrom-indexer \
-  sui-cetus-indexer; do
+  sui-cetus-indexer \
+  hypersync-velodrome-indexer; do
   psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
     -c "CREATE DATABASE \"$db\";"
 done

@@ -6768,6 +6768,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "metrom-hypersync-velodrome-indexer"
+version = "0.1.0"
+dependencies = [
+ "alloy",
+ "anyhow",
+ "async-trait",
+ "axum 0.8.9",
+ "chrono",
+ "deadpool-postgres",
+ "governor 0.10.4",
+ "hypersync-client",
+ "metrom-commons",
+ "metrom-hypersync-indexer-sdk",
+ "serde",
+ "tokio",
+ "tokio-postgres",
+ "tracing",
+]
+
+[[package]]
 name = "metrom-metrics-api"
 version = "0.10.2"
 dependencies = [

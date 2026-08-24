@@ -21,6 +21,7 @@ DBS=(
   hypersync-fungible-assets-indexer
   sui-metrom-indexer
   sui-cetus-indexer
+  hypersync-velodrome-indexer
 )
 
 cd "$(dirname "$0")/.."

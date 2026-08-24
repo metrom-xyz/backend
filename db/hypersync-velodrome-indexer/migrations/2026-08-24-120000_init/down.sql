@@ -1,0 +1,13 @@
+DROP TABLE indexing_tasks;
+DROP TABLE indexing_checkpoints;
+DROP TABLE alm_strategy_position_versions;
+DROP TABLE alm_strategy_positions;
+DROP TABLE alm_strategy_versions;
+DROP TABLE alm_strategies;
+DROP TABLE position_versions;
+DROP TABLE positions;
+DROP TABLE tick_versions;
+DROP TABLE ticks;
+DROP TABLE pool_versions;
+DROP TABLE pools;
+DROP TABLE checkpoints;
