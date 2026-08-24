@@ -19,6 +19,7 @@ chrono.workspace = true
 deadpool-postgres.workspace = true
 governor.workspace = true
 hypersync-client = "0.23.0"
+metrom-chain-adapter-client = { path = "../chain_adapter_client" }
 metrom-commons = { path = "../commons", features = ["http"] }
 metrom-hypersync-indexer-sdk = { path = "../hypersync_indexer_sdk" }
 serde = { workspace = true, features = ["derive"] }

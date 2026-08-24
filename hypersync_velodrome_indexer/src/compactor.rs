@@ -3,11 +3,11 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use chrono::{Duration as ChronoDuration, Utc};
 use tokio::time::sleep;
 
-use crate::{db::Db, hypersync::RateLimitedHyperSyncClient, types::ChainConfig};
+use crate::{db::Db, pool::ChainState};
 
 pub struct Compactor {
     db: Db,
-    chains: Arc<HashMap<i32, (RateLimitedHyperSyncClient, ChainConfig)>>,
+    chains: Arc<HashMap<i32, ChainState>>,
     run_interval: Duration,
     task_retention: ChronoDuration,
 }
@@ -15,7 +15,7 @@ pub struct Compactor {
 impl Compactor {
     pub fn new(
         db: Db,
-        chains: Arc<HashMap<i32, (RateLimitedHyperSyncClient, ChainConfig)>>,
+        chains: Arc<HashMap<i32, ChainState>>,
         run_interval_seconds: u64,
         task_retention_seconds: i64,
     ) -> Self {

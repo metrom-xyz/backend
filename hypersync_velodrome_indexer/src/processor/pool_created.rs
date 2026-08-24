@@ -35,6 +35,12 @@ impl EventsProcessor {
             .get_data_address(0)
             .context("Could not parse pool address in pool created event")?;
 
+        db.ensure_tokens_exist(&self.chain_adapter_client, vec![token_0, token_1])
+            .await
+            .with_context(|| {
+                format!("Could not ensure tokens exist for pool {address} tokens")
+            })?;
+
         db.create_pool(
             &mut self.cache,
             event,

@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::{B256, I256, b256};
 use anyhow::Context;
+use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 use metrom_hypersync_indexer_sdk::traits::{HyperSyncProcessor, ProcessableEvent};
 
@@ -88,6 +89,7 @@ pub struct EventsProcessor {
     tx_context: TxContext,
     nft_position_manager_address: Address,
     tick_spacing_to_fee: HashMap<i32, i32>,
+    chain_adapter_client: Arc<ChainAdapterClient>,
     newly_created_alm_wrappers: Vec<Address>,
 }
 
@@ -97,6 +99,7 @@ impl EventsProcessor {
         db: &Db,
         nft_position_manager_address: Address,
         tick_spacing_to_fee: HashMap<i32, i32>,
+        chain_adapter_client: Arc<ChainAdapterClient>,
     ) -> anyhow::Result<Self> {
         let all_pool_addresses = db.get_all_pool_addresses(chain_id).await.with_context(|| {
             format!("Could not fetch all pool addresses from database in chain with id {chain_id}")
@@ -116,6 +119,7 @@ impl EventsProcessor {
             tx_context: TxContext::default(),
             nft_position_manager_address,
             tick_spacing_to_fee,
+            chain_adapter_client,
             newly_created_alm_wrappers: Vec::new(),
         })
     }

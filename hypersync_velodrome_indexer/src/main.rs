@@ -11,8 +11,9 @@ mod types;
 mod utils;
 mod worker;
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
+use metrom_chain_adapter_client::ChainAdapterClient;
 use tokio::net::TcpListener;
 
 use crate::{
@@ -23,6 +24,8 @@ use crate::{
     pool::WorkerPool,
     types::Config,
 };
+
+const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -50,7 +53,17 @@ async fn main() -> anyhow::Result<()> {
                 .unwrap_or_else(|err| {
                     panic!("Could not build HyperSync client for chain {chain_id}: {err:?}")
                 });
-                (chain_id, (hypersync, chain_config))
+                let chain_adapter_client = Arc::new(
+                    ChainAdapterClient::new(
+                        chain_id,
+                        config.chain_adapter_url.clone(),
+                        CHAIN_ADAPTER_TIMEOUT,
+                    )
+                    .unwrap_or_else(|err| {
+                        panic!("Could not build chain adapter client for chain {chain_id}: {err:?}")
+                    }),
+                );
+                (chain_id, (hypersync, chain_config, chain_adapter_client))
             })
             .collect::<HashMap<_, _>>(),
     );

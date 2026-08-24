@@ -1,8 +1,9 @@
 host: 0.0.0.0
 port: 32000
 db:
-  connection_string: "postgresql://user:password@localhost:55441/hypersync-velodrome-indexer"
+  connection_string: "postgresql://user:password@localhost:55433/hypersync-velodrome-indexer"
   pool_size: 5
+chain_adapter_url: "http://localhost:56605"
 hypersync_api_token: ""
 max_requests_per_minute: 60
 pool_poll_interval_seconds: 5

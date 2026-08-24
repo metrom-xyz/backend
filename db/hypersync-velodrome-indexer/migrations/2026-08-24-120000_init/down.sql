@@ -10,4 +10,5 @@ DROP TABLE tick_versions;
 DROP TABLE ticks;
 DROP TABLE pool_versions;
 DROP TABLE pools;
+DROP TABLE tokens;
 DROP TABLE checkpoints;

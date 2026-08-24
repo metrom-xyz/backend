@@ -6779,6 +6779,7 @@ dependencies = [
  "deadpool-postgres",
  "governor 0.10.4",
  "hypersync-client",
+ "metrom-chain-adapter-client",
  "metrom-commons",
  "metrom-hypersync-indexer-sdk",
  "serde",
