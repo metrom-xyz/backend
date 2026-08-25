@@ -18,6 +18,28 @@ pub struct Token {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+pub struct ConcentratedLiquidityAmmPoolToken {
+    pub address: Address,
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+    pub balance: U256,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ConcentratedLiquidityAmmPool {
+    pub factory: Address,
+    pub token_0: ConcentratedLiquidityAmmPoolToken,
+    pub token_1: ConcentratedLiquidityAmmPoolToken,
+    pub fee: u32,
+    pub tick: i32,
+    pub sqrt_price_x96: U256,
+    pub liquidity: U256,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct WhitelistedTokenRates {
     pub reward_tokens: HashMap<Address, U256>,
     pub fee_tokens: HashMap<Address, U256>,

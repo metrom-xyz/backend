@@ -1,13 +1,17 @@
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
-    resolvers::{addresses::AddressesResolver, blocks::BlocksResolver, tokens::TokensResolver},
+    resolvers::{
+        addresses::AddressesResolver, amm_pools::AmmPoolsResolver, blocks::BlocksResolver,
+        tokens::TokensResolver,
+    },
     tx_manager::TransactionsManager,
     types::contracts::{MetromClient, Multicall3Client},
 };
 
 pub struct Resolvers {
-    pub tokens: TokensResolver,
+    pub amm_pools: AmmPoolsResolver,
+    pub tokens: Arc<TokensResolver>,
     pub blocks: BlocksResolver,
     pub addresses: AddressesResolver,
 }

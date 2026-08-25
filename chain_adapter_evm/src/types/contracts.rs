@@ -59,6 +59,20 @@ sol! {
     }
 
     #[sol(rpc)]
+    contract ConcentratedLiquidityPool {
+        function factory() external view returns (address);
+        function token0() external view returns (address);
+        function token1() external view returns (address);
+        function fee() external view returns (uint24);
+        function liquidity() external view returns (uint128);
+        // Return values are deliberately omitted: implementations disagree on
+        // the tail of the tuple (Uniswap v3 carries an extra `feeProtocol`),
+        // while the selector only depends on the inputs. The two leading words
+        // we care about are decoded by hand.
+        function slot0() external view;
+    }
+
+    #[sol(rpc)]
     contract Erc20Bytes32 {
         function name() public view returns (bytes32);
         function symbol() public view returns (bytes32);

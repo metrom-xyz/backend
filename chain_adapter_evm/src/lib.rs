@@ -24,7 +24,10 @@ use tower_http::{
 use tracing::{Instrument, error_span};
 
 use crate::{
-    resolvers::{addresses::AddressesResolver, blocks::BlocksResolver, tokens::TokensResolver},
+    resolvers::{
+        addresses::AddressesResolver, amm_pools::AmmPoolsResolver, blocks::BlocksResolver,
+        tokens::TokensResolver,
+    },
     tx_manager::TransactionsManager,
     types::{
         config::Config,
@@ -119,18 +122,30 @@ pub async fn start() {
             rpc_provider.clone(),
         ));
 
+        let tokens = Arc::new(TokensResolver::new(
+            chain_id,
+            db.clone(),
+            multicall3.clone(),
+        ));
+
         chain_context.insert(
             chain_id,
             ChainContext {
                 chain_id,
                 resolvers: Resolvers {
+                    amm_pools: AmmPoolsResolver::new(
+                        chain_id,
+                        db.clone(),
+                        tokens.clone(),
+                        multicall3.clone(),
+                    ),
                     blocks: BlocksResolver::new(
                         chain_id,
                         rpc_provider.clone(),
                         chain_config.safe_block_offset,
                         chain_config.rpc.max_batch_call_size,
                     ),
-                    tokens: TokensResolver::new(chain_id, db.clone(), multicall3.clone()),
+                    tokens,
                     addresses: AddressesResolver::new(
                         chain_id,
                         rpc_provider,
@@ -154,6 +169,10 @@ pub async fn start() {
         .route(
             "/blocks/{timestamp}",
             get(routes::blocks::fetch_at_timestamp),
+        )
+        .route(
+            "/amm-pools/concentrated",
+            get(routes::amm_pools::fetch_concentrated),
         )
         .route("/tokens/metadata", get(routes::tokens::fetch_metadata))
         .route(

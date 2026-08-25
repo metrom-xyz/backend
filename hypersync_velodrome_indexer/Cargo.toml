@@ -15,6 +15,7 @@ alloy = { workspace = true, features = [
 anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true
+backoff = { workspace = true, features = ["tokio"] }
 chrono.workspace = true
 deadpool-postgres.workspace = true
 governor.workspace = true

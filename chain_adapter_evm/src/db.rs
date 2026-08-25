@@ -1,3 +1,4 @@
+pub mod concentrated_amm_pools;
 pub mod tokens;
 pub mod transactions;
 
@@ -11,7 +12,10 @@ use metrom_chain_adapter_commons::Token;
 use metrom_commons::db::DbConnectError;
 
 #[cfg(test)]
-use crate::types::transactions::{Transaction, UpdatedTransaction};
+use crate::types::{
+    pools::ConcentratedAmmPoolCore,
+    transactions::{Transaction, UpdatedTransaction},
+};
 
 pub struct Db(#[allow(unused)] deadpool_postgres::Pool);
 
@@ -36,6 +40,20 @@ mockall::mock! {
             pool_size: usize,
             ca_certificate_path: Option<String>
         ) -> Result<Self, DbConnectError>;
+
+        // concentrated AMM pools related
+
+        pub async fn read_concentrated_amm_pools(
+            &self,
+            chain_id: i32,
+            addresses: &HashSet<Address>,
+        ) -> anyhow::Result<HashMap<Address, ConcentratedAmmPoolCore>>;
+
+        pub async fn write_concentrated_amm_pools(
+            &self,
+            chain_id: i32,
+            pools: HashMap<Address, ConcentratedAmmPoolCore>,
+        ) -> anyhow::Result<u64>;
 
         // tokens related
 

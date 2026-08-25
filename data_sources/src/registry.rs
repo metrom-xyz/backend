@@ -42,7 +42,6 @@ use crate::{
             swaps::SwapsSubgraphClient,
             uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
             uniswap_v4::{UniswapV4PriceableSubgraphClient, UniswapV4SubgraphClient},
-            velodrome::{VelodromePriceableSubgraphClient, VelodromeSubgraphClient},
         },
         erc4626::yearn::YearnClient,
         gmx_v1::GmxV1SubgraphClient,
@@ -51,6 +50,9 @@ use crate::{
         odyssey::OdysseySubgraphClient,
     },
     hypersync_indexed_fungible_assets::HypersyncIndexedFungibleAssetsClient,
+    hypersync_indexed_velodrome::{
+        HypersyncIndexedVelodromeClient, priceable::HypersyncIndexedVelodromePriceableClient,
+    },
     safe_api::SafeApiClient,
     sui_indexer::{
         cetus::{CetusPriceableSuiClient, CetusSuiIndexerClient},
@@ -140,7 +142,11 @@ pub enum AugmentedAmm {
     Croc,
     Carbon,
     Nuri,
-    Velodrome,
+    Velodrome {
+        indexer_endpoint: String,
+        chain_adapter_url: String,
+        cl_factory_address: Address,
+    },
     PancakeV3,
     Izumi,
     Curve,
@@ -172,7 +178,7 @@ impl Display for AugmentedAmm {
             Self::Croc => write!(f, "croc"),
             Self::Carbon => write!(f, "carbon"),
             Self::Nuri => write!(f, "nuri"),
-            Self::Velodrome => write!(f, "velodrome"),
+            Self::Velodrome { .. } => write!(f, "velodrome"),
             Self::PancakeV3 => write!(f, "pancake-v3"),
             Self::Izumi => write!(f, "izumi"),
             Self::Curve => write!(f, "curve"),
@@ -451,21 +457,40 @@ impl DataSourcesRegistryBuilder {
                     );
                 }
             }
-            AugmentedAmm::Velodrome => {
-                let url = register_subgraph_url(&mut self.subgraph_heartbeat_urls, source.source)?;
-                dexes.processable.mixed_liquidity.insert(
+            AugmentedAmm::Velodrome {
+                indexer_endpoint,
+                chain_adapter_url,
+                cl_factory_address,
+            } => {
+                let (db_connection_string, db_ca_certificate_path) =
+                    extract_db_config_from_data_source(source.source)?;
+                dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
-                    Box::new(VelodromeSubgraphClient::new(url.clone())?),
+                    Box::new(
+                        HypersyncIndexedVelodromeClient::new(
+                            chain_id,
+                            db_connection_string.clone(),
+                            db_ca_certificate_path.clone(),
+                            indexer_endpoint,
+                        )
+                        .await?,
+                    ),
                 );
                 if let Some(config) = source.priceable {
                     dexes.priceable.insert(
                         dex.clone(),
-                        Box::new(VelodromePriceableSubgraphClient::new(
-                            dex,
-                            url,
-                            config.supports_get_all_pools_with_tvl,
-                            config.fee_unit,
-                        )?),
+                        Box::new(
+                            HypersyncIndexedVelodromePriceableClient::new(
+                                chain_id,
+                                db_connection_string,
+                                db_ca_certificate_path,
+                                chain_adapter_url,
+                                cl_factory_address,
+                                dex,
+                                config.fee_unit,
+                            )
+                            .await?,
+                        ),
                     );
                 }
             }

@@ -53,6 +53,37 @@ pub async fn validate_amm_pool_liquidity_data(
         }
     }
 
+    if let Some(specification) = specification.as_ref()
+        && specification.price_range.is_some()
+    {
+        let supports_price_range = match resolved_pool.amm {
+            Amm::AlgebraIntegral
+            | Amm::UniswapV3
+            | Amm::PancakeV3
+            | Amm::Izumi
+            | Amm::Croc
+            | Amm::Nuri
+            | Amm::Hyperion
+            | Amm::Thala
+            | Amm::UniswapV4
+            | Amm::Orca
+            | Amm::Cetus => true,
+            Amm::Velodrome
+            | Amm::Carbon
+            | Amm::Curve
+            | Amm::BalancerV3
+            | Amm::Lithos
+            | Amm::Stabull => false,
+        };
+
+        if !supports_price_range {
+            anyhow::bail!(
+                "Targeted pool {} does not support price ranges, but a price range was in the specification",
+                resolved_pool.amm
+            );
+        }
+    }
+
     Ok(AmmPoolLiquidityTarget {
         pool: pool_id,
         dex: resolved_pool.dex,

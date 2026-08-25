@@ -3,6 +3,7 @@ mod clients;
 mod covalent;
 mod gql;
 mod hypersync_indexed_fungible_assets;
+mod hypersync_indexed_velodrome;
 pub mod registry;
 mod safe_api;
 mod sui_indexer;

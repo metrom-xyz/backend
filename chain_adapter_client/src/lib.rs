@@ -10,14 +10,15 @@ use chrono::NaiveDateTime;
 use metrom_chain_adapter_commons::UpdateWhitelistedTokenRatesRequestBody;
 use metrom_commons::{
     clients::{RetryableReqwestClient, get_retryable_http_client},
-    types::{BlockNumberAndTimestamp, address::Address},
+    types::{BlockNumberAndTimestamp, address::Address, amm::Amm, amm_pool_id::AmmPoolId},
 };
 use serde::{Serialize, de::DeserializeOwned};
 use thiserror::Error;
 
 // reexport this stuff
 pub use metrom_chain_adapter_commons::{
-    DistributeRewardsBundle, SetMinimumTokenRateBundle, Token, WhitelistedTokenRates,
+    ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolToken, DistributeRewardsBundle,
+    SetMinimumTokenRateBundle, Token, WhitelistedTokenRates,
 };
 
 #[derive(Error, Debug)]
@@ -94,6 +95,21 @@ impl ChainAdapterClient {
         self.get(format!(
             "/tokens/metadata?addresses={}",
             encode_query_vector(addresses)
+        ))
+        .await
+    }
+
+    pub async fn fetch_concentrated_amm_pools(
+        &self,
+        amm: Amm,
+        ids: HashSet<AmmPoolId>,
+    ) -> Result<HashMap<AmmPoolId, ConcentratedLiquidityAmmPool>, ChainAdapterError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        self.get(format!(
+            "/amm-pools/concentrated?amm={amm}&ids={}",
+            encode_query_vector(ids)
         ))
         .await
     }
