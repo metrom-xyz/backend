@@ -13,7 +13,7 @@ pub struct DbConfig {
 #[derive(Deserialize, Clone)]
 pub struct ChainConfig {
     pub start_block: u64,
-    pub factory_address: Address,
+    pub factory_addresses: Vec<Address>,
     pub nft_position_manager_address: Address,
     pub alm_factory_address: Address,
     pub alm_core_address: Address,

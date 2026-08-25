@@ -18,8 +18,7 @@ use crate::{
     db::{Db, PoolState},
     hypersync::RateLimitedHyperSyncClient,
     processor::{
-        EventsProcessor, rebalance::decode_rebalance,
-        strategy_created::decode_strategy_created,
+        EventsProcessor, rebalance::decode_rebalance, strategy_created::decode_strategy_created,
     },
     types::ChainConfig,
 };
@@ -59,7 +58,7 @@ pub struct PoolWorker {
     pool_created_selector: B256,
     strategy_created_selector: B256,
     rebalance_selector: B256,
-    factory_address: Address,
+    factory_addresses: Vec<Address>,
     base_filter_addresses: Vec<Address>,
     start_block: u64,
     blocks_interval: u64,
@@ -91,18 +90,18 @@ impl PoolWorker {
 
         // The static part of the filter: the pool itself; the NFPM (shared
         // contract carrying IncreaseLiquidity/Transfer matched per-tx against
-        // pool Mints); the CL factory (this pool's PoolCreated bootstrap); the
+        // pool Mints); every CL factory (this pool's PoolCreated bootstrap); the
         // ALM factory (StrategyCreated); and the ALM core singleton (Rebalance).
         // This pool's LP-wrappers are added per-loop from the alm_strategies
         // table, so wrappers discovered mid-run are picked up on the next batch —
         // no static wrapper list needed.
-        let base_filter_addresses = vec![
+        let mut base_filter_addresses = vec![
             state.pool_address,
             cfg.nft_position_manager_address,
-            cfg.factory_address,
             cfg.alm_factory_address,
             cfg.alm_core_address,
         ];
+        base_filter_addresses.extend(cfg.factory_addresses.iter().copied());
 
         Ok(Self {
             chain_id,
@@ -117,7 +116,7 @@ impl PoolWorker {
             pool_created_selector,
             strategy_created_selector,
             rebalance_selector,
-            factory_address: cfg.factory_address,
+            factory_addresses: cfg.factory_addresses.clone(),
             base_filter_addresses,
             start_block: cfg.start_block,
             blocks_interval: cfg.blocks_interval,
@@ -295,7 +294,11 @@ impl PoolWorker {
                 }
             }
 
-            let new_checkpoint = if next_block > 0 { (next_block - 1) as i64 } else { 0 };
+            let new_checkpoint = if next_block > 0 {
+                (next_block - 1) as i64
+            } else {
+                0
+            };
             batch.set_pool_checkpoint(pool, new_checkpoint).await?;
             batch.commit().await?;
             self.state.last_indexed_block = new_checkpoint;
@@ -319,7 +322,7 @@ impl PoolWorker {
     }
 
     async fn seek_to_pool_creation(&mut self) -> anyhow::Result<()> {
-        let factory = vec![self.factory_address];
+        let factories = self.factory_addresses.clone();
         let mut from = self.start_block;
         let mut creation_block: Option<u64> = None;
         let mut archive_tip = 0u64;
@@ -329,7 +332,7 @@ impl PoolWorker {
                 .from_block(from)
                 .where_logs(
                     LogFilter::all()
-                        .and_address(&factory)
+                        .and_address(&factories)
                         .unwrap()
                         .and_topic0([self.pool_created_topic0.clone()])
                         .unwrap(),
@@ -349,8 +352,8 @@ impl PoolWorker {
 
             let response = self.hypersync.get_events(query).await.with_context(|| {
                 format!(
-                    "Could not scan factory {} for pool {} creation on chain {} from block {from}",
-                    self.factory_address, self.state.pool_address, self.chain_id
+                    "Could not scan factories {:?} for pool {} creation on chain {} from block {from}",
+                    self.factory_addresses, self.state.pool_address, self.chain_id
                 )
             })?;
 

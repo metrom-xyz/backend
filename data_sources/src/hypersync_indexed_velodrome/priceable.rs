@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use alloy::primitives::U256;
 use anyhow::Context;
@@ -28,7 +28,7 @@ pub struct HypersyncIndexedVelodromePriceableClient {
     chain_id: i32,
     pool: Pool,
     chain_adapter: ChainAdapterClient,
-    cl_factory_address: Address,
+    cl_factory_addresses: HashSet<Address>,
     dex: String,
     fee_unit: Option<u32>,
 }
@@ -39,7 +39,7 @@ impl HypersyncIndexedVelodromePriceableClient {
         connection_string: String,
         ca_certificate_path: Option<String>,
         chain_adapter_url: String,
-        cl_factory_address: Address,
+        cl_factory_addresses: HashSet<Address>,
         dex: String,
         fee_unit: Option<u32>,
     ) -> anyhow::Result<Self> {
@@ -51,7 +51,7 @@ impl HypersyncIndexedVelodromePriceableClient {
                 chain_adapter_url,
                 CHAIN_ADAPTER_TIMEOUT,
             )?,
-            cl_factory_address,
+            cl_factory_addresses,
             dex,
             fee_unit,
         })
@@ -95,7 +95,10 @@ impl PriceableAmmDataSource for HypersyncIndexedVelodromePriceableClient {
 
         let mut resolved = HashMap::with_capacity(pools.len());
         for (id, pool) in pools {
-            if pool.factory != self.cl_factory_address {
+            // Velodrome runs more than one CL factory per chain, one per pool
+            // implementation generation; anything from another DEX is not ours
+            // to price.
+            if !self.cl_factory_addresses.contains(&pool.factory) {
                 continue;
             }
 

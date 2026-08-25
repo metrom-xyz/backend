@@ -145,7 +145,7 @@ pub enum AugmentedAmm {
     Velodrome {
         indexer_endpoint: String,
         chain_adapter_url: String,
-        cl_factory_address: Address,
+        cl_factory_addresses: Vec<Address>,
     },
     PancakeV3,
     Izumi,
@@ -460,7 +460,7 @@ impl DataSourcesRegistryBuilder {
             AugmentedAmm::Velodrome {
                 indexer_endpoint,
                 chain_adapter_url,
-                cl_factory_address,
+                cl_factory_addresses,
             } => {
                 let (db_connection_string, db_ca_certificate_path) =
                     extract_db_config_from_data_source(source.source)?;
@@ -485,7 +485,7 @@ impl DataSourcesRegistryBuilder {
                                 db_connection_string,
                                 db_ca_certificate_path,
                                 chain_adapter_url,
-                                cl_factory_address,
+                                cl_factory_addresses.into_iter().collect(),
                                 dex,
                                 config.fee_unit,
                             )
