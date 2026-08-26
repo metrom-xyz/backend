@@ -3,7 +3,6 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::Address as B160Address;
 use axum::{
     Json,
     extract::{Path, Query, State},
