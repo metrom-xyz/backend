@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
+    time::Duration,
 };
 
 use alloy::{
@@ -11,6 +12,7 @@ use anyhow::Context;
 use metrom_chain_adapter_commons::{
     ConcentratedLiquidityAmmPool, ConcentratedLiquidityAmmPoolToken,
 };
+use moka::future::Cache;
 
 use crate::{
     resolvers::tokens::TokensResolver,
@@ -35,6 +37,7 @@ pub struct AmmPoolsResolver {
     db: Arc<Db>,
     tokens: Arc<TokensResolver>,
     multicall3: Arc<Multicall3Client>,
+    cache: Cache<Address, ConcentratedLiquidityAmmPool>,
 }
 
 struct PoolState {
@@ -57,21 +60,39 @@ impl AmmPoolsResolver {
         db: Arc<Db>,
         tokens: Arc<TokensResolver>,
         multicall3: Arc<Multicall3Client>,
+        cache_ttl: Duration,
     ) -> Self {
         Self {
             chain_id,
             db,
             tokens,
             multicall3,
+            cache: Cache::builder().time_to_live(cache_ttl).build(),
         }
     }
 
     pub async fn resolve_concentrated(
         &self,
-        addresses: HashSet<Address>,
+        addresses_to_resolve: HashSet<Address>,
     ) -> anyhow::Result<HashMap<Address, ConcentratedLiquidityAmmPool>> {
-        if addresses.is_empty() {
+        if addresses_to_resolve.is_empty() {
             return Ok(HashMap::new());
+        }
+
+        let mut resolved = HashMap::with_capacity(addresses_to_resolve.len());
+        let mut addresses = HashSet::with_capacity(addresses_to_resolve.len());
+        for address in addresses_to_resolve {
+            match self.cache.get(&address).await {
+                Some(pool) => {
+                    resolved.insert(address, pool);
+                }
+                None => {
+                    addresses.insert(address);
+                }
+            }
+        }
+        if addresses.is_empty() {
+            return Ok(resolved);
         }
 
         let cached_cores = self
@@ -231,7 +252,7 @@ impl AmmPoolsResolver {
         }
 
         if pools.is_empty() {
-            return Ok(HashMap::new());
+            return Ok(resolved);
         }
 
         let token_addresses: HashSet<Address> = pools
@@ -259,7 +280,6 @@ impl AmmPoolsResolver {
             );
         }
 
-        let mut resolved = HashMap::with_capacity(pools.len());
         for pool in pools {
             let (token_0_balance, token_1_balance) = match pool
                 .balances
@@ -288,30 +308,30 @@ impl AmmPoolsResolver {
                 continue;
             };
 
-            resolved.insert(
-                pool.address,
-                ConcentratedLiquidityAmmPool {
-                    factory: pool.core.factory.into(),
-                    token_0: ConcentratedLiquidityAmmPoolToken {
-                        address: pool.core.token_0.into(),
-                        decimals: token_0.decimals,
-                        symbol: token_0.symbol.clone(),
-                        name: token_0.name.clone(),
-                        balance: token_0_balance,
-                    },
-                    token_1: ConcentratedLiquidityAmmPoolToken {
-                        address: pool.core.token_1.into(),
-                        decimals: token_1.decimals,
-                        symbol: token_1.symbol.clone(),
-                        name: token_1.name.clone(),
-                        balance: token_1_balance,
-                    },
-                    fee: pool.state.fee,
-                    tick: pool.state.tick,
-                    sqrt_price_x96: pool.state.sqrt_price_x96,
-                    liquidity: pool.state.liquidity,
+            let resolved_pool = ConcentratedLiquidityAmmPool {
+                factory: pool.core.factory.into(),
+                token_0: ConcentratedLiquidityAmmPoolToken {
+                    address: pool.core.token_0.into(),
+                    decimals: token_0.decimals,
+                    symbol: token_0.symbol.clone(),
+                    name: token_0.name.clone(),
+                    balance: token_0_balance,
                 },
-            );
+                token_1: ConcentratedLiquidityAmmPoolToken {
+                    address: pool.core.token_1.into(),
+                    decimals: token_1.decimals,
+                    symbol: token_1.symbol.clone(),
+                    name: token_1.name.clone(),
+                    balance: token_1_balance,
+                },
+                fee: pool.state.fee,
+                tick: pool.state.tick,
+                sqrt_price_x96: pool.state.sqrt_price_x96,
+                liquidity: pool.state.liquidity,
+            };
+
+            self.cache.insert(pool.address, resolved_pool.clone()).await;
+            resolved.insert(pool.address, resolved_pool);
         }
 
         Ok(resolved)

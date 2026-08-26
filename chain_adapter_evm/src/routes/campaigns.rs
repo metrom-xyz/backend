@@ -24,14 +24,11 @@ pub async fn distribute_rewards(
             cause: None,
         })?;
 
-    let tx_manager = chain_context
-        .tx_manager
-        .as_ref()
-        .ok_or_else(|| ApiError {
-            status: StatusCode::FORBIDDEN,
-            message: format!("Chain with id {chain_id} is configured as read-only"),
-            cause: None,
-        })?;
+    let tx_manager = chain_context.tx_manager.as_ref().ok_or_else(|| ApiError {
+        status: StatusCode::FORBIDDEN,
+        message: format!("Chain with id {chain_id} is configured as read-only"),
+        cause: None,
+    })?;
 
     tx_manager
         .update_campaigns(body)

@@ -290,20 +290,19 @@ pub async fn fetch_circulating_supplies(
             continue 'tokens;
         }
 
-        let mut circulating = match totalSupplyCall::abi_decode_returns_validate(
-            &total_supply_response.returnData,
-        ) {
-            Ok(value) => value,
-            Err(err) => {
-                tracing::warn!(
-                    "Could not ABI-decode totalSupply for token {token}, skipping: {err:?}"
-                );
-                for _ in BURN_ADDRESSES.iter() {
-                    iter.next();
+        let mut circulating =
+            match totalSupplyCall::abi_decode_returns_validate(&total_supply_response.returnData) {
+                Ok(value) => value,
+                Err(err) => {
+                    tracing::warn!(
+                        "Could not ABI-decode totalSupply for token {token}, skipping: {err:?}"
+                    );
+                    for _ in BURN_ADDRESSES.iter() {
+                        iter.next();
+                    }
+                    continue 'tokens;
                 }
-                continue 'tokens;
-            }
-        };
+            };
 
         let mut all_burns_ok = true;
         for burn in BURN_ADDRESSES.iter() {
@@ -318,23 +317,22 @@ pub async fn fetch_circulating_supplies(
                 }
             };
             if !response.success {
-                tracing::warn!(
-                    "balanceOf({burn}) reverted for token {token}, skipping token"
-                );
+                tracing::warn!("balanceOf({burn}) reverted for token {token}, skipping token");
                 all_burns_ok = false;
                 continue;
             }
-            let burn_balance =
-                match balanceOfCall::abi_decode_returns_validate(&response.returnData) {
-                    Ok(value) => value,
-                    Err(err) => {
-                        tracing::warn!(
-                            "Could not ABI-decode balanceOf({burn}) for token {token}, skipping token: {err:?}"
-                        );
-                        all_burns_ok = false;
-                        continue;
-                    }
-                };
+            let burn_balance = match balanceOfCall::abi_decode_returns_validate(
+                &response.returnData,
+            ) {
+                Ok(value) => value,
+                Err(err) => {
+                    tracing::warn!(
+                        "Could not ABI-decode balanceOf({burn}) for token {token}, skipping token: {err:?}"
+                    );
+                    all_burns_ok = false;
+                    continue;
+                }
+            };
             circulating = circulating.saturating_sub(burn_balance);
         }
 
@@ -360,14 +358,11 @@ pub async fn update_whitelisted_token_rates(
             cause: None,
         })?;
 
-    let tx_manager = chain_context
-        .tx_manager
-        .as_ref()
-        .ok_or_else(|| ApiError {
-            status: StatusCode::FORBIDDEN,
-            message: format!("Chain with id {chain_id} is configured as read-only"),
-            cause: None,
-        })?;
+    let tx_manager = chain_context.tx_manager.as_ref().ok_or_else(|| ApiError {
+        status: StatusCode::FORBIDDEN,
+        message: format!("Chain with id {chain_id} is configured as read-only"),
+        cause: None,
+    })?;
 
     tx_manager
         .update_token_rates(body.reward_tokens, body.fee_tokens)

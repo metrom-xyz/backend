@@ -45,9 +45,15 @@ pub struct ChainConfig {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct CachingConfig {
+    pub concentrated_amm_pools_cache_ttl_seconds: u64,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Config {
     pub host: IpAddr,
     pub port: u16,
     pub db: DbConfig,
+    pub caching: CachingConfig,
     pub chains: HashMap<i32, ChainConfig>,
 }

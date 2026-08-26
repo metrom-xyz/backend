@@ -178,12 +178,11 @@ impl TransactionsManager {
                     transaction_request.max_fee_per_gas,
                     transaction_request.max_priority_fee_per_gas,
                 ) {
-                    let bumped_max_fee_per_gas =
-                        (previous_max_fee_per_gas * 11250 / 10000).max(previous_max_fee_per_gas + 1);
-                    let bumped_max_priority_fee_per_gas = (previous_max_priority_fee_per_gas
-                        * 11250
-                        / 10000)
-                        .max(previous_max_priority_fee_per_gas + 1);
+                    let bumped_max_fee_per_gas = (previous_max_fee_per_gas * 11250 / 10000)
+                        .max(previous_max_fee_per_gas + 1);
+                    let bumped_max_priority_fee_per_gas =
+                        (previous_max_priority_fee_per_gas * 11250 / 10000)
+                            .max(previous_max_priority_fee_per_gas + 1);
                     transaction_request.set_max_fee_per_gas(bumped_max_fee_per_gas);
                     transaction_request
                         .set_max_priority_fee_per_gas(bumped_max_priority_fee_per_gas);

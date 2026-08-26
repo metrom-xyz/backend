@@ -26,11 +26,7 @@ pub struct AddressesResolver {
 }
 
 impl AddressesResolver {
-    pub fn new(
-        chain_id: i32,
-        rpc_provider: Arc<RpcProvider>,
-        max_batch_call_size: u64,
-    ) -> Self {
+    pub fn new(chain_id: i32, rpc_provider: Arc<RpcProvider>, max_batch_call_size: u64) -> Self {
         Self {
             chain_id,
             rpc_provider,

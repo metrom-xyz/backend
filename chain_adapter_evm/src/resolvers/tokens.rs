@@ -98,7 +98,6 @@ impl TokensResolver {
 
         let mut to_cache = HashMap::new();
         for (address, result) in unresolved_addresses.into_iter().zip(results.chunks(5)) {
-
             let decimals_result = &result[0];
             let symbol_result = &result[1];
             let symbol_bytes32_result = &result[2];

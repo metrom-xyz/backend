@@ -134,7 +134,7 @@ impl BlocksResolver {
     async fn fetch_latest_safe_block_and_calculate_average_block_time_millis(
         &self,
     ) -> anyhow::Result<(Block, u64)> {
-let latest_fetched_raw_block = self
+        let latest_fetched_raw_block = self
             .rpc_provider
             .get_block(BlockId::latest())
             .await
@@ -144,7 +144,7 @@ let latest_fetched_raw_block = self
         let previous_block_number =
             latest_fetched_raw_block.header.number - AVERAGE_BLOCK_TIME_MILLIS_RANGE;
 
-let previous_block = self
+        let previous_block = self
             .rpc_provider
             .get_block_by_number(BlockNumberOrTag::Number(previous_block_number))
             .await
@@ -163,7 +163,7 @@ let previous_block = self
     }
 
     async fn fetch_latest_safe_raw_block(&self) -> anyhow::Result<Block> {
-let latest_block = self
+        let latest_block = self
             .rpc_provider
             .get_block(BlockId::latest())
             .await
@@ -177,7 +177,7 @@ let latest_block = self
 
         let latest_safe_block_number = latest_block.header.number - self.safe_block_offset;
 
-self.rpc_provider
+        self.rpc_provider
             .get_block_by_number(BlockNumberOrTag::Number(latest_safe_block_number))
             .await
             .with_context(|| {
@@ -213,7 +213,7 @@ self.rpc_provider
             );
         }
 
-batch
+        batch
             .send()
             .await
             .context("Could not fetch latest blocks from RPC to compute block production rate")?;

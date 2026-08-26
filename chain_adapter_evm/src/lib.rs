@@ -45,6 +45,9 @@ pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
     let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
+    let concentrated_amm_pools_cache_ttl =
+        Duration::from_secs(config.caching.concentrated_amm_pools_cache_ttl_seconds);
+
     let db = Arc::new(
         Db::connect(
             config.db.connection_string,
@@ -138,6 +141,7 @@ pub async fn start() {
                         db.clone(),
                         tokens.clone(),
                         multicall3.clone(),
+                        concentrated_amm_pools_cache_ttl,
                     ),
                     blocks: BlocksResolver::new(
                         chain_id,
