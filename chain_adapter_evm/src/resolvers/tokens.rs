@@ -49,12 +49,12 @@ impl TokensResolver {
         let (unresolved_addresses, calls) =
             addresses
                 .into_iter()
-                .fold((HashSet::new(), vec![]), |mut acc, address| {
+                .fold((Vec::new(), vec![]), |mut acc, address| {
                     if resolved.contains_key(&address) {
                         return acc;
                     }
 
-                    acc.0.insert(address);
+                    acc.0.push(address);
 
                     acc.1.push(Call3 {
                         target: address,
@@ -96,10 +96,8 @@ impl TokensResolver {
             .await
             .context("An error occurred while multicalling")?;
 
-        let mut unresolved_addresses = unresolved_addresses.into_iter();
         let mut to_cache = HashMap::new();
-        for result in results.chunks(5) {
-            let address = unresolved_addresses.next().context("No address")?;
+        for (address, result) in unresolved_addresses.into_iter().zip(results.chunks(5)) {
 
             let decimals_result = &result[0];
             let symbol_result = &result[1];
