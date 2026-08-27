@@ -32,16 +32,14 @@ pub async fn resolve(
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, addresses) in chains {
-            let chain_resolvers = &call_context
-                .by_chain_type_and_id(chain_type, chain_id)
-                .map_err(|cause| ApiError {
-                    status: StatusCode::BAD_REQUEST,
-                    message: format!(
-                        "Unsupported chain with type {chain_type} and id {chain_id}"
-                    ),
-                    cause: Some(cause),
-                })?
-                .resolvers;
+            let Ok(chain_resolvers_ctx) = call_context.by_chain_type_and_id(chain_type, chain_id)
+            else {
+                tracing::warn!(
+                    "Unsupported chain with type {chain_type} and id {chain_id} requested, skipping it"
+                );
+                continue;
+            };
+            let chain_resolvers = &chain_resolvers_ctx.resolvers;
 
             futures.push(
                 chain_resolvers
@@ -99,16 +97,14 @@ pub async fn get_liquidities_by_addresses(
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, addresses_by_pool_id) in chains {
-            let chain_resolvers = &call_context
-                .by_chain_type_and_id(chain_type, chain_id)
-                .map_err(|cause| ApiError {
-                    status: StatusCode::BAD_REQUEST,
-                    message: format!(
-                        "Unsupported chain with type {chain_type} and id {chain_id}"
-                    ),
-                    cause: Some(cause),
-                })?
-                .resolvers;
+            let Ok(chain_resolvers_ctx) = call_context.by_chain_type_and_id(chain_type, chain_id)
+            else {
+                tracing::warn!(
+                    "Unsupported chain with type {chain_type} and id {chain_id} requested, skipping it"
+                );
+                continue;
+            };
+            let chain_resolvers = &chain_resolvers_ctx.resolvers;
 
             let addresses_by_pool_id: HashMap<AmmPoolId, HashSet<Address>> = addresses_by_pool_id
                 .into_iter()
@@ -152,16 +148,14 @@ pub async fn get_active_tick_and_liquidities_in_ranges(
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, ranges) in chains {
-            let chain_resolvers = &call_context
-                .by_chain_type_and_id(chain_type, chain_id)
-                .map_err(|cause| ApiError {
-                    status: StatusCode::BAD_REQUEST,
-                    message: format!(
-                        "Unsupported chain with type {chain_type} and id {chain_id}"
-                    ),
-                    cause: Some(cause),
-                })?
-                .resolvers;
+            let Ok(chain_resolvers_ctx) = call_context.by_chain_type_and_id(chain_type, chain_id)
+            else {
+                tracing::warn!(
+                    "Unsupported chain with type {chain_type} and id {chain_id} requested, skipping it"
+                );
+                continue;
+            };
+            let chain_resolvers = &chain_resolvers_ctx.resolvers;
 
             let ranges_by_pool_id: HashMap<AmmPoolId, HashSet<TickRange>> = ranges
                 .into_iter()
@@ -226,16 +220,14 @@ pub async fn get_active_ticks(
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, pools) in chains {
-            let chain_resolvers = &call_context
-                .by_chain_type_and_id(chain_type, chain_id)
-                .map_err(|cause| ApiError {
-                    status: StatusCode::BAD_REQUEST,
-                    message: format!(
-                        "Unsupported chain with type {chain_type} and id {chain_id}"
-                    ),
-                    cause: Some(cause),
-                })?
-                .resolvers;
+            let Ok(chain_resolvers_ctx) = call_context.by_chain_type_and_id(chain_type, chain_id)
+            else {
+                tracing::warn!(
+                    "Unsupported chain with type {chain_type} and id {chain_id} requested, skipping it"
+                );
+                continue;
+            };
+            let chain_resolvers = &chain_resolvers_ctx.resolvers;
 
             futures.push(
                 chain_resolvers
@@ -275,16 +267,14 @@ pub async fn get_ticks_in_ranges(
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, ranges) in chains {
-            let chain_resolvers = &call_context
-                .by_chain_type_and_id(chain_type, chain_id)
-                .map_err(|cause| ApiError {
-                    status: StatusCode::BAD_REQUEST,
-                    message: format!(
-                        "Unsupported chain with type {chain_type} and id {chain_id}"
-                    ),
-                    cause: Some(cause),
-                })?
-                .resolvers;
+            let Ok(chain_resolvers_ctx) = call_context.by_chain_type_and_id(chain_type, chain_id)
+            else {
+                tracing::warn!(
+                    "Unsupported chain with type {chain_type} and id {chain_id} requested, skipping it"
+                );
+                continue;
+            };
+            let chain_resolvers = &chain_resolvers_ctx.resolvers;
 
             let ranges_by_pool_id: HashMap<AmmPoolId, HashSet<TickRange>> = ranges
                 .into_iter()

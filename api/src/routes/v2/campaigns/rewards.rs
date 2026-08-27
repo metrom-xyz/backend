@@ -138,7 +138,10 @@ pub async fn get_reward_campaigns(
                 continue;
             }
             for chain_id in chains.keys() {
-                if chain_ids.as_ref().is_some_and(|ids| !ids.contains(chain_id)) {
+                if chain_ids
+                    .as_ref()
+                    .is_some_and(|ids| !ids.contains(chain_id))
+                {
                     continue;
                 }
                 let context_chain_type = *context_chain_type;

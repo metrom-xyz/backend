@@ -614,7 +614,7 @@ pub async fn process_campaigns(
         let chain_type = campaign.chain_type;
         let chain_id = campaign.chain_id;
 
-        let (distributables, snapshotted_at) = process_distributables(
+        let (distributables, snapshotted_at) = match process_distributables(
             &tokens,
             &token_details,
             chain_type,
@@ -622,7 +622,35 @@ pub async fn process_campaigns(
             campaign.updated_at,
             campaign.snapshotted_at,
             campaign.distributables.as_ref(),
-        )?;
+        ) {
+            Ok(processed) => processed,
+            Err(err) => {
+                tracing::warn!(
+                    "Could not process distributables of campaign {} on chain with type {chain_type} and id {chain_id}, omitting it from the response: {err:?}",
+                    campaign.id
+                );
+                continue;
+            }
+        };
+
+        let target = match process_target(
+            chain_type,
+            chain_id,
+            campaign.target,
+            &tokens,
+            &token_details,
+            &amm_pools,
+            &erc4626_vaults,
+        ) {
+            Ok(target) => target,
+            Err(err) => {
+                tracing::warn!(
+                    "Could not process target of campaign {} on chain with type {chain_type} and id {chain_id}, omitting it from the response: {err:?}",
+                    campaign.id
+                );
+                continue;
+            }
+        };
 
         processed_campaigns.push(ProcessedCampaign {
             chain_type,
@@ -632,15 +660,7 @@ pub async fn process_campaigns(
             to: campaign.to.and_utc(),
             created_at: campaign.created_at.and_utc(),
             snapshotted_at: snapshotted_at.map(|time| time.and_utc()),
-            target: process_target(
-                chain_type,
-                chain_id,
-                campaign.target,
-                &tokens,
-                &token_details,
-                &amm_pools,
-                &erc4626_vaults,
-            )?,
+            target,
             specification: campaign.specification,
             opportunities_amount: campaign.opportunities_amount,
             has_kpi: campaign.has_kpi,

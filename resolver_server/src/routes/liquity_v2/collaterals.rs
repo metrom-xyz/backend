@@ -13,29 +13,24 @@ use metrom_commons::{
     types::{ByChainTypeAndId, address::Address},
 };
 use metrom_resolver_commons::LiquityV2Collateral;
-use reqwest_middleware::reqwest::StatusCode;
 
 use crate::types::CallContext;
 
 pub async fn resolve(
     State(call_context): State<Arc<CallContext>>,
     Json(body): Json<ByChainTypeAndId<HashMap<String, Vec<Address>>>>,
-) -> Result<
-    Json<ByChainTypeAndId<HashMap<String, HashMap<Address, LiquityV2Collateral>>>>,
-    ApiError,
-> {
+) -> Result<Json<ByChainTypeAndId<HashMap<String, HashMap<Address, LiquityV2Collateral>>>>, ApiError>
+{
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, brands_and_collaterals) in chains {
-            let chain_call_context = call_context
-                .by_chain_type_and_id(chain_type, chain_id)
-                .map_err(|cause| ApiError {
-                    status: StatusCode::BAD_REQUEST,
-                    message: format!(
-                        "Unsupported chain with type {chain_type} and id {chain_id}"
-                    ),
-                    cause: Some(cause),
-                })?;
+            let Ok(chain_call_context) = call_context.by_chain_type_and_id(chain_type, chain_id)
+            else {
+                tracing::warn!(
+                    "Unsupported chain with type {chain_type} and id {chain_id} requested, skipping it"
+                );
+                continue;
+            };
             let chain_resolvers = &chain_call_context.resolvers;
 
             futures.push(

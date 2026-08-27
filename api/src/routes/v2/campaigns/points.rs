@@ -6,8 +6,7 @@ use axum::{
 };
 use chrono::Utc;
 use metrom_commons::{
-    constants::MAX_APR, http::ApiError, types::chain_type::ChainType,
-    utils::decode_vector_query,
+    constants::MAX_APR, http::ApiError, types::chain_type::ChainType, utils::decode_vector_query,
 };
 use reqwest_middleware::reqwest::StatusCode;
 use serde::Deserialize;

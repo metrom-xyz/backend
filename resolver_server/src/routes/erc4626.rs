@@ -27,14 +27,14 @@ pub async fn resolve(
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
         for (chain_id, brands_and_addresses) in chains {
-            let chain_resolvers = &call_context
-                .by_chain_type_and_id(chain_type, chain_id)
-                .map_err(|cause| ApiError {
-                    status: StatusCode::BAD_REQUEST,
-                    message: format!("Unsupported chain with type {chain_type} and id {chain_id}"),
-                    cause: Some(cause),
-                })?
-                .resolvers;
+            let Ok(chain_resolvers_ctx) = call_context.by_chain_type_and_id(chain_type, chain_id)
+            else {
+                tracing::warn!(
+                    "Unsupported chain with type {chain_type} and id {chain_id} requested, skipping it"
+                );
+                continue;
+            };
+            let chain_resolvers = &chain_resolvers_ctx.resolvers;
 
             futures.push(
                 chain_resolvers
