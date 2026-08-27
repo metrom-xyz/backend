@@ -131,6 +131,26 @@ pub async fn get_point_campaigns(
         None
     };
 
+    let configured_chain_ids: Vec<i32> = call_context
+        .chain_context
+        .iter()
+        .filter(|(chain_type, _)| {
+            chain_types
+                .as_ref()
+                .is_none_or(|chain_types| chain_types.contains(chain_type))
+        })
+        .flat_map(|(_, chains)| chains.keys().copied())
+        .collect();
+    let chain_ids = match chain_ids.clone() {
+        Some(requested) => Some(
+            requested
+                .into_iter()
+                .filter(|chain_id| configured_chain_ids.contains(chain_id))
+                .collect(),
+        ),
+        None => Some(configured_chain_ids),
+    };
+
     let campaigns = call_context
         .db
         .get_point_campaigns(
@@ -141,7 +161,7 @@ pub async fn get_point_campaigns(
             CampaignFilters {
                 ids: None,
                 chain_types: chain_types.clone(),
-                chain_ids: chain_ids.clone(),
+                chain_ids,
                 protocols: protocols.clone(),
                 statuses: statuses.clone(),
                 tvl_range,
