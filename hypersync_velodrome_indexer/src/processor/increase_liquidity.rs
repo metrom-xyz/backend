@@ -52,9 +52,14 @@ impl EventsProcessor {
             return Ok(());
         };
 
-        let owner = self.tx_context.nft_mints.remove(&token_id);
+        let nft_position_manager = event.address;
+        let owner = self
+            .tx_context
+            .nft_mints
+            .remove(&(nft_position_manager, token_id));
 
         self.tx_context.minted_positions.push(MintedPosition {
+            nft_position_manager,
             token_id,
             lower_tick: underlying_position_metadata.lower_tick,
             upper_tick: underlying_position_metadata.upper_tick,
@@ -69,7 +74,7 @@ impl EventsProcessor {
                 token_id,
                 underlying_position_metadata.lower_tick,
                 underlying_position_metadata.upper_tick,
-                false,
+                Some(nft_position_manager),
             )
             .await
             .with_context(|| format!("Could not get or create NFT position with id {token_id}"))?;

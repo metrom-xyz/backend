@@ -88,19 +88,19 @@ impl PoolWorker {
         let strategy_created_selector = topic0_of(EVENT_SIGNATURES[9]);
         let rebalance_selector = topic0_of(EVENT_SIGNATURES[10]);
 
-        // The static part of the filter: the pool itself; the NFPM (shared
-        // contract carrying IncreaseLiquidity/Transfer matched per-tx against
-        // pool Mints); every CL factory (this pool's PoolCreated bootstrap); the
-        // ALM factory (StrategyCreated); and the ALM core singleton (Rebalance).
-        // This pool's LP-wrappers are added per-loop from the alm_strategies
-        // table, so wrappers discovered mid-run are picked up on the next batch —
-        // no static wrapper list needed.
+        // The static part of the filter: the pool itself; every NFPM (shared
+        // contracts carrying IncreaseLiquidity/Transfer matched per-tx against
+        // pool Mints, one per CL factory deployment); every CL factory (this
+        // pool's PoolCreated bootstrap); the ALM factory (StrategyCreated); and
+        // the ALM core singleton (Rebalance). This pool's LP-wrappers are added
+        // per-loop from the alm_strategies table, so wrappers discovered mid-run
+        // are picked up on the next batch — no static wrapper list needed.
         let mut base_filter_addresses = vec![
             state.pool_address,
-            cfg.nft_position_manager_address,
             cfg.alm_factory_address,
             cfg.alm_core_address,
         ];
+        base_filter_addresses.extend(cfg.nft_position_manager_addresses.iter().copied());
         base_filter_addresses.extend(cfg.factory_addresses.iter().copied());
 
         Ok(Self {

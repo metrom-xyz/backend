@@ -25,11 +25,13 @@ impl EventsProcessor {
             .into();
 
         if from == Address::ZERO_B160 {
-            self.tx_context.nft_mints.insert(token_id, to);
+            self.tx_context
+                .nft_mints
+                .insert((event.address, token_id), to);
         } else {
             // JIT: unknown position → inactive pool, skip the owner update.
             let Some(position) = db
-                .get_nft_position(&mut self.cache, token_id)
+                .get_nft_position(&mut self.cache, event.address, token_id)
                 .await
                 .with_context(|| format!("Could not fetch NFT position with id {token_id}"))?
             else {

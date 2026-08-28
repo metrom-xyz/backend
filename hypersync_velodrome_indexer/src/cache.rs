@@ -15,7 +15,7 @@ pub struct Cache {
     all_pool_addresses: HashSet<Address>,
     alm_wrapper_addresses: HashSet<Address>,
     pools: HashMap<Address, Pool>,
-    positions: HashMap<B256, Position>,
+    positions: HashMap<(Address, B256), Position>,
     ticks: HashMap<(Address, i32), Tick>,
     alm_strategies: HashMap<Address, AlmStrategy>,
     alm_strategy_positions: HashMap<(Address, Address), AlmStrategyPosition>,
@@ -120,17 +120,17 @@ impl Cache {
 
     // positions
 
-    pub fn contains_position(&self, id: B256) -> bool {
-        self.positions.contains_key(&id)
+    pub fn contains_position(&self, key: (Address, B256)) -> bool {
+        self.positions.contains_key(&key)
     }
 
     pub fn insert_position(&mut self, position: Position) {
-        self.positions.insert(position.id(), position);
+        self.positions.insert(position.cache_key(), position);
         self.entities_stored += 1;
     }
 
-    pub fn get_position_mut(&mut self, id: B256) -> Option<&mut Position> {
-        let position = self.positions.get_mut(&id);
+    pub fn get_position_mut(&mut self, key: (Address, B256)) -> Option<&mut Position> {
+        let position = self.positions.get_mut(&key);
 
         if position.is_some() {
             self.hits += 1;

@@ -48,8 +48,24 @@ impl EventsProcessor {
         let (pool, before_id, after_id) =
             decode_rebalance(event).context("Could not decode Rebalance event")?;
 
+        let nft_position_manager = db
+            .get_position_nft_position_manager(pool, before_id)
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not resolve the NFT position manager of ALM rebalance before-position {before_id}"
+                )
+            })?;
+
+        let Some(nft_position_manager) = nft_position_manager else {
+            tracing::warn!(
+                "ALM rebalance on pool {pool} could not inherit strategy link: before-position {before_id} is missing, leaving after-position {after_id} unlinked"
+            );
+            return Ok(());
+        };
+
         let inherited = db
-            .get_nft_position(&mut self.cache, before_id)
+            .get_nft_position(&mut self.cache, nft_position_manager, before_id)
             .await
             .with_context(|| {
                 format!("Could not fetch ALM rebalance before-position with id {before_id}")
@@ -58,16 +74,21 @@ impl EventsProcessor {
 
         let Some(wrapper) = inherited else {
             tracing::warn!(
-                "ALM rebalance on pool {pool} could not inherit strategy link: before-position {before_id} is missing or unlinked, leaving after-position {after_id} unlinked"
+                "ALM rebalance on pool {pool} could not inherit strategy link: before-position {before_id} is unlinked, leaving after-position {after_id} unlinked"
             );
             return Ok(());
         };
 
-        db.set_nft_position_tokenized_vault_id(&mut self.cache, after_id, Some(wrapper))
-            .await
-            .with_context(|| {
-                format!("Could not link ALM rebalance after-position {after_id} to wrapper {wrapper}")
-            })?;
+        db.set_nft_position_tokenized_vault_id(
+            &mut self.cache,
+            nft_position_manager,
+            after_id,
+            Some(wrapper),
+        )
+        .await
+        .with_context(|| {
+            format!("Could not link ALM rebalance after-position {after_id} to wrapper {wrapper}")
+        })?;
 
         Ok(())
     }

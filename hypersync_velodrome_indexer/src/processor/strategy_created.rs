@@ -124,8 +124,13 @@ impl EventsProcessor {
             };
 
             let minted = self.tx_context.minted_positions.remove(index);
-            db.set_nft_position_tokenized_vault_id(&mut self.cache, minted.token_id, Some(wrapper))
-                .await
+            db.set_nft_position_tokenized_vault_id(
+                &mut self.cache,
+                minted.nft_position_manager,
+                minted.token_id,
+                Some(wrapper),
+            )
+            .await
                 .with_context(|| {
                     format!(
                         "Could not link minted position {} to strategy wrapper {wrapper}",

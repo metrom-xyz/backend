@@ -6,7 +6,7 @@ use crate::utils::token_id_to_bytes;
 pub struct Position {
     id: B256,
     pool: Address,
-    direct: bool,
+    nft_position_manager: Option<Address>,
     owner: Address,
     liquidity: I256,
     tokenized_vault_id: Option<Address>,
@@ -18,7 +18,7 @@ impl Position {
     pub fn new(
         id: B256,
         pool: Address,
-        direct: bool,
+        nft_position_manager: Option<Address>,
         owner: Address,
         liquidity: I256,
         tokenized_vault_id: Option<Address>,
@@ -27,7 +27,7 @@ impl Position {
         Self {
             id,
             pool,
-            direct,
+            nft_position_manager,
             owner,
             liquidity,
             tokenized_vault_id,
@@ -35,12 +35,12 @@ impl Position {
         }
     }
 
-    pub fn id(&self) -> B256 {
-        self.id
+    pub fn cache_key(&self) -> (Address, B256) {
+        (self.nft_position_manager.unwrap_or(self.pool), self.id)
     }
 
     pub fn db_id(&self) -> &[u8] {
-        if self.direct {
+        if self.nft_position_manager.is_none() {
             &self.id.0
         } else {
             token_id_to_bytes(&self.id)

@@ -57,6 +57,7 @@ struct DirectPositionMetadata {
 
 #[derive(Debug)]
 struct MintedPosition {
+    nft_position_manager: Address,
     token_id: B256,
     lower_tick: i32,
     upper_tick: i32,
@@ -67,7 +68,7 @@ struct MintedPosition {
 struct TxContext {
     current_hash: B256,
     nft_direct_mints: HashMap<DirectPositionKey, DirectPositionMetadata>,
-    nft_mints: HashMap<B256, Address>,
+    nft_mints: HashMap<(Address, B256), Address>,
     minted_positions: Vec<MintedPosition>,
 }
 
@@ -87,7 +88,7 @@ impl TxContext {
 pub struct EventsProcessor {
     cache: Cache,
     tx_context: TxContext,
-    nft_position_manager_address: Address,
+    nft_position_manager_addresses: Vec<Address>,
     tick_spacing_to_fee: HashMap<i32, i32>,
     chain_adapter_client: Arc<ChainAdapterClient>,
     newly_created_alm_wrappers: Vec<Address>,
@@ -97,7 +98,7 @@ impl EventsProcessor {
     pub async fn new(
         chain_id: i32,
         db: &Db,
-        nft_position_manager_address: Address,
+        nft_position_manager_addresses: Vec<Address>,
         tick_spacing_to_fee: HashMap<i32, i32>,
         chain_adapter_client: Arc<ChainAdapterClient>,
     ) -> anyhow::Result<Self> {
@@ -117,7 +118,7 @@ impl EventsProcessor {
         Ok(Self {
             cache: Cache::new(all_pool_addresses, alm_wrapper_addresses),
             tx_context: TxContext::default(),
-            nft_position_manager_address,
+            nft_position_manager_addresses,
             tick_spacing_to_fee,
             chain_adapter_client,
             newly_created_alm_wrappers: Vec::new(),
@@ -187,7 +188,7 @@ impl HyperSyncProcessor<BatchDb> for EventsProcessor {
                 TRANSFER_TOPIC0 => {
                     // NFPM tokenId Transfer and ALM LP-wrapper share Transfer both
                     // carry this topic0; the emitting address disambiguates them.
-                    if event.address == self.nft_position_manager_address {
+                    if self.nft_position_manager_addresses.contains(&event.address) {
                         self.handle_transfer(db, event)
                             .await
                             .context("Could not process NFT position manager transfer event")

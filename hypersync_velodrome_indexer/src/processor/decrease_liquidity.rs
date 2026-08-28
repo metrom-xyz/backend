@@ -25,7 +25,7 @@ impl EventsProcessor {
         // JIT: an unknown NFT position belongs to a pool we are not indexing
         // (its `IncreaseLiquidity` was skipped) — drop the delta.
         let Some(position) = db
-            .get_nft_position(&mut self.cache, token_id)
+            .get_nft_position(&mut self.cache, event.address, token_id)
             .await
             .with_context(|| {
                 format!("Could not fetch NFT position with id {token_id} from the database")

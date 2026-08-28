@@ -85,7 +85,7 @@ impl EventsProcessor {
             upper_tick.apply_liquidity_net_delta(liquidity);
         }
 
-        if owner != self.nft_position_manager_address {
+        if !self.nft_position_manager_addresses.contains(&owner) {
             let position_id = get_direct_position_id(owner, lower_tick_idx, upper_tick_idx);
 
             let position = db

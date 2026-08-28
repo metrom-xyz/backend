@@ -21,9 +21,12 @@ impl BatchDb {
         id: B256,
         lower_tick: i32,
         upper_tick: i32,
-        direct: bool,
+        nft_position_manager: Option<Address>,
     ) -> anyhow::Result<&'a mut Position> {
-        if !cache.contains_position(id) {
+        let direct = nft_position_manager.is_none();
+        let key = (nft_position_manager.unwrap_or(pool), id);
+
+        if !cache.contains_position(key) {
             let db_id = if direct {
                 &id.0
             } else {
@@ -46,7 +49,7 @@ impl BatchDb {
                 Position::new(
                     id,
                     pool,
-                    direct,
+                    nft_position_manager,
                     row.try_get("owner")?,
                     row.try_get("liquidity")?,
                     row.try_get("tokenized_vault_id")?,
@@ -63,9 +66,10 @@ impl BatchDb {
                             upper_tick,
                             direct,
                             \"owner\",
-                            liquidity
+                            liquidity,
+                            nft_position_manager
                         )
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
                         &[
                             &self.chain_id,
                             &pool,
@@ -75,6 +79,7 @@ impl BatchDb {
                             &direct,
                             &Address::ZERO_B160,
                             &I256::ZERO,
+                            &nft_position_manager,
                         ],
                     )
                     .await?;
@@ -102,21 +107,32 @@ impl BatchDb {
                     )
                     .await?;
 
-                Position::new(id, pool, direct, Address::ZERO_B160, I256::ZERO, None, true)
+                Position::new(
+                    id,
+                    pool,
+                    nft_position_manager,
+                    Address::ZERO_B160,
+                    I256::ZERO,
+                    None,
+                    true,
+                )
             };
 
             cache.insert_position(position);
         }
 
-        Ok(cache.get_position_mut(id).unwrap())
+        Ok(cache.get_position_mut(key).unwrap())
     }
 
     pub async fn get_nft_position<'a>(
         &self,
         cache: &'a mut Cache,
+        nft_position_manager: Address,
         token_id: B256,
     ) -> anyhow::Result<Option<&'a mut Position>> {
-        if !cache.contains_position(token_id) {
+        let key = (nft_position_manager, token_id);
+
+        if !cache.contains_position(key) {
             let row = self
                 .client
                 .query_opt(
@@ -128,8 +144,14 @@ impl BatchDb {
                         liquidity,
                         tokenized_vault_id
                     FROM positions
-                    WHERE chain_id = $1 AND id = $2",
-                    &[&self.chain_id, &token_id_to_bytes(&token_id)],
+                    WHERE chain_id = $1
+                        AND nft_position_manager = $2
+                        AND id = $3",
+                    &[
+                        &self.chain_id,
+                        &nft_position_manager,
+                        &token_id_to_bytes(&token_id),
+                    ],
                 )
                 .await?;
 
@@ -140,7 +162,7 @@ impl BatchDb {
             cache.insert_position(Position::new(
                 token_id,
                 row.try_get("pool_address")?,
-                false,
+                Some(nft_position_manager),
                 row.try_get("owner")?,
                 row.try_get("liquidity")?,
                 row.try_get("tokenized_vault_id")?,
@@ -148,19 +170,43 @@ impl BatchDb {
             ));
         }
 
-        Ok(Some(cache.get_position_mut(token_id).unwrap()))
+        Ok(Some(cache.get_position_mut(key).unwrap()))
+    }
+
+    pub async fn get_position_nft_position_manager(
+        &self,
+        pool: Address,
+        token_id: B256,
+    ) -> anyhow::Result<Option<Address>> {
+        let row = self
+            .client
+            .query_opt(
+                "SELECT nft_position_manager
+                FROM positions
+                WHERE chain_id = $1
+                    AND pool_address = $2
+                    AND id = $3",
+                &[&self.chain_id, &pool, &token_id_to_bytes(&token_id)],
+            )
+            .await?;
+
+        match row {
+            Some(row) => Ok(row.try_get("nft_position_manager")?),
+            None => Ok(None),
+        }
     }
 
     pub async fn set_nft_position_tokenized_vault_id(
         &self,
         cache: &mut Cache,
+        nft_position_manager: Address,
         token_id: B256,
         tokenized_vault_id: Option<Address>,
     ) -> anyhow::Result<()> {
         // A listed id that never materialized (its pool isn't indexed) is skipped,
         // not an error.
         if let Some(position) = self
-            .get_nft_position(cache, token_id)
+            .get_nft_position(cache, nft_position_manager, token_id)
             .await
             .with_context(|| format!("Could not fetch NFT position with id {token_id}"))?
         {
@@ -176,7 +222,9 @@ impl BatchDb {
         pool: Address,
         id: B256,
     ) -> anyhow::Result<&'a mut Position> {
-        if !cache.contains_position(id) {
+        let key = (pool, id);
+
+        if !cache.contains_position(key) {
             // A pool-scoped Burn on an active pool must find its direct position:
             // the pool is indexed from creation, so a miss is a real gap, not JIT.
             let row = self
@@ -198,7 +246,7 @@ impl BatchDb {
             cache.insert_position(Position::new(
                 id,
                 row.try_get("pool_address")?,
-                true,
+                None,
                 row.try_get("owner")?,
                 row.try_get("liquidity")?,
                 row.try_get("tokenized_vault_id")?,
@@ -206,7 +254,7 @@ impl BatchDb {
             ));
         }
 
-        Ok(cache.get_position_mut(id).unwrap())
+        Ok(cache.get_position_mut(key).unwrap())
     }
 
     pub async fn persist_updated_positions(

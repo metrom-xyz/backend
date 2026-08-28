@@ -60,7 +60,7 @@ impl WorkerPool {
                 let processor = EventsProcessor::new(
                     *chain_id,
                     &self.db,
-                    cfg.nft_position_manager_address,
+                    cfg.nft_position_manager_addresses.clone(),
                     cfg.tick_spacing_to_fee.clone(),
                     chain_adapter_client.clone(),
                 )
