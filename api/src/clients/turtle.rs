@@ -58,7 +58,7 @@ struct TurtleOpportunity {
     description: String,
     tvl: f64,
     estimated_apr: Option<f64>,
-    receipt_token: TurtleToken,
+    receipt_token: Option<TurtleToken>,
     deposit_tokens: Vec<TurtleToken>,
     #[serde(default)]
     curator: Option<TurtleCurator>,
@@ -125,14 +125,32 @@ impl TurtleApiClient {
             if !self.supported_products.contains(&opportunity.name) {
                 continue;
             }
-            let chain_slug = opportunity.receipt_token.chain.slug.clone();
 
-            let chain_id: i32 = match opportunity.receipt_token.chain.chain_id.parse() {
+            let chain = match opportunity
+                .receipt_token
+                .as_ref()
+                .or_else(|| opportunity.deposit_tokens.first())
+            {
+                Some(token) => &token.chain,
+                None => {
+                    tracing::warn!(
+                        "Turtle opportunity {} ({}) has no receipt nor deposit token to derive the chain from, skipping it",
+                        opportunity.id,
+                        opportunity.name
+                    );
+                    continue;
+                }
+            };
+            let chain_slug = chain.slug.clone();
+
+            let chain_id: i32 = match chain.chain_id.parse() {
                 Ok(chain_id) => chain_id,
                 Err(err) => {
                     tracing::warn!(
-                        "Could not deserialize chain id {} to i32, skipping opportunity: {:?}",
-                        opportunity.receipt_token.chain.chain_id,
+                        "Could not deserialize chain id {} to i32, skipping opportunity {} ({}): {:?}",
+                        chain.chain_id,
+                        opportunity.id,
+                        opportunity.name,
                         err
                     );
                     continue;
